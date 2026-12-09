@@ -70,6 +70,7 @@ def _grow(pts, dashes, start, prior, period, max_turn):
             if dev > max_turn:
                 continue
             c = dev / max_turn + (abs(dist - period) / period if period else dist * 0.2)
+            c += 0.5 * abs(np.log(max(dashes[j].area, 1e-6) / max(dashes[chain[-1]].area, 1e-6)))
             if c < best_cost:
                 best, best_cost = j, c
         if best is None:
@@ -85,8 +86,35 @@ def _grow(pts, dashes, start, prior, period, max_turn):
         used.add(best)
 
 
+def validate_chain(chain: list[Blob], size_ratio: float = 3.0, gap_ratio: float = 2.0) -> list[Blob]:
+    """Keep the chain only while it looks like real dashes: similar sizes, regular spacing.
+
+    Cut at the first dash that breaks the pattern (checked from near to far).
+    Pieces of a broken edge line, shadows and other markings rarely keep the pattern.
+    """
+    if len(chain) < 3:
+        return chain
+    areas = np.array([d.area for d in chain])
+    pts = np.array([[d.cx, d.cy] for d in chain])
+    steps = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+    ref_area = float(np.median(areas[: max(3, len(areas) // 2)]))
+    ref_step = float(np.median(steps[: max(2, len(steps) // 2)]))
+    keep = 1
+    for i in range(1, len(chain)):
+        a = areas[i] / ref_area
+        g = steps[i - 1] / ref_step
+        if not (1 / size_ratio <= a <= size_ratio and 1 / gap_ratio <= g <= gap_ratio):
+            break
+        keep = i + 1
+    return chain[:keep]
+
+
 def smooth_curve(points: np.ndarray, spacing: float = 0.1) -> np.ndarray:
-    """Smooth curve through ordered points, resampled evenly. Works for any shape (hairpins too)."""
+    """Smooth curve through ordered points, resampled evenly. Works for any shape (hairpins too).
+
+    A gentle fit (at most a parabola in each coordinate, along the curve) with one
+    pass that drops points far from it, so one bad dash cannot bend the whole line.
+    """
     points = np.asarray(points, dtype=float)
     if len(points) < 2:
         return points
@@ -95,11 +123,15 @@ def smooth_curve(points: np.ndarray, spacing: float = 0.1) -> np.ndarray:
     total = s[-1]
     if total < 1e-6:
         return points[:1]
-    deg = min(3, len(points) - 1)
-    if len(points) >= 4:
-        deg = 2 if len(points) < 6 else 3
+    deg = 1 if len(points) < 4 else 2
     cx = np.polyfit(s, points[:, 0], deg)
     cy = np.polyfit(s, points[:, 1], deg)
+    if len(points) >= 5:
+        resid = np.hypot(np.polyval(cx, s) - points[:, 0], np.polyval(cy, s) - points[:, 1])
+        ok = resid <= max(0.15, 2.5 * np.median(resid))
+        if ok.sum() >= 4 and not ok.all():
+            cx = np.polyfit(s[ok], points[ok, 0], deg)
+            cy = np.polyfit(s[ok], points[ok, 1], deg)
     ss = np.arange(0.0, total + 1e-9, spacing)
     return np.column_stack([np.polyval(cx, ss), np.polyval(cy, ss)])
 

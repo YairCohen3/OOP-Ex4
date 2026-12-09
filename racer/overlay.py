@@ -38,19 +38,21 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
         img_pts = _to_image(cam, view.center, out.shape)
         if img_pts is not None and len(img_pts) >= 2:
             cv2.polylines(out, [img_pts.astype(np.int32)], False, YELLOW, thick + 1, cv2.LINE_AA)
-    if cmd is not None and cmd.target is not None:
-        tp = _to_image(cam, np.array([cmd.target]), out.shape)
-        if tp is not None and len(tp):
-            cv2.circle(out, tuple(int(c) for c in tp[0]), thick * 2, GREEN, -1, cv2.LINE_AA)
-
-    # the commands (FR-5.2)
+    # the commands (FR-5.2), like the example in the assignment
     if cmd is not None:
         x0 = int(w - 230 * scale)
         _text(out, f"Wheel: {cmd.wheel:.0f}%", (x0, int(h - 60 * scale)), 0.8 * scale, GREEN,
               max(1, int(2 * scale)))
         _text(out, f"Speed: {cmd.speed:.0f}%", (x0, int(h - 25 * scale)), 0.8 * scale, GREEN,
               max(1, int(2 * scale)))
+
+    if debug and cmd is not None:
+        if cmd.target is not None:
+            tp = _to_image(cam, np.array([cmd.target]), out.shape)
+            if tp is not None and len(tp):
+                cv2.circle(out, tuple(int(c) for c in tp[0]), thick * 2, GREEN, -1, cv2.LINE_AA)
         # steering bar: centre = straight
+        x0 = int(w - 230 * scale)
         bx, by, bw = x0, int(h - 95 * scale), int(200 * scale)
         cv2.rectangle(out, (bx, by), (bx + bw, by + int(8 * scale)), WHITE, 1)
         cx = bx + int(bw * cmd.wheel / 100.0)
@@ -71,10 +73,14 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
 
 
 def _inset(out, cam, view, cmd):
-    """Small bird's-eye view in the top-right corner: markings, chain and target."""
+    """Small bird's-eye view in the top-right corner: markings, rays to the dashes, line, target."""
     bev = cam.bev
     m = np.zeros((*view.mask.shape, 3), np.uint8)
     m[view.mask > 0] = (90, 90, 90)
+    car = tuple(int(v) for v in bev.to_px(0.0, bev.y_near))
+    for d in view.dashes:  # a ray from the car to each dash it follows
+        c, r = bev.to_px(d.cx, d.cy)
+        cv2.line(m, car, (int(c), int(r)), (120, 90, 40), 1, cv2.LINE_AA)
     for d in view.dashes:
         c, r = bev.to_px(d.cx, d.cy)
         cv2.circle(m, (int(c), int(r)), 3, RED, -1)

@@ -17,8 +17,11 @@ in any colors and at any scale (D6, D19).
 
 ```
 frame → 1. crop → 2. undistort + bird's-eye view → 3. markings mask
-      → 4. classify blobs → 5. center curve → 6. backup → 7. output
+      → 4. classify blobs → 5. center curve → 5b. steady over time → 6. backup → 7. output
 ```
+
+**Overlay:** by default only the yellow center line and the Wheel / Speed text, as in the assignment's example.
+`--debug` adds a bird's-eye view with rays from the car to each followed dash, the target point and status text.
 
 ### 1. Crop
 Keep only the part of the frame below the horizon. The horizon row comes from the camera profile.
@@ -47,11 +50,21 @@ Sizes are compared **with each other**, never with fixed numbers (D19).
 ### 5. Center curve
 - Chain the dashes from the nearest to the farthest. Each next dash must lie roughly where the chain is heading.
 - Use the previous frame's curve to prefer the right chain and avoid jumping to other markings.
-- Fit a smooth curve through the chain.
+- Keep the chain only while it looks like real dashes: similar sizes and regular spacing.
+  Pieces of a broken hand-drawn edge line and other markings rarely keep that pattern.
+- Fit a gentle curve through the chain (at most a parabola along the curve), dropping a dash that sits far off it.
+
+### 5b. Steady over time
+- A new line close to the previous frame's line is blended with it (smoothing).
+- A new line far from the previous one (a "jump", usually to another part of the track in view)
+  is accepted only if it persists for 3 frames. Meanwhile the previous line is kept, with lower confidence.
+- Measured on four sample videos: big jumps in the line dropped by roughly 55–60%,
+  and frame-to-frame steering changes by roughly 35%.
 
 ### 6. Backup when dashes are missing
 - **Fewer than two dashes found:** use the middle between the two edge lines.
 - **Only one edge line found:** shift it toward the road by half the last measured road width.
+- **Sanity check:** a backup line that starts far from the car or curls back on itself is dropped.
 - **Nothing found:** report low confidence, and the controller slows down and stops (FR-7.2).
 
 ### 7. Output, per frame

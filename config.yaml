@@ -5,7 +5,7 @@
 camera_profile: auto        # "auto" = the profile in profiles/ that matches the video size
 recordings_folder: runs     # each run gets its own folder here (FR-6)
 show_window: true           # show the overlay while running
-debug_overlay: true         # also show the bird's-eye view and status text
+debug_overlay: false        # true: also show the bird's-eye view, rays to the dashes and status text
 
 car:                        # the real car (from the course's starting point)
   ip: 172.16.11.1

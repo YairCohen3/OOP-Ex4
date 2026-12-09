@@ -3,6 +3,7 @@
 Usage:
     python run.py video samples/white_4.mp4        overlay + commands for a recorded video
     python run.py video samples/white_4.mp4 --no-window
+    python run.py video samples/white_4.mp4 --debug     also show what perception sees
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ def main(argv=None) -> int:
     v.add_argument("--profile", default=None, help="camera profile file (default: auto)")
     v.add_argument("--no-window", action="store_true", help="do not open a window")
     v.add_argument("--no-record", action="store_true", help="do not save the run")
+    v.add_argument("--debug", action="store_true", help="show the bird's-eye view and status text")
 
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
@@ -30,6 +32,8 @@ def main(argv=None) -> int:
     if args.mode == "video":
         if args.profile:
             cfg["camera_profile"] = args.profile
+        if args.debug:
+            cfg["debug_overlay"] = True
         summary = run_video(args.path, cfg, show=False if args.no_window else None,
                             record=not args.no_record)
         print(f"Frames: {summary['frames']}   camera profile: {summary['profile']}")

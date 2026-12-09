@@ -7,7 +7,8 @@ import cv2
 import numpy as np
 
 from ..camera import CameraModel
-from .centerline import center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve
+from .centerline import (center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve,
+                         validate_chain)
 from .markings import Blob, RoadColor, classify, find_blobs, markings_mask
 
 
@@ -41,12 +42,14 @@ class Perception:
         # beyond this distance the bird's-eye view is too blurry to trust
         self.max_range = p.get("max_range", camera.bev.y_far - 2.0)
         self.road = RoadColor()
+        self.tracker = CurveTracker(p.get("smoothing", 0.5), p.get("jump_frames", 3))
         self.prior: np.ndarray | None = None
         self.road_width: float | None = None
         self.period: float | None = None
 
     def reset(self):
         self.road.reset()
+        self.tracker.reset()
         self.prior = None
         self.road_width = None
         self.period = None
@@ -68,7 +71,7 @@ class Perception:
         view = RoadView(dashes=[], edges=edges, bev=bev_img, mask=mask)
 
         # step 5: center curve from dashes
-        chain = chain_dashes(dashes, prior=self.prior, period_hint=self.period)
+        chain = validate_chain(chain_dashes(dashes, prior=self.prior, period_hint=self.period))
         if len(chain) >= self.min_dashes:
             pts = np.array([[d.cx, d.cy] for d in chain])
             view.center = smooth_curve(pts)
@@ -85,11 +88,23 @@ class Perception:
             curve, w = center_from_edges(edges, self.road_width)
             if w is not None:
                 self._update_width(w)
+            # sanity: a backup line must start near the car and not curl back on itself
+            if curve is not None and len(curve) >= 2:
+                start_far = np.hypot(*curve[0]) > 4.0
+                bends_back = np.ptp(np.unwrap(np.arctan2(*np.diff(curve, axis=0).T))) > np.radians(120)
+                if start_far or bends_back:
+                    curve = None
             if curve is not None and len(curve) >= 2:
                 view.center = curve
                 view.source = "edges"
                 view.confidence = 0.4 if w is not None else 0.25
             self.period = None
+
+        # step 5b: steady over time (no sudden jumps to other markings)
+        view.center, view.confidence = self.tracker.update(view.center, view.confidence,
+                                                           self.road_width)
+        if view.center is None:
+            view.source = "none"
 
         if view.center is not None and len(view.center) >= 2:
             first = view.center[0]
@@ -107,3 +122,55 @@ class Perception:
         else:
             a = self.width_smoothing
             self.road_width = (1 - a) * self.road_width + a * w
+
+
+class CurveTracker:
+    """Keeps the center line steady from frame to frame.
+
+    * A new line close to the previous one is blended with it (smoothing).
+    * A new line far from the previous one is a "jump": it is accepted only if it
+      persists for a few frames; meanwhile the previous line is kept, with lower confidence.
+    """
+
+    def __init__(self, smoothing: float = 0.5, jump_frames: int = 3, max_hold: int = 6):
+        self.alpha = 1.0 - smoothing      # weight of the new line
+        self.jump_frames = jump_frames
+        self.max_hold = max_hold
+        self.reset()
+
+    def reset(self):
+        self.curve = None
+        self.pending = 0
+        self.held = 0
+
+    def update(self, curve, confidence, road_width):
+        if curve is None or len(curve) < 2:
+            if self.curve is not None and self.held < self.max_hold:
+                self.held += 1
+                return self.curve, confidence * 0.5 if confidence else 0.3
+            self.curve = None
+            return None, confidence
+        if self.curve is None:
+            self.curve, self.pending, self.held = curve, 0, 0
+            return curve, confidence
+
+        near = curve[np.hypot(curve[:, 0], curve[:, 1]) < 6.0]
+        if len(near) < 2:
+            near = curve[:10]
+        d = np.min(np.linalg.norm(near[:, None, :] - self.curve[None, ::2, :], axis=2), axis=1)
+        gap = float(np.median(d))
+        gate = max(0.5, 0.2 * road_width) if road_width else 0.6
+
+        if gap > gate:
+            self.pending += 1
+            if self.pending < self.jump_frames and self.held < self.max_hold:
+                self.held += 1
+                return self.curve, confidence * 0.7
+        # accept: blend each new point with the nearest point of the previous line
+        idx = np.argmin(np.linalg.norm(curve[:, None, :] - self.curve[None, :, :], axis=2), axis=1)
+        prev = self.curve[idx]
+        close = (np.linalg.norm(curve - prev, axis=1) < gate)[:, None]
+        a = self.alpha if gap <= gate else 1.0
+        blended = np.where(close, a * curve + (1 - a) * prev, curve)
+        self.curve, self.pending, self.held = blended, 0, 0
+        return blended, confidence
