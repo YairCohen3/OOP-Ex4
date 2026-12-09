@@ -88,7 +88,7 @@ Only the source and the command output change.
 - A3: The car follows the starting point's protocol: video over RTSP, commands as UDP packets.
   The address, port and video URL may differ between cars, so they are configurable.
 - A4: The camera is fixed to the car. Its height and tilt do not change during a run.
-- A5: The car (camera) and the race board are not yet known. The known options are two cameras
+- A5: The car is a 1/64-scale FPV mini car with a roof WiFi camera (decision D20). The race board is not yet known. The sample videos show two video formats
   (848×478 and 1920×1080, about 25 fps) and two boards (dark road with white lines, white road with black lines).
 
 ---
@@ -103,7 +103,7 @@ Only the source and the command output change.
 ### FR-2 Perception
 - **FR-2.1** Detect the dashed center line in each frame and represent it as a smooth curve in BEV (real distances).
 - **FR-2.2** Detect the edge lines and use them as a backup when the center line is not found.
-- **FR-2.3** No hard-coded colors or sizes. Detection adapts to the track,
+- **FR-2.3** No hard-coded colors or sizes (road width, dash length, board size). Detection adapts to the track,
   for example by sampling the road color at the start of a run.
 - **FR-2.4** Ignore the part of the frame above the road (horizon and background).
 - **FR-2.5** Tell dashes of the center line apart from other markings on the road

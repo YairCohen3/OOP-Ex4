@@ -24,6 +24,8 @@ When a decision changes, we update its entry and note the date and the reason.
 
 | D17 | Car and track unknown | Support both known cameras and both known boards; camera settings are a per-car profile |
 | D18 | Sample videos | Kept in a local `samples/` folder, excluded from Git |
+| D19 | Track scale | No assumed sizes: road width, dash length and board size are measured on the fly |
+| D20 | The car | 1/64-scale FPV mini car with the same roof camera module as the course's starting point |
 ---
 
 ### D1: Clean slate (2026-12-09)
@@ -204,3 +206,29 @@ The simulator and the benchmark include both board styles.
 Sample videos are kept in a local `samples/` folder, which is listed in `.gitignore`
 (about 240 MB in total, too large for Git). The originals are in the course's Drive folder.
 Each team member keeps their own copy.
+
+### D19: No assumed track sizes (2026-12-09)
+The car must drive on any track shaped as two edge lines with a dashed center line,
+**whatever** the road width, dash length, gap length or board size.
+
+**Consequences:**
+- Track measurements (road width, dash spacing) are **measured on the fly** from the image, never configured.
+- Distances that describe the **track** (for example how far ahead to look) are expressed relative to the
+  measured road width where that makes sense.
+- Distances that describe the **car** (braking distance, turning radius) stay physical, because the car is known (D20).
+- The simulator randomizes road width, line thickness, dash and gap lengths and board size,
+  relative to the car's size.
+
+### D20: The car (2026-12-09)
+We will get a **1/64-scale FPV mini RC car** (sold as WLtoys 6401 / HYPERXGT / "Mini FPV RC camera car").
+It carries the same black "FPV car" WiFi camera box on its roof as the car in the course's starting point.
+
+**Consequences:**
+- The starting point's connection method (RTSP video, UDP commands) very likely applies. Still to be confirmed on the car.
+- The car is tiny, probably about 7–8 cm long (estimated from the scale, not measured).
+  The camera sits only a few centimeters above the floor, which matches the FPV videos.
+- A top-down video of the white board (#1) shows the car's length at about half the road width,
+  and its width at about a quarter. That leaves roughly 1.5 car widths of margin on each side
+  when driving in the middle of the road (estimated from the video).
+- The same video shows hand-drawn lines of uneven thickness, a seam line where two board panels meet
+  (crossing the road), and shadows on the board. All of these go into the simulator's noise model.
