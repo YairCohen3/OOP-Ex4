@@ -40,7 +40,7 @@ def main(argv=None) -> int:
         print(f"Processing: {summary['median_ms']:.1f} ms per frame (median), "
               f"up to {summary['fps_possible']:.0f} fps")
         print(f"Center line from dashes {summary['dashes_pct']:.0f}% / edges {summary['edges_pct']:.0f}% "
-              f"/ not found {summary['none_pct']:.0f}% of frames")
+              f"/ previous line kept {summary['held_pct']:.0f}% / not found {summary['none_pct']:.0f}% of frames")
         if summary["folder"]:
             print(f"Saved to: {summary['folder']}")
     return 0

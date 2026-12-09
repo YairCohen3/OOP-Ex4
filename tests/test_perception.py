@@ -57,3 +57,21 @@ def test_nothing_to_see():
     view = Perception(cam).process(blank)
     assert view.source == "none"
     assert view.center is None
+
+
+def test_steadying_never_leaves_kinks():
+    """Blending a new line with a differently shaped previous one must stay smooth."""
+    from racer.perception.perception import CurveTracker
+
+    def max_bend_deg(c):
+        d = np.diff(c, axis=0)
+        a = np.unwrap(np.arctan2(d[:, 0], d[:, 1]))
+        return np.degrees(np.abs(np.diff(a)).max())
+
+    ys = np.arange(1.5, 9, 0.1)
+    straight = np.column_stack([np.zeros_like(ys), ys])
+    curved = np.column_stack([0.04 * (ys - 1.5) ** 2, ys])   # bends right, within the jump gate
+    tracker = CurveTracker()
+    tracker.update(straight, 1.0, 3.0)
+    out, _ = tracker.update(curved, 1.0, 3.0)
+    assert max_bend_deg(out) < 5

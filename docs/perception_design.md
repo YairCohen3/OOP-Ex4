@@ -55,13 +55,21 @@ Sizes are compared **with each other**, never with fixed numbers (D19).
 - Fit a gentle curve through the chain (at most a parabola along the curve), dropping a dash that sits far off it.
 
 ### 5b. Steady over time
-- A new line close to the previous frame's line is blended with it (smoothing).
 - A new line far from the previous one (a "jump", usually to another part of the track in view)
   is accepted only if it persists for 3 frames. Meanwhile the previous line is kept, with lower confidence.
-- Measured on four sample videos: big jumps in the line dropped by roughly 55–60%,
-  and frame-to-frame steering changes by roughly 35%.
+- **No blending with the previous frame.** We tried it: the line looked steadier but lagged beside the dashes
+  when the car turned quickly, because the car moves between frames. Steering is smoothed by the controller instead.
+  Blending could return once the car's own motion is known and can be subtracted (after the simulator).
+- A first version of the blending also left kinks in the line. The fix (always re-fitting a smooth curve)
+  has a test, so it cannot come back.
 
 ### 6. Backup when dashes are missing
+
+> **Status: off by default** (`use_edges: false`). On the sample videos the backup line was wrong in
+> almost every frame where it was used: on the colorful mat the edge lines merge with the grass and curbs
+> next to them. Without dashes the controller now keeps its last steering for up to 0.5 s and then stops (FR-7.2).
+> A better backup (for example the boundary of the road surface itself) can be measured in the simulator later.
+
 - **Fewer than two dashes found:** use the middle between the two edge lines.
 - **Only one edge line found:** shift it toward the road by half the last measured road width.
 - **Sanity check:** a backup line that starts far from the car or curls back on itself is dropped.

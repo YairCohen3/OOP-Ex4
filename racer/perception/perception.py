@@ -19,7 +19,7 @@ class RoadView:
     visible_length: float = 0.0           # how far ahead the center line is seen
     road_width: float | None = None
     confidence: float = 0.0               # 0..1
-    source: str = "none"                  # "dashes", "edges" or "none"
+    source: str = "none"                  # "dashes", "edges", "held" or "none"
     start_line: bool = False
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
@@ -38,11 +38,13 @@ class Perception:
                      (self.map_x < camera.width - 1) & (self.map_y < camera.height - 1)
         self.min_contrast = p.get("min_contrast", 22.0)
         self.min_dashes = p.get("min_dashes", 2)
+        # the edge-line backup is off by default: on the sample videos it was mostly wrong
+        self.use_edges = p.get("use_edges", False)
         self.width_smoothing = p.get("width_smoothing", 0.1)
         # beyond this distance the bird's-eye view is too blurry to trust
         self.max_range = p.get("max_range", camera.bev.y_far - 2.0)
         self.road = RoadColor()
-        self.tracker = CurveTracker(p.get("smoothing", 0.5), p.get("jump_frames", 3))
+        self.tracker = CurveTracker(p.get("smoothing", 0.0), p.get("jump_frames", 3))
         self.prior: np.ndarray | None = None
         self.road_width: float | None = None
         self.period: float | None = None
@@ -83,7 +85,7 @@ class Perception:
             w = road_width_from(view.center, edges)
             if w is not None:
                 self._update_width(w)
-        else:
+        elif self.use_edges:
             # step 6: backup from edge lines
             curve, w = center_from_edges(edges, self.road_width)
             if w is not None:
@@ -105,6 +107,8 @@ class Perception:
                                                            self.road_width)
         if view.center is None:
             view.source = "none"
+        elif view.source == "none":
+            view.source = "held"      # briefly keeping the previous line
 
         if view.center is not None and len(view.center) >= 2:
             first = view.center[0]
@@ -132,7 +136,7 @@ class CurveTracker:
       persists for a few frames; meanwhile the previous line is kept, with lower confidence.
     """
 
-    def __init__(self, smoothing: float = 0.5, jump_frames: int = 3, max_hold: int = 6):
+    def __init__(self, smoothing: float = 0.5, jump_frames: int = 3, max_hold: int = 4):
         self.alpha = 1.0 - smoothing      # weight of the new line
         self.jump_frames = jump_frames
         self.max_hold = max_hold
@@ -166,11 +170,14 @@ class CurveTracker:
             if self.pending < self.jump_frames and self.held < self.max_hold:
                 self.held += 1
                 return self.curve, confidence * 0.7
-        # accept: blend each new point with the nearest point of the previous line
-        idx = np.argmin(np.linalg.norm(curve[:, None, :] - self.curve[None, :, :], axis=2), axis=1)
-        prev = self.curve[idx]
-        close = (np.linalg.norm(curve - prev, axis=1) < gate)[:, None]
-        a = self.alpha if gap <= gate else 1.0
-        blended = np.where(close, a * curve + (1 - a) * prev, curve)
+        # accept: blend each new point toward the nearest point of the previous line,
+        # then fit a smooth curve again, so blending can never leave kinks
+        if gap <= gate:
+            idx = np.argmin(np.linalg.norm(curve[:, None, :] - self.curve[None, :, :], axis=2), axis=1)
+            prev = self.curve[idx]
+            w = self.alpha + (1 - self.alpha) * (np.linalg.norm(curve - prev, axis=1) >= gate)
+            blended = smooth_curve(w[:, None] * curve + (1 - w[:, None]) * prev)
+        else:
+            blended = curve
         self.curve, self.pending, self.held = blended, 0, 0
         return blended, confidence

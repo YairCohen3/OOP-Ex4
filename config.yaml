@@ -15,6 +15,9 @@ car:                        # the real car (from the course's starting point)
 perception:
   min_contrast: 22          # minimum color difference between road and markings
   min_dashes: 2             # dashes needed to trust the center line
+  smoothing: 0.0            # 0..1 blend with the previous frame's line (lags in fast turns; keep 0)
+  jump_frames: 3            # frames a sudden jump must last before it is believed
+  use_edges: false          # backup line from the edge lines (mostly wrong on the samples; off)
 
 control:                    # see racer/control/controller.py for what each one does
   lookahead_base: 2.5
