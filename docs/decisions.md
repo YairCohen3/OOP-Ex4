@@ -26,6 +26,8 @@ When a decision changes, we update its entry and note the date and the reason.
 | D18 | Sample videos | Kept in a local `samples/` folder, excluded from Git |
 | D19 | Track scale | No assumed sizes: road width, dash length and board size are measured on the fly |
 | D20 | The car | 1/64-scale FPV mini car with the same roof camera module as the course's starting point |
+| D21 | Simulator design | Planar track rendering, bicycle-model car, randomized latency and noise; see simulator_design.md |
+| D22 | Build order | Perception (2a) → simulator → control in sim (2b) → training → web app → real car |
 ---
 
 ### D1: Clean slate (2026-12-09)
@@ -232,3 +234,23 @@ It carries the same black "FPV car" WiFi camera box on its roof as the car in th
   when driving in the middle of the road (estimated from the video).
 - The same video shows hand-drawn lines of uneven thickness, a seam line where two board panels meet
   (crossing the road), and shadows on the board. All of these go into the simulator's noise model.
+
+### D21: Simulator design (2026-12-09)
+Agreed design, detailed in [simulator_design.md](simulator_design.md):
+- tracks as a closed center curve plus road width, randomly generated or taken from a real board photo;
+- FPV rendering by projecting the flat board through a calibrated camera with lens distortion;
+- a kinematic bicycle model for the car;
+- randomized latency, noise, shadows and look-alike markings;
+- exact ground truth for exits, laps and center-line distance;
+- a real-time mode and a fast mode.
+
+### D22: Build order (2026-12-09)
+1. Perception, with the overlay on the real sample videos (assignment requirement 2a).
+2. Simulator.
+3. Control loop in the simulator (requirement 2b).
+4. Training and benchmark.
+5. Web app.
+6. Transfer to the real car.
+
+**Why:** requirements 2a and 2b are needed to receive the car, and both depend on perception.
+Starting with perception tests it on real data from day one.
