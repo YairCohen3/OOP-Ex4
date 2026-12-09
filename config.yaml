@@ -1,0 +1,34 @@
+# All settings in one place (SRS NFR-4).
+# Distances are in "camera heights": the height of the car's camera above the floor
+# (see docs/perception_design.md). Speeds and steering are in percent.
+
+camera_profile: auto        # "auto" = the profile in profiles/ that matches the video size
+recordings_folder: runs     # each run gets its own folder here (FR-6)
+show_window: true           # show the overlay while running
+debug_overlay: true         # also show the bird's-eye view and status text
+
+car:                        # the real car (from the course's starting point)
+  ip: 172.16.11.1
+  control_port: 23458
+  video_url: rtsp://172.16.11.1/live/ch00_1
+
+perception:
+  min_contrast: 22          # minimum color difference between road and markings
+  min_dashes: 2             # dashes needed to trust the center line
+
+control:                    # see racer/control/controller.py for what each one does
+  lookahead_base: 2.5
+  lookahead_gain: 2.0
+  wheelbase: 1.0
+  rear_axle: 0.5
+  max_steer_deg: 30.0
+  max_speed: 70.0
+  min_speed: 25.0
+  visibility_slow: 3.0
+  visibility_fast: 8.0
+  slow_per_degree: 0.6
+  wheel_rate: 400.0
+  accel: 120.0
+  decel: 400.0
+  min_confidence: 0.2
+  lost_timeout: 0.5

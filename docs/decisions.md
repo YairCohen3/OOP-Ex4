@@ -30,6 +30,7 @@ When a decision changes, we update its entry and note the date and the reason.
 | D22 | Build order | Perception (2a) → simulator → control in sim (2b) → training → web app → real car |
 | D23 | Tools | Python 3.10+, OpenCV + NumPy, Flask, one YAML config, pytest |
 | D24 | Repo layout and perception design | `run.py` + `config.yaml` + `racer/` package; perception as in perception_design.md |
+| D25 | Calibration and units | Floor distances in camera heights; field of view provisional (100°) until a checkerboard calibration of our car |
 ---
 
 ### D1: Clean slate (2026-12-09)
@@ -279,3 +280,13 @@ docs/         documents
 Perception follows [perception_design.md](perception_design.md):
 crop, undistort and bird's-eye view, a color-free markings mask, blob classification by shape,
 a center curve from chained dashes, edge-line backup, and a per-camera calibration tool.
+
+### D25: Calibration and units (2026-12-09)
+- **Units:** every floor distance is measured in **camera heights**. The camera height is fixed for a car,
+  so perception and control work on any track without real sizes (D19). One measurement of the camera
+  height in cm converts everything to cm.
+- **Field of view:** one frame of a straight road cannot separate the field of view from the lens distortion.
+  We use a typical 100° for now. When the car arrives, a printed checkerboard measures both exactly.
+- **Roll** comes out only to about ±1° from one straight road. Good enough for now; the checkerboard step improves it.
+
+**Why:** found while calibrating the sample videos. Writing it down keeps us from trusting numbers that are only estimates.

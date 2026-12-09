@@ -67,17 +67,24 @@ Sizes are compared **with each other**, never with fixed numbers (D19).
 ## Camera profiles and calibration
 Each camera (car) has a **profile**: image size, horizon row, lens distortion and the BEV transform.
 
-**Calibration tool**, about one minute per camera:
+**Calibration tool** (`tools/calibrate.py`), a few minutes per camera:
 1. Choose a frame where the road is straight.
-2. Click four points on the two edge lines (two near, two far).
-3. Adjust the lens distortion with a slider until straight lines look straight.
+2. Click a few points along each edge line, and the centers of 4 or more consecutive dashes.
+3. Press F. The tool finds the tilt, roll and lens distortion that make the edge lines straight
+   and parallel and the dashes evenly spaced on the floor, and shows the bird's-eye view to check.
 
-Until we have our car, we create one profile per sample video format (848×478 and 1920×1080).
-The same tool is used when the car arrives.
+**What one straight road cannot tell us** (found while building this):
+- **Field of view:** several combinations of field of view and lens distortion fit equally well.
+  It is set to a typical 100° for now. Once we have the car, a printed checkerboard measures it exactly
+  (`intrinsics_from_checkerboard`), and the tool then fits only the tilt and roll.
+- **Roll** is only weakly fixed (about ±1°), because a straight road gives a single vanishing point.
 
-**Scale without measurements:** the four clicked points define a rectangle. Its width is set to a nominal road width.
-Since every distance the perception reports is relative to that, the controller does not need real centimeters (D19).
-Physical distances for the car (braking, turning) are linked to it once the car is calibrated (FR-13.2).
+Until we have our car, there is one provisional profile per sample video format:
+`profiles/white_848.yaml` and `profiles/mat_1920.yaml`.
+
+**Units without measurements:** all floor distances are in **camera heights**, the height of the camera
+above the floor. It is fixed for a car, so nothing depends on the track's size (D19).
+Measuring the camera height once in cm converts everything to cm.
 
 ## Testing
 - **Unit tests** on synthetic images: a straight road, a curve, both color styles, look-alike markings.

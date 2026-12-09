@@ -1,0 +1,95 @@
+"""Overlay (SRS FR-5): the center line in yellow and the Wheel / Speed commands on the video."""
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+from .camera import CameraModel
+
+YELLOW = (0, 230, 255)
+GREEN = (60, 220, 60)
+WHITE = (255, 255, 255)
+RED = (40, 40, 230)
+
+
+def _to_image(cam: CameraModel, pts: np.ndarray, frame_shape) -> np.ndarray | None:
+    u, v, ok = cam.ground_to_image(pts[:, 0], pts[:, 1])
+    if not ok.any():
+        return None
+    sx = frame_shape[1] / cam.width
+    sy = frame_shape[0] / cam.height
+    return np.column_stack([u[ok] * sx, v[ok] * sy])
+
+
+def _text(img, text, org, scale, color, thick):
+    cv2.putText(img, text, org, cv2.FONT_HERSHEY_SIMPLEX, scale, (0, 0, 0), thick + 3, cv2.LINE_AA)
+    cv2.putText(img, text, org, cv2.FONT_HERSHEY_SIMPLEX, scale, color, thick, cv2.LINE_AA)
+
+
+def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = False,
+                 extra: str | None = None) -> np.ndarray:
+    out = frame.copy()
+    h, w = out.shape[:2]
+    scale = h / 480.0
+    thick = max(2, int(round(3 * scale)))
+
+    # the detected center line, in yellow (FR-5.1)
+    if view is not None and view.center is not None and len(view.center) >= 2:
+        img_pts = _to_image(cam, view.center, out.shape)
+        if img_pts is not None and len(img_pts) >= 2:
+            cv2.polylines(out, [img_pts.astype(np.int32)], False, YELLOW, thick + 1, cv2.LINE_AA)
+    if cmd is not None and cmd.target is not None:
+        tp = _to_image(cam, np.array([cmd.target]), out.shape)
+        if tp is not None and len(tp):
+            cv2.circle(out, tuple(int(c) for c in tp[0]), thick * 2, GREEN, -1, cv2.LINE_AA)
+
+    # the commands (FR-5.2)
+    if cmd is not None:
+        x0 = int(w - 230 * scale)
+        _text(out, f"Wheel: {cmd.wheel:.0f}%", (x0, int(h - 60 * scale)), 0.8 * scale, GREEN,
+              max(1, int(2 * scale)))
+        _text(out, f"Speed: {cmd.speed:.0f}%", (x0, int(h - 25 * scale)), 0.8 * scale, GREEN,
+              max(1, int(2 * scale)))
+        # steering bar: centre = straight
+        bx, by, bw = x0, int(h - 95 * scale), int(200 * scale)
+        cv2.rectangle(out, (bx, by), (bx + bw, by + int(8 * scale)), WHITE, 1)
+        cx = bx + int(bw * cmd.wheel / 100.0)
+        cv2.rectangle(out, (cx - 3, by - 3), (cx + 3, by + int(8 * scale) + 3), GREEN, -1)
+
+    if debug and view is not None:
+        status = f"{view.source}  conf {view.confidence:.2f}  see {view.visible_length:.1f}"
+        if view.road_width:
+            status += f"  road {view.road_width:.1f}"
+        if cmd is not None:
+            status += f"  [{cmd.limit}]"
+        _text(out, status, (int(10 * scale), int(25 * scale)), 0.55 * scale, WHITE, 1)
+        if extra:
+            _text(out, extra, (int(10 * scale), int(50 * scale)), 0.55 * scale, WHITE, 1)
+        if view.bev is not None:
+            out = _inset(out, cam, view, cmd)
+    return out
+
+
+def _inset(out, cam, view, cmd):
+    """Small bird's-eye view in the top-right corner: markings, chain and target."""
+    bev = cam.bev
+    m = np.zeros((*view.mask.shape, 3), np.uint8)
+    m[view.mask > 0] = (90, 90, 90)
+    for d in view.dashes:
+        c, r = bev.to_px(d.cx, d.cy)
+        cv2.circle(m, (int(c), int(r)), 3, RED, -1)
+    if view.center is not None and len(view.center) >= 2:
+        c, r = bev.to_px(view.center[:, 0], view.center[:, 1])
+        cv2.polylines(m, [np.column_stack([c, r]).astype(np.int32)], False, YELLOW, 2)
+    if cmd is not None and cmd.target is not None:
+        c, r = bev.to_px(*cmd.target)
+        cv2.circle(m, (int(c), int(r)), 4, GREEN, -1)
+    car_c, car_r = bev.to_px(0.0, bev.y_near)
+    cv2.circle(m, (int(car_c), int(car_r) - 2), 5, WHITE, -1)
+    h, w = out.shape[:2]
+    target_h = int(h * 0.42)
+    k = target_h / m.shape[0]
+    m = cv2.resize(m, (int(m.shape[1] * k), target_h), interpolation=cv2.INTER_NEAREST)
+    out[5:5 + m.shape[0], w - m.shape[1] - 5:w - 5] = m
+    cv2.rectangle(out, (w - m.shape[1] - 5, 5), (w - 5, 5 + m.shape[0]), WHITE, 1)
+    return out

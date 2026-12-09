@@ -1,0 +1,140 @@
+"""Steps 3-4 of perception: find markings without fixed colors, then sort them by shape.
+
+Everything here works in the bird's-eye view (BEV), where distances are in
+camera heights. Size checks are only broad sanity limits (a dash is not bigger
+than a car, a line is thinner than the road); the real sorting compares blobs
+with each other and with how they line up (decision D19).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+
+
+@dataclass
+class Blob:
+    cx: float           # center, floor units (X right, Y forward)
+    cy: float
+    area: float         # floor units squared
+    length: float       # along the long axis, floor units
+    thickness: float    # across, floor units
+    angle: float        # direction of the long axis, radians (0 = forward, + = right)
+    label: int          # id in the label image
+    kind: str = "other"  # "dash", "edge" or "other"
+
+
+class RoadColor:
+    """Remembers the road surface color, sampled just in front of the car."""
+
+    def __init__(self, patch=(-0.8, 0.8, 1.2, 2.6), adapt: float = 0.05):
+        self.patch = patch      # x_min, x_max, y_min, y_max in floor units
+        self.adapt = adapt      # how fast the remembered color follows new samples
+        self.lab = None
+
+    def update(self, bev_lab: np.ndarray, bev, valid: np.ndarray) -> np.ndarray:
+        x0, x1, y0, y1 = self.patch
+        c0, r1 = bev.to_px(x0, y0)
+        c1, r0 = bev.to_px(x1, y1)
+        r0, r1, c0, c1 = int(r0), int(r1), int(c0), int(c1)
+        patch = bev_lab[r0:r1, c0:c1].reshape(-1, 3)
+        ok = valid[r0:r1, c0:c1].reshape(-1)
+        patch = patch[ok]
+        if len(patch) < 20:
+            return self.lab
+        sample = np.median(patch, axis=0)
+        if self.lab is None:
+            self.lab = sample
+        else:
+            # ignore samples that are very different (e.g. a dash under the patch)
+            if np.linalg.norm(sample - self.lab) < 40:
+                self.lab = (1 - self.adapt) * self.lab + self.adapt * sample
+        return self.lab
+
+    def reset(self):
+        self.lab = None
+
+
+def markings_mask(bev_bgr: np.ndarray, valid: np.ndarray, road: RoadColor, bev,
+                  min_contrast: float = 22.0) -> tuple[np.ndarray, float]:
+    """Pixels whose color differs enough from the road. Returns (mask, threshold)."""
+    lab = cv2.cvtColor(bev_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
+    road_lab = road.update(lab, bev, valid)
+    if road_lab is None:
+        return np.zeros(valid.shape, np.uint8), 0.0
+    diff = np.linalg.norm(lab - road_lab, axis=2)
+    vals = np.clip(diff[valid], 0, 255).astype(np.uint8)
+    if vals.size == 0:
+        return np.zeros(valid.shape, np.uint8), 0.0
+    otsu, _ = cv2.threshold(vals.reshape(-1, 1), 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    thr = max(float(otsu), min_contrast)
+    mask = ((diff > thr) & valid).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    return mask, thr
+
+
+def find_blobs(mask: np.ndarray, bev) -> tuple[list[Blob], np.ndarray]:
+    """Connected blobs in the mask, measured in floor units.
+
+    thickness: from the distance to the blob's border (works for curved lines too).
+    length:    area / thickness, i.e. the length along the line, even if it bends.
+    angle:     direction of the blob's long axis.
+    """
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    dist = cv2.distanceTransform(mask, cv2.DIST_L2, 3)
+    ppu = bev.px_per_unit
+    blobs = []
+    for i in range(1, n):
+        area_px = stats[i, cv2.CC_STAT_AREA]
+        if area_px < 3:
+            continue
+        ys, xs = np.nonzero(labels == i)
+        thick = max(2.0 * float(np.percentile(dist[ys, xs], 90)), 1.0)
+        length = max(area_px / thick, thick)
+        pts = np.column_stack([xs, ys]).astype(np.float64)
+        c = pts.mean(axis=0)
+        if len(pts) >= 3:
+            cov = np.cov((pts - c).T) + np.eye(2) * 1e-6
+            _, evecs = np.linalg.eigh(cov)
+            major = evecs[:, 1]
+        else:
+            major = np.array([0.0, -1.0])
+        # BEV pixel direction -> floor direction (rows grow backwards)
+        fx_dir, fy_dir = major[0], -major[1]
+        if fy_dir < 0:
+            fx_dir, fy_dir = -fx_dir, -fy_dir
+        X, Y = bev.to_floor(c[0], c[1])
+        blobs.append(Blob(cx=float(X), cy=float(Y), area=area_px / ppu ** 2,
+                          length=length / ppu, thickness=thick / ppu,
+                          angle=float(np.arctan2(fx_dir, fy_dir)), label=i))
+    return blobs, labels
+
+
+def classify(blobs: list[Blob], max_dash_area: float = 1.0, max_dash_length: float = 1.6,
+             min_edge_length: float = 1.5, max_edge_thickness: float = 0.5,
+             min_dash_area: float = 0.008, relative_min: float = 0.25,
+             max_edge_start: float = 6.0) -> None:
+    """First sorting by shape. The center-line step confirms dashes by how they line up.
+
+    Tiny specks are dropped relative to the typical dash size in this frame, so
+    nothing depends on how big the dashes of a particular track are.
+    """
+    for b in blobs:
+        elong = b.length / max(b.thickness, 1e-6)
+        if min_dash_area <= b.area <= max_dash_area and b.length <= max_dash_length:
+            b.kind = "dash"
+        elif b.length >= min_edge_length and b.thickness <= max_edge_thickness and elong >= 4:
+            b.kind = "edge"
+        else:
+            b.kind = "other"
+    dash_areas = np.array([b.area for b in blobs if b.kind == "dash"])
+    if len(dash_areas) >= 3:
+        typical = float(np.percentile(dash_areas, 75))
+        for b in blobs:
+            if b.kind == "dash" and b.area < relative_min * typical:
+                b.kind = "other"
+    for b in blobs:
+        # edge lines must come close to the car; far ones are mostly background
+        if b.kind == "edge" and b.cy - b.length / 2 > max_edge_start:
+            b.kind = "other"

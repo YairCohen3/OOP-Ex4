@@ -5,8 +5,8 @@ The car streams video from its roof camera, a laptop works out where the track g
 and sends back steering and speed commands, and the car completes as many laps as it can
 in one minute without leaving the track.
 
-> **Status:** planning. The scope and key decisions are settled (see [docs/decisions.md](docs/decisions.md)).
-> No code yet. The user guide below will grow as each part is built.
+> **Status:** perception and the video overlay work on recorded videos (assignment requirement 2a, first version).
+> Next: the simulator. Key decisions are in [docs/decisions.md](docs/decisions.md).
 
 ---
 
@@ -73,14 +73,51 @@ Only the video source and the command destination change.
 
 ## User guide
 
-*To be written as the system is built.* It will cover:
+> Parts marked *(coming)* are not built yet.
 
-1. Installing (Windows, Python).
-2. Connecting the laptop to the car's WiFi.
-3. Opening the web app in your browser.
-4. Running in the simulator.
-5. Running on the real car.
-6. Finding the recordings (videos and CSV).
+### 1. Install (Windows, once)
+1. Install [Python 3.10 or newer](https://www.python.org/downloads/). Tick "Add Python to PATH".
+2. Download this repository (green **Code** button, **Download ZIP**) and unzip it, or `git clone` it.
+3. Open a terminal in the folder and run:
+   ```
+   pip install -r requirements.txt
+   ```
+
+### 2. Try it on a recorded video
+Put an FPV video in the `samples/` folder (see *Sample videos* below), then run:
+```
+python run.py video samples/white_4.mp4
+```
+A window shows the video with the detected center line **in yellow**, the green target point,
+and the **Wheel** and **Speed** commands. Press **Q** to stop.
+Every run is saved in `runs/<date>_<time>_<video>/`:
+| File | What it is |
+|---|---|
+| `original.mp4` | The input video |
+| `overlay.mp4` | The video with the overlay |
+| `commands.csv` | One row per frame: `time, frame, wheel, speed` |
+
+Wheel: 50% is straight, above 50% turns right, below 50% turns left. Speed: 0–100%, forward only.
+
+### 3. Calibrate a new camera
+Each car's camera needs a profile in `profiles/`. Videos from the sample cameras already have one.
+For a new camera:
+```
+python tools/calibrate.py path/to/video.mp4 --name my_car
+```
+Instructions are shown in the terminal (`--help`).
+
+### 4. Simulator *(coming)*
+### 5. Real car *(coming)*
+### 6. Web app *(coming)*
+
+### Settings
+All settings are in `config.yaml`, with a comment on each.
+
+### Tests
+```
+python -m pytest
+```
 
 ## Sample videos
 
@@ -107,7 +144,7 @@ into a local `samples/` folder.
 | 3 | Short review of related simulations | Done |
 | 4 | Build the simulator | Designed |
 | 5 | Control loop in the simulator | Planned |
-| 6 | Overlay on real car video | Planned |
+| 6 | Overlay on real car video | First version |
 | 7 | Training mechanism and benchmark | Planned |
 | 8 | Testing strategy | Planned |
 | 9 | Races with full recordings | Planned |
