@@ -43,13 +43,14 @@ No human is in the loop during a run.
   and a **benchmark** to measure it, both in simulation and on real videos.
 - **Recording** every run: original video, overlay video, and a CSV with
   `time, frame, wheel, speed` at the video's frame rate.
-- A simple **smartphone web app**: live video with the overlay, Start/Stop,
-  Simulation or Real car, lap counter and timer.
+- A simple **web app** in the laptop's browser: live video with the overlay, Start/Stop,
+  Simulation, Real car or Video file, lap counter and timer.
 - **Lap counting:** automatic when a checkered start line is detected, otherwise manual (a "+1 lap" button).
 
 ### Out of scope
 - Obstacles and other cars on the track.
 - Driving in reverse.
+- A dedicated phone app (the web page is responsive, so a phone may be added later).
 - Mapping, localization and depth estimation.
 - Manual driving as part of the solution (it may be used for testing only).
 
@@ -64,7 +65,7 @@ This is stricter than the class rule on purpose: passing it means passing in cla
                                           │
                                           ├─ detect the track ─▶ decide wheel & speed
                                           │
-                                          └─ web server ──▶ Smartphone (view, Start/Stop)
+                                          └─ web server ──▶ Browser on the laptop (view, Start/Stop)
 ```
 
 The same control loop drives either the **real car** or the **simulator**.
@@ -76,7 +77,7 @@ Only the video source and the command destination change.
 
 1. Installing (Windows, Python).
 2. Connecting the laptop to the car's WiFi.
-3. Opening the web app on your phone.
+3. Opening the web app in your browser.
 4. Running in the simulator.
 5. Running on the real car.
 6. Finding the recordings (videos and CSV).
@@ -86,7 +87,7 @@ Only the video source and the command destination change.
 | Document | Purpose |
 |---|---|
 | [docs/decisions.md](docs/decisions.md) | Every key decision and the reason for it |
-| SRS *(next step)* | Software Requirements Specification |
+| [docs/SRS.md](docs/SRS.md) | Software Requirements Specification |
 | Simulation review *(planned)* | Short review of related simulators |
 
 ## Assignment roadmap
@@ -94,8 +95,8 @@ Only the video source and the command destination change.
 | # | Task | Status |
 |---|---|---|
 | 1 | Repository, problem and scope (this README) | Done |
-| 2 | SRS document | Next |
-| 3 | Short review of related simulations | Planned |
+| 2 | SRS document | Done |
+| 3 | Short review of related simulations | Next |
 | 4 | Build the simulator | Planned |
 | 5 | Control loop in the simulator | Planned |
 | 6 | Overlay on real car video | Planned |

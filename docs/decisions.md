@@ -15,9 +15,12 @@ When a decision changes, we update its entry and note the date and the reason.
 | D8 | Driving approach | Classical computer vision + controller. Training = automatic parameter tuning |
 | D9 | Where to drive | Along the dashed center line (middle of the road) |
 | D10 | Leaving the track | One wheel crossing the outer edge of an edge line |
-| D11 | Web app | Phone page; the laptop is the server and does all the work |
+| D11 | Web app | Web page in the laptop's browser; the laptop does all the work |
 | D12 | Lap counting | Automatic via checkered start line if present, otherwise manual |
 | D13 | Control design | Pure Pursuit steering; speed = minimum of a visibility limit and a sharpness limit |
+| D14 | Reverse | No reverse. Lost line = slow down and stop |
+| D15 | Lap target | As many laps as possible. No fixed number |
+| D16 | Requirement numbers | 15 fps, 50 ms per frame, stop after 0.5 s without detection, 0 exits on 20 held-out tracks, install in 10 min |
 
 ---
 
@@ -50,8 +53,8 @@ Technical detail goes into the SRS and design documents.
 
 ### D5: Scope (2026-12-09)
 **In:** forward driving around the track, video overlay with Wheel/Speed, simulator,
-training and benchmark, recordings (videos + CSV), smartphone web app.
-**Out:** obstacles, other cars, reverse, mapping, depth estimation.
+training and benchmark, recordings (videos + CSV), web app in the laptop's browser.
+**Out:** obstacles, other cars, reverse, mapping, depth estimation, a dedicated phone app.
 
 **Why:** this is exactly what the assignment requires. Anything more costs time without earning points (KISS).
 
@@ -100,16 +103,20 @@ Used by both the simulator and the benchmark.
 
 **Why:** deliberately strict. Passing it means passing in class.
 
-### D11: Smartphone web app (2026-12-09)
-A single page opened on the phone:
+### D11: Web app in the laptop's browser (2026-12-09, updated)
+A single web page, opened in the **laptop's browser**:
 - Live video with the overlay.
 - Start/Stop.
-- Simulation or Real car.
+- Simulation, Real car or Video file.
 - Lap counter and timer, with a "+1 lap" button.
 
 The laptop runs the server and all the processing and control.
 
-**Why:** meets the KISS requirement for a simple phone web app, while keeping control on the computer as required.
+**Why:** the car broadcasts its own WiFi network, and it is unknown whether a phone can join it
+alongside the laptop. Running the page on the laptop avoids the problem.
+The page is responsive, so a phone on the same network could open it later without code changes.
+
+**Changed from:** a page opened on the smartphone (first version of this decision).
 
 ### D12: Lap counting (2026-12-09)
 Laps are counted automatically when a checkered start line is detected on the floor.
@@ -148,3 +155,24 @@ and the smoothing limits.
 
 **Rejected:** more advanced controllers such as MPC (model predictive control).
 More complex, with no real gain on a small mat with a noisy camera and a short deadline.
+
+### D14: No reverse (2026-12-09)
+The car only drives forward. If it loses the line, it slows down and stops, and is put back by hand.
+
+**Why:**
+- Once a wheel leaves the track the run has already failed (D10), so reversing cannot save it.
+- The camera faces forward, so the car cannot see where it reverses to.
+- The assignment states that reverse is not needed.
+
+Time is better spent on not leaving the track. May be revisited if time remains.
+
+### D15: Lap target (2026-12-09)
+As many laps as possible. No fixed target beyond the pass bar (one lap in under a minute).
+
+### D16: Requirement numbers (2026-12-09)
+Set in the [SRS](SRS.md):
+- At least 15 frames per second on the team's laptop, at most 50 ms per frame.
+  The starting point sends commands 20 times per second, and 15 fps leaves a margin.
+- Stop after 0.5 s without detection or video.
+- 0 exits on 20 held-out simulated tracks.
+- A non-CS student installs and runs a simulation within 10 minutes.

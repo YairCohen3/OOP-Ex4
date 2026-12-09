@@ -1,0 +1,232 @@
+# Software Requirements Specification (SRS)
+
+**Project:** The Amazing Race: Autonomous FPV RC Car
+**Version:** 1.0 (2026-12-09)
+**Related:** [README](../README.md) · [Decision log](decisions.md)
+
+---
+
+## 1. Introduction
+
+### 1.1 Purpose
+This document defines what the system must do and how well it must do it.
+Every requirement has an ID, and section 5 says how each one is verified.
+
+### 1.2 Scope
+A laptop application that drives a mini FPV RC car around a track mat autonomously,
+using only the car's camera feed. The goal is as many laps as possible in 1 minute
+without leaving the track. The same application drives a simulator,
+which is used for design, training and testing before moving to the real car.
+
+### 1.3 Definitions
+
+| Term | Meaning |
+|---|---|
+| FPV | First-person view: the video from the camera on the car's roof |
+| Track mat | A flat mat with a road: two edge lines and a dashed center line, in any colors |
+| Center line | The dashed line in the middle of the road. The car follows it |
+| Edge lines | The two lines that bound the road |
+| BEV | Bird's-eye view: the camera image transformed to a top-down view, measured in real distances |
+| Wheel | Steering command, 0–100%. **50% = straight**, above 50% = right, below 50% = left |
+| Speed | Throttle command, 0–100%, forward only. 0% = stopped |
+| Run | One timed attempt, 60 seconds by default |
+| Lap | One full circuit of the track |
+| Exit | A wheel crosses the outer edge of an edge line. The run fails |
+| Source | Where video comes from: the real car, the simulator, or a recorded video file |
+
+### 1.4 References
+- Assignment: *Ex4: The Amazing Race: Real-time Autonomous Control of RC cars*.
+- Course starting point: [naomital/my-car-control](https://github.com/naomital/my-car-control)
+  (video over RTSP, commands as UDP packets).
+- [Decision log](decisions.md): the reasons behind the choices in this document.
+
+---
+
+## 2. Overall description
+
+### 2.1 Product overview
+
+```
+            ┌───────────────── Laptop ─────────────────┐
+ Source ──▶ │ Perception ─▶ Controller ─▶ Command output│ ──▶ Car / Simulator
+ (car, sim, │      │             │                      │
+  or file)  │      └── Overlay ──┴──▶ Recorder (videos, CSV)
+            │                    └──▶ Web UI (laptop browser)
+            └───────────────────────────────────────────┘
+```
+
+The perception and control pipeline is **identical** for all sources.
+Only the source and the command output change.
+
+### 2.2 Operating modes
+| Mode | Source | Commands go to | Used for |
+|---|---|---|---|
+| **Simulation** | Simulator | Simulator | Design, training, testing |
+| **Real car** | Car camera (RTSP) | Car (UDP) | Races and the class demo |
+| **Video** | Recorded video file | Nowhere (shown and recorded only) | Overlay on real videos, perception testing |
+
+### 2.3 Users
+- **Operator:** any student, not necessarily from CS. Installs the system, starts and stops runs, and views results.
+- **Developers:** the team. Calibrates, trains and tests.
+
+### 2.4 Operating environment
+- Windows 10/11 laptop without a dedicated GPU. Python 3.10 or newer.
+- The laptop joins the car's WiFi network.
+- The web UI runs in the laptop's own browser.
+
+### 2.5 Constraints
+- C1: Python.
+- C2: No human in the loop during a run. All steering and speed decisions are made by the software.
+- C3: Forward driving only, no reverse.
+- C4: KISS. Simple to install, run and understand.
+- C5: Deadline 27 December 2026.
+
+### 2.6 Assumptions
+- A1: Every track has a uniform road surface, two edge lines and a dashed center line,
+  all contrasting with the road. Colors, widths and shapes may vary.
+- A2: The mat is flat, indoors, under roughly even lighting.
+- A3: The car follows the starting point's protocol: video over RTSP, commands as UDP packets.
+  The address, port and video URL may differ between cars, so they are configurable.
+- A4: The camera is fixed to the car. Its height and tilt do not change during a run.
+
+---
+
+## 3. Functional requirements
+
+### FR-1 Video input
+- **FR-1.1** Read video from the real car (RTSP), from the simulator, or from a video file.
+- **FR-1.2** All sources provide frames to the rest of the system through the same interface.
+- **FR-1.3** The car's address, port and video URL are set in a configuration file.
+
+### FR-2 Perception
+- **FR-2.1** Detect the dashed center line in each frame and represent it as a smooth curve in BEV (real distances).
+- **FR-2.2** Detect the edge lines and use them as a backup when the center line is not found.
+- **FR-2.3** No hard-coded colors or sizes. Detection adapts to the track,
+  for example by sampling the road color at the start of a run.
+- **FR-2.4** Report, for every frame: the center curve, the **visible length** of the line (in cm),
+  and a **confidence** value.
+
+### FR-3 Control
+- **FR-3.1** Compute Wheel and Speed for every processed frame.
+- **FR-3.2** Steering: Pure Pursuit toward a point on the center curve at lookahead distance L.
+  L grows with speed.
+- **FR-3.3** Speed: the minimum of two limits.
+  - **Visibility limit:** the car can stop within the visible length of the line.
+  - **Sharpness limit:** lower speed for a larger heading change of the line over distance L.
+- **FR-3.4** Limit how fast Wheel and Speed can change between frames.
+- **FR-3.5** Compensate for the measured video latency.
+- **FR-3.6** All controller parameters are read from a parameter file, which training produces.
+
+### FR-4 Command output
+- **FR-4.1** Wheel in the range 0–100% (50% = straight) and Speed in the range 0–100% (forward only).
+- **FR-4.2** In Real car mode, send the current command to the car at least 20 times per second,
+  even if no new frame has arrived.
+- **FR-4.3** In Simulation mode, apply the command to the simulated car.
+
+### FR-5 Overlay
+- **FR-5.1** Draw the detected center line on the video **in yellow**.
+- **FR-5.2** Display the current commands as text, for example `Wheel: 55%` and `Speed: 60%`.
+- **FR-5.3** Optionally show debug layers (edge lines, lookahead point, BEV view), switchable on and off.
+
+### FR-6 Recording
+- **FR-6.1** Every run is saved in its own time-stamped folder.
+- **FR-6.2** The folder contains the **original video**, the **overlay video**, and a **CSV file**.
+- **FR-6.3** The CSV has one row per original video frame, at the original frame rate, with the columns
+  `time, frame, wheel, speed`. `time` is in seconds from the start of the run.
+
+### FR-7 Safety
+- **FR-7.1** Speed is 0 until the operator presses Start.
+- **FR-7.2** The car stops (Speed 0, Wheel 50%) if:
+  - no line is detected for more than 0.5 s, or
+  - no video arrives for more than 0.5 s, or
+  - the operator presses Stop, or
+  - the application closes.
+- **FR-7.3** A run ends automatically when its time is up (60 s by default, configurable).
+
+### FR-8 Lap counting
+- **FR-8.1** In Simulation mode, count laps exactly from the car's known position.
+- **FR-8.2** In Real car and Video modes, count a lap automatically when a checkered start line is detected,
+  if the track has one.
+- **FR-8.3** The operator can always add a lap manually (a "+1 lap" button).
+
+### FR-9 Web UI
+- **FR-9.1** A single web page, opened in the laptop's browser.
+- **FR-9.2** It shows: live overlay video, Start and Stop buttons, source selection
+  (Simulation / Real car / Video file), the run timer, the lap counter with a "+1 lap" button,
+  and the current Wheel and Speed.
+- **FR-9.3** The page is responsive, so it is usable on a small screen.
+  This keeps a future phone option open without extra work.
+
+### FR-10 Simulator
+- **FR-10.1** Generate random tracks: road and line colors, road width, line thickness,
+  dash length and spacing, track shape (gentle and sharp turns).
+- **FR-10.2** "Real mat" mode: build a track from a top-down photo of a real mat.
+- **FR-10.3** Render the FPV view with a camera model (height, tilt, field of view) that is
+  configurable and calibrated from the real videos.
+- **FR-10.4** Move the car with a simple motion model whose parameters
+  (turning radius per Wheel %, speed per Speed %) are configurable and calibrated from the real car.
+- **FR-10.5** Model video latency (configurable delay), image noise, blur and lighting changes.
+- **FR-10.6** Detect exits (see 1.3) and count laps.
+- **FR-10.7** Every random track is reproducible from a seed.
+
+### FR-11 Training
+- **FR-11.1** Automatically search for the best controller parameters by running the simulator
+  on a set of training tracks.
+- **FR-11.2** The score rewards laps per minute and penalizes exits heavily.
+- **FR-11.3** The output is a parameter file that the controller reads (FR-3.6).
+- **FR-11.4** Training is reproducible: the same seed gives the same result.
+
+### FR-12 Benchmark
+- **FR-12.1** **Simulation:** run on a fixed set of 20 held-out tracks that training never uses. Report:
+  - laps per minute,
+  - number of exits,
+  - mean and maximum distance from the center line.
+- **FR-12.2** **Real videos:** compare the detected center line with hand-marked center points
+  on a sample of frames. Report the mean error.
+- **FR-12.3** Results are saved to a file, so runs can be compared over time.
+
+### FR-13 Calibration tools
+- **FR-13.1** Camera calibration: compute the BEV transform from a frame of the real video.
+- **FR-13.2** Command calibration: a short guided session on the real car that measures
+  turning radius per Wheel % and speed per Speed %, and the video latency.
+  The results update the simulator (FR-10.3–10.5).
+
+---
+
+## 4. Non-functional requirements
+
+| ID | Category | Requirement |
+|---|---|---|
+| NFR-1 | Performance | Process at least **15 frames per second** on the team's laptop |
+| NFR-2 | Performance | Processing time per frame of at most **50 ms** (median), measured by built-in timing |
+| NFR-3 | Usability | A non-CS student installs and runs a simulation within **10 minutes**: one install command and one run command, following the README |
+| NFR-4 | Usability | All settings live in one readable configuration file |
+| NFR-5 | Generality | No colors or sizes hard-coded for one specific mat |
+| NFR-6 | Reliability | Dropped or corrupt frames do not crash the system. Video reconnects automatically |
+| NFR-7 | Maintainability | Perception, control, simulator and UI are separate modules. Sim and real share the same pipeline |
+| NFR-8 | Portability | Runs on Windows. Avoid Windows-only dependencies where possible |
+
+---
+
+## 5. Acceptance criteria
+
+| Requirement | How we verify it | Pass when |
+|---|---|---|
+| Pass bar (assignment) | Run on the given track, real car | One full lap in under 60 s with no exit |
+| Main goal | Runs on the given track, real car | As many laps as possible in 60 s with no exit |
+| FR-2, FR-12.1, NFR-5 | Benchmark on 20 held-out sim tracks, in varied colors | **0 exits**, laps per minute reported |
+| FR-2, FR-12.2 | Benchmark on hand-marked real video frames | Mean error reported. Target set after the first measurement |
+| FR-5, FR-6 | Run on a real FPV video file | Overlay correct; both videos and the CSV saved; one CSV row per frame |
+| FR-7 | Cover the camera / cut the video during a run | Car stops within 0.5 s |
+| FR-9 | Manual walkthrough of the web page | Every control works |
+| NFR-1, NFR-2 | Built-in timing on the team's laptop | ≥ 15 fps, ≤ 50 ms median |
+| NFR-3 | A student outside the team follows the README | Simulation running within 10 minutes |
+
+---
+
+## 6. Out of scope
+- Obstacles and other cars.
+- Driving in reverse (see decision D14).
+- Mapping, localization and depth estimation.
+- A dedicated phone app (see decision D11).
+- Manual driving as part of the solution (testing only).
