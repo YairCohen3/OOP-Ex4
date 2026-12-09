@@ -1,0 +1,150 @@
+# Decision Log
+
+Key project decisions and the reason behind each one.
+When a decision changes, we update its entry and note the date and the reason.
+
+| ID | Topic | Decision |
+|---|---|---|
+| D1 | Starting point | Clean slate |
+| D2 | Strategy | Simulator first, short transfer to the real car at the end |
+| D3 | Environment | Python on Windows |
+| D4 | Documents | English. README = user guide + problem overview |
+| D5 | Scope | Forward driving on the track. No obstacles, reverse or mapping |
+| D6 | Generality | Any similar track mat. No hard-coded colors or sizes |
+| D7 | Simulator | Build our own, with randomly generated tracks |
+| D8 | Driving approach | Classical computer vision + controller. Training = automatic parameter tuning |
+| D9 | Where to drive | Along the dashed center line (middle of the road) |
+| D10 | Leaving the track | One wheel crossing the outer edge of an edge line |
+| D11 | Web app | Phone page; the laptop is the server and does all the work |
+| D12 | Lap counting | Automatic via checkered start line if present, otherwise manual |
+| D13 | Control design | Pure Pursuit steering; speed = minimum of a visibility limit and a sharpness limit |
+
+---
+
+### D1: Clean slate (2026-12-09)
+Earlier AI-generated work is ignored completely. We build step by step and agree on
+each decision before writing code.
+
+### D2: Simulator first (2026-12-09)
+All design, training and testing happen in a simulator that is as close to reality as possible.
+The transfer to the real car should take a day or two of small fixes.
+
+**Why:** we don't have a car yet, and the simulator lets us test far more cases, faster and more safely.
+
+**Risks to manage**, because these usually break sim-to-real transfer:
+- **Video latency:** RTSP over WiFi typically arrives hundreds of milliseconds late.
+  The simulator must model this, or a controller tuned without it will oscillate on the real car.
+- **Camera model:** height, tilt and field of view must match the real camera.
+  We calibrate them from the real FPV videos, which needs no car.
+- **Command meaning:** what "Wheel 55%" and "Speed 60%" do physically (turning radius, speed).
+  This needs a short calibration session once the car arrives. It is planned as part of the transfer.
+
+### D3: Python on Windows (2026-12-09)
+Both team members are fluent in Python. The car is driven from a Windows laptop.
+The course's starting point ([naomital/my-car-control](https://github.com/naomital/my-car-control))
+is also Python + OpenCV: video over RTSP, commands as UDP packets.
+
+### D4: Documents in English (2026-12-09)
+The README is a user guide plus a general description of the problem and scope.
+Technical detail goes into the SRS and design documents.
+
+### D5: Scope (2026-12-09)
+**In:** forward driving around the track, video overlay with Wheel/Speed, simulator,
+training and benchmark, recordings (videos + CSV), smartphone web app.
+**Out:** obstacles, other cars, reverse, mapping, depth estimation.
+
+**Why:** this is exactly what the assignment requires. Anything more costs time without earning points (KISS).
+
+### D6: Any similar track (2026-12-09)
+The car must work on mats with different road and line colors, lane widths, line thicknesses and shapes.
+We can rely on this: a uniform road surface, two edge lines and a dashed center line,
+all contrasting with the road.
+
+**Consequences:**
+- Detection must not hard-code colors or sizes. It adapts to the track (for example by sampling
+  the road color at the start).
+- The simulator generates randomized tracks (domain randomization).
+- The benchmark includes a fixed set of tracks never used in training, to measure generalization.
+
+### D7: Build our own simulator (2026-12-09)
+**Why:** the track is a flat mat. From a top-down image of a track, we can render an accurate
+FPV view for any car position and heading with a simple ground-plane projection.
+The floor then looks almost exactly like the real videos.
+Existing simulators (for example Donkey Car or CARLA) are heavier and show tracks that look nothing like our mats.
+
+**Features:** a random track generator (colors, widths, shapes, lighting, camera noise),
+a "real mat" mode from a top-down photo, a simple car motion model, and modeled video latency.
+The simulation review (assignment task 3) will document the alternatives and justify this choice.
+
+### D8: Classical computer vision + controller (2026-12-09)
+Detect the lines with classical image processing and compute steering and speed with a controller.
+"Training" means automatically tuning the controller's parameters in the simulator against the benchmark.
+
+**Why:** simple, transparent, easy to debug and to explain to non-CS students, and it transfers well to reality.
+**Rejected:** a neural network that learns steering from images. More impressive, but more complex and harder to debug.
+
+### D9: Drive along the dashed center line (2026-12-09)
+The car follows the dashed center line, the middle of the whole road. The edge lines are a backup.
+
+**Why:**
+- Staying on the track only requires not crossing the edge lines. Driving in the middle of the road
+  gives the largest possible margin on both sides, about half a road width.
+  Keeping to one lane would give only about a quarter.
+- Every track in this assignment has a dashed center line, so it is a reliable reference.
+
+**Possible extra (later):** a racing line that cuts corners to gain laps.
+
+### D10: Definition of leaving the track (2026-12-09)
+A run fails as soon as one wheel crosses the outer edge of an edge line.
+Used by both the simulator and the benchmark.
+
+**Why:** deliberately strict. Passing it means passing in class.
+
+### D11: Smartphone web app (2026-12-09)
+A single page opened on the phone:
+- Live video with the overlay.
+- Start/Stop.
+- Simulation or Real car.
+- Lap counter and timer, with a "+1 lap" button.
+
+The laptop runs the server and all the processing and control.
+
+**Why:** meets the KISS requirement for a simple phone web app, while keeping control on the computer as required.
+
+### D12: Lap counting (2026-12-09)
+Laps are counted automatically when a checkered start line is detected on the floor.
+Otherwise they are counted manually with the "+1 lap" button.
+In the simulator, laps are counted exactly from the car's known position.
+
+### D13: Control design (2026-12-09)
+| Stage | What happens |
+|---|---|
+| Detection | Find the dashed-line segments, convert to a top-down (bird's-eye) view, fit a smooth curve through them. Edge lines are a backup |
+| Steering | **Pure Pursuit:** aim at a point on the curve at lookahead distance L. L grows with speed |
+| Speed | The **minimum** of two limits (below) |
+| Smoothing | Limit how fast wheel and speed can change. Compensate for video latency |
+| Safety | No center line: use the edge lines. Nothing detected: slow down and stop |
+
+**The two speed limits:**
+- **(a) Visibility:** never faster than what allows stopping within the visible length of the line,
+  measured in real distance, not image rows.
+- **(b) Sharpness:** the heading change of the line over distance L. 0° on a straight,
+  90° on a right-angle turn, 180° on a hairpin. The sharper the turn, the lower the speed.
+
+**Why the minimum of two:** each catches a case the other misses.
+Visibility catches a sharp turn whose line has already left the frame.
+Sharpness catches a long gentle turn that is still clearly visible.
+
+**Why measure in a top-down view:** in the camera image, perspective squashes distant parts,
+which distorts distances and angles.
+
+**Why heading change rather than area:** we first considered the area between the line and a chord
+to a point at braking distance. That area does not keep rising as turns get sharper, so very sharp
+turns could look mild. It is also sensitive to noise.
+Heading change always rises with sharpness.
+
+**Tuned by training:** the lookahead base and gain, the maximum speed, the slowdown per degree of turn,
+and the smoothing limits.
+
+**Rejected:** more advanced controllers such as MPC (model predictive control).
+More complex, with no real gain on a small mat with a noisy camera and a short deadline.
