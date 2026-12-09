@@ -94,7 +94,7 @@ into a local `samples/` folder.
 |---|---|
 | [docs/decisions.md](docs/decisions.md) | Every key decision and the reason for it |
 | [docs/SRS.md](docs/SRS.md) | Software Requirements Specification |
-| Simulation review *(planned)* | Short review of related simulators |
+| [docs/simulation_review.md](docs/simulation_review.md) | Short review of related simulators |
 
 ## Assignment roadmap
 
@@ -102,8 +102,8 @@ into a local `samples/` folder.
 |---|---|---|
 | 1 | Repository, problem and scope (this README) | Done |
 | 2 | SRS document | Done |
-| 3 | Short review of related simulations | Next |
-| 4 | Build the simulator | Planned |
+| 3 | Short review of related simulations | Done |
+| 4 | Build the simulator | Next |
 | 5 | Control loop in the simulator | Planned |
 | 6 | Overlay on real car video | Planned |
 | 7 | Training mechanism and benchmark | Planned |
