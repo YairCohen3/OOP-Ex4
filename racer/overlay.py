@@ -33,11 +33,19 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
     scale = h / 480.0
     thick = max(2, int(round(3 * scale)))
 
-    # the detected center line, in yellow (FR-5.1)
-    if view is not None and view.center is not None and len(view.center) >= 2:
-        img_pts = _to_image(cam, view.center, out.shape)
+    # the center line in yellow (FR-5.1), glued to the dashes found in THIS frame:
+    # a line through the centers of the dashes, nothing drawn when nothing was found
+    if view is not None and view.source == "dashes" and len(view.dashes) >= 2:
+        pts = np.array([[d.cx, d.cy] for d in view.dashes])
+        img_pts = _to_image(cam, pts, out.shape)
         if img_pts is not None and len(img_pts) >= 2:
             cv2.polylines(out, [img_pts.astype(np.int32)], False, YELLOW, thick + 1, cv2.LINE_AA)
+            for x, y in img_pts:
+                cv2.circle(out, (int(x), int(y)), thick + 1, YELLOW, -1, cv2.LINE_AA)
+    elif view is not None and view.center is not None and len(view.center) >= 2:
+        img_pts = _to_image(cam, view.center, out.shape)   # backup line (edges), if enabled
+        if img_pts is not None and len(img_pts) >= 2:
+            cv2.polylines(out, [img_pts.astype(np.int32)], False, YELLOW, thick, cv2.LINE_AA)
     # the commands (FR-5.2), like the example in the assignment
     if cmd is not None:
         x0 = int(w - 230 * scale)

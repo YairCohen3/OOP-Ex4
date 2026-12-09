@@ -19,7 +19,7 @@ class RoadView:
     visible_length: float = 0.0           # how far ahead the center line is seen
     road_width: float | None = None
     confidence: float = 0.0               # 0..1
-    source: str = "none"                  # "dashes", "edges", "held" or "none"
+    source: str = "none"                  # "dashes", "edges" or "none"
     start_line: bool = False
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
@@ -107,8 +107,7 @@ class Perception:
                                                            self.road_width)
         if view.center is None:
             view.source = "none"
-        elif view.source == "none":
-            view.source = "held"      # briefly keeping the previous line
+            view.dashes = []
 
         if view.center is not None and len(view.center) >= 2:
             first = view.center[0]
@@ -129,33 +128,30 @@ class Perception:
 
 
 class CurveTracker:
-    """Keeps the center line steady from frame to frame.
+    """Guards against sudden jumps of the center line between frames.
 
-    * A new line close to the previous one is blended with it (smoothing).
-    * A new line far from the previous one is a "jump": it is accepted only if it
-      persists for a few frames; meanwhile the previous line is kept, with lower confidence.
+    Every frame stands on its own: the line shown is always this frame's line.
+    A line far from the previous frame's line (a "jump", usually to another part of the
+    track in view) is believed only if it persists for a few frames. Until then the
+    frame reports no line; the controller keeps its last steering for a moment (FR-7.2).
+    An old line is never shown again: the car has moved since.
     """
 
-    def __init__(self, smoothing: float = 0.5, jump_frames: int = 3, max_hold: int = 4):
-        self.alpha = 1.0 - smoothing      # weight of the new line
+    def __init__(self, smoothing: float = 0.0, jump_frames: int = 3):
+        self.alpha = 1.0 - smoothing      # weight of the new line (1.0 = no blending)
         self.jump_frames = jump_frames
-        self.max_hold = max_hold
         self.reset()
 
     def reset(self):
         self.curve = None
         self.pending = 0
-        self.held = 0
 
     def update(self, curve, confidence, road_width):
         if curve is None or len(curve) < 2:
-            if self.curve is not None and self.held < self.max_hold:
-                self.held += 1
-                return self.curve, confidence * 0.5 if confidence else 0.3
-            self.curve = None
-            return None, confidence
+            self.curve, self.pending = None, 0
+            return None, 0.0
         if self.curve is None:
-            self.curve, self.pending, self.held = curve, 0, 0
+            self.curve, self.pending = curve, 0
             return curve, confidence
 
         near = curve[np.hypot(curve[:, 0], curve[:, 1]) < 6.0]
@@ -167,17 +163,12 @@ class CurveTracker:
 
         if gap > gate:
             self.pending += 1
-            if self.pending < self.jump_frames and self.held < self.max_hold:
-                self.held += 1
-                return self.curve, confidence * 0.7
-        # accept: blend each new point toward the nearest point of the previous line,
-        # then fit a smooth curve again, so blending can never leave kinks
-        if gap <= gate:
+            if self.pending < self.jump_frames:
+                return None, 0.0          # not convinced yet: show nothing
+            self.curve, self.pending = curve, 0
+            return curve, confidence
+        if self.alpha < 1.0:
             idx = np.argmin(np.linalg.norm(curve[:, None, :] - self.curve[None, :, :], axis=2), axis=1)
-            prev = self.curve[idx]
-            w = self.alpha + (1 - self.alpha) * (np.linalg.norm(curve - prev, axis=1) >= gate)
-            blended = smooth_curve(w[:, None] * curve + (1 - w[:, None]) * prev)
-        else:
-            blended = curve
-        self.curve, self.pending, self.held = blended, 0, 0
-        return blended, confidence
+            curve = smooth_curve(self.alpha * curve + (1 - self.alpha) * self.curve[idx])
+        self.curve, self.pending = curve, 0
+        return curve, confidence

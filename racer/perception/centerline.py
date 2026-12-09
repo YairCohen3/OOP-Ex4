@@ -66,6 +66,11 @@ def _grow(pts, dashes, start, prior, period, max_turn):
             dist = np.linalg.norm(step)
             if not lo <= dist <= hi:
                 continue
+            # dashes and gaps are of similar length on any track: the next dash
+            # cannot be many dash-lengths away (scale-free, decision D19)
+            dash_len = max(dashes[j].length, dashes[chain[-1]].length)
+            if dist > 4.0 * dash_len:
+                continue
             dev = abs(_angle_between(pred, step))
             if dev > max_turn:
                 continue

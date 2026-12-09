@@ -21,6 +21,7 @@ frame → 1. crop → 2. undistort + bird's-eye view → 3. markings mask
 ```
 
 **Overlay:** by default only the yellow center line and the Wheel / Speed text, as in the assignment's example.
+The yellow line is drawn **through the dashes found in that frame** (glued to them); nothing is drawn when none were found.
 `--debug` adds a bird's-eye view with rays from the car to each followed dash, the target point and status text.
 
 ### 1. Crop
@@ -48,20 +49,21 @@ Find the connected blobs in the mask and sort them:
 Sizes are compared **with each other**, never with fixed numbers (D19).
 
 ### 5. Center curve
-- Chain the dashes from the nearest to the farthest. Each next dash must lie roughly where the chain is heading.
+- Chain the dashes from the nearest to the farthest. Each next dash must lie roughly where the chain is heading,
+  and no more than 4 dash-lengths away (dashes and gaps have similar lengths on any track, so this rule is scale-free).
 - Use the previous frame's curve to prefer the right chain and avoid jumping to other markings.
 - Keep the chain only while it looks like real dashes: similar sizes and regular spacing.
   Pieces of a broken hand-drawn edge line and other markings rarely keep that pattern.
 - Fit a gentle curve through the chain (at most a parabola along the curve), dropping a dash that sits far off it.
 
-### 5b. Steady over time
-- A new line far from the previous one (a "jump", usually to another part of the track in view)
-  is accepted only if it persists for 3 frames. Meanwhile the previous line is kept, with lower confidence.
-- **No blending with the previous frame.** We tried it: the line looked steadier but lagged beside the dashes
-  when the car turned quickly, because the car moves between frames. Steering is smoothed by the controller instead.
-  Blending could return once the car's own motion is known and can be subtracted (after the simulator).
-- A first version of the blending also left kinks in the line. The fix (always re-fitting a smooth curve)
-  has a test, so it cannot come back.
+### 5b. Every frame stands on its own
+- The line shown is always **this frame's** line. An old line is never shown again, because the car has moved since.
+- A line far from the previous frame's line (a "jump", usually to another part of the track in view)
+  is believed only after it persists for 3 frames. Until then the frame reports no line,
+  and the controller keeps its last steering for a moment (FR-7.2).
+- **What we tried and dropped:** blending with the previous frame, and showing the previous line while unsure.
+  Both left the yellow line floating beside the dashes when the car turned quickly. Blending could return once the
+  car's own motion is known and can be subtracted (after the simulator).
 
 ### 6. Backup when dashes are missing
 
