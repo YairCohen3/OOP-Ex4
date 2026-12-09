@@ -28,6 +28,8 @@ When a decision changes, we update its entry and note the date and the reason.
 | D20 | The car | 1/64-scale FPV mini car with the same roof camera module as the course's starting point |
 | D21 | Simulator design | Planar track rendering, bicycle-model car, randomized latency and noise; see simulator_design.md |
 | D22 | Build order | Perception (2a) → simulator → control in sim (2b) → training → web app → real car |
+| D23 | Tools | Python 3.10+, OpenCV + NumPy, Flask, one YAML config, pytest |
+| D24 | Repo layout and perception design | `run.py` + `config.yaml` + `racer/` package; perception as in perception_design.md |
 ---
 
 ### D1: Clean slate (2026-12-09)
@@ -254,3 +256,26 @@ Agreed design, detailed in [simulator_design.md](simulator_design.md):
 
 **Why:** requirements 2a and 2b are needed to receive the car, and both depend on perception.
 Starting with perception tests it on real data from day one.
+
+### D23: Tools (2026-12-09)
+| What | Choice | Why |
+|---|---|---|
+| Language | Python 3.10+ | D3 |
+| Image processing | OpenCV + NumPy | Same as the course's starting point; fast on a CPU |
+| Web server | Flask, streaming video to the browser | The simplest option (KISS) |
+| Settings | One readable YAML file | NFR-4 |
+| Tests | pytest | Standard and simple |
+
+### D24: Repo layout and perception design (2026-12-09)
+```
+run.py        the one command a user runs
+config.yaml   all settings
+racer/        the code: sources/, perception/, control/, car/, sim/, recorder.py, web/
+tools/        calibration, training, benchmark
+profiles/     camera profiles
+tests/        tests
+docs/         documents
+```
+Perception follows [perception_design.md](perception_design.md):
+crop, undistort and bird's-eye view, a color-free markings mask, blob classification by shape,
+a center curve from chained dashes, edge-line backup, and a per-camera calibration tool.

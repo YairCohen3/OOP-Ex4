@@ -1,0 +1,85 @@
+# Perception Design
+
+**First build step (D22)** · 2026-12-09 · Implements SRS FR-2
+
+## Purpose
+
+Turn each camera frame into a description of the road ahead that the controller can use:
+- where the center line goes;
+- how far ahead we can see it;
+- how wide the road is;
+- how sure we are.
+
+It must work on any board with two edge lines and a dashed center line,
+in any colors and at any scale (D6, D19).
+
+## Pipeline
+
+```
+frame → 1. crop → 2. undistort + bird's-eye view → 3. markings mask
+      → 4. classify blobs → 5. center curve → 6. backup → 7. output
+```
+
+### 1. Crop
+Keep only the part of the frame below the horizon. The horizon row comes from the camera profile.
+
+### 2. Undistort and bird's-eye view (BEV)
+Correct the lens distortion, then warp the road to a top-down view, using the camera profile.
+In the BEV image the car is at the bottom center, facing up, and distances are true to scale.
+
+### 3. Markings mask (no fixed colors)
+- **Sample the road color** in a small patch just in front of the car.
+  The car normally starts on the road, so this patch is road. The sample is updated slowly over time.
+- **Mark every pixel whose color differs enough from the road.** The threshold is chosen automatically per frame.
+- Works the same for a dark road with light lines and a light road with dark lines.
+
+### 4. Classify blobs by shape
+Find the connected blobs in the mask and sort them:
+
+| Blob | How we recognize it | Use |
+|---|---|---|
+| **Dash** | Short, compact, similar in size to the other dashes, lined up with them | Center line |
+| **Edge line** | Long and thin, running along the road direction | Backup, road width |
+| **Other** | Anything else: chevrons, crosswalks, seams, shadows, the start line | Ignored (the start line is reported separately) |
+
+Sizes are compared **with each other**, never with fixed numbers (D19).
+
+### 5. Center curve
+- Chain the dashes from the nearest to the farthest. Each next dash must lie roughly where the chain is heading.
+- Use the previous frame's curve to prefer the right chain and avoid jumping to other markings.
+- Fit a smooth curve through the chain.
+
+### 6. Backup when dashes are missing
+- **Fewer than two dashes found:** use the middle between the two edge lines.
+- **Only one edge line found:** shift it toward the road by half the last measured road width.
+- **Nothing found:** report low confidence, and the controller slows down and stops (FR-7.2).
+
+### 7. Output, per frame
+| Field | Meaning |
+|---|---|
+| Center curve | Points along the center line in BEV, from the car forward |
+| Visible length | How far ahead the center line is seen |
+| Road width | Distance between the edge lines, smoothed over time |
+| Confidence | 0 to 1 |
+| Source | Dashes, edge lines, or none |
+| Start line | Whether a checkered start line is in view (for lap counting, FR-8.2) |
+
+## Camera profiles and calibration
+Each camera (car) has a **profile**: image size, horizon row, lens distortion and the BEV transform.
+
+**Calibration tool**, about one minute per camera:
+1. Choose a frame where the road is straight.
+2. Click four points on the two edge lines (two near, two far).
+3. Adjust the lens distortion with a slider until straight lines look straight.
+
+Until we have our car, we create one profile per sample video format (848×478 and 1920×1080).
+The same tool is used when the car arrives.
+
+**Scale without measurements:** the four clicked points define a rectangle. Its width is set to a nominal road width.
+Since every distance the perception reports is relative to that, the controller does not need real centimeters (D19).
+Physical distances for the car (braking, turning) are linked to it once the car is calibrated (FR-13.2).
+
+## Testing
+- **Unit tests** on synthetic images: a straight road, a curve, both color styles, look-alike markings.
+- **Real videos:** run on all sample FPV videos and inspect the overlay.
+- **Benchmark (later):** compare with hand-marked center points (FR-12.2).

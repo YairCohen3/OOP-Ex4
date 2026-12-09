@@ -96,6 +96,7 @@ into a local `samples/` folder.
 | [docs/SRS.md](docs/SRS.md) | Software Requirements Specification |
 | [docs/simulation_review.md](docs/simulation_review.md) | Short review of related simulators |
 | [docs/simulator_design.md](docs/simulator_design.md) | Simulator design |
+| [docs/perception_design.md](docs/perception_design.md) | Perception design |
 
 ## Assignment roadmap
 
