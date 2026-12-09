@@ -1,7 +1,7 @@
 # Software Requirements Specification (SRS)
 
 **Project:** The Amazing Race: Autonomous FPV RC Car
-**Version:** 1.0 (2026-12-09)
+**Version:** 1.1 (2026-12-09)
 **Related:** [README](../README.md) · [Decision log](decisions.md)
 
 ---
@@ -84,10 +84,12 @@ Only the source and the command output change.
 ### 2.6 Assumptions
 - A1: Every track has a uniform road surface, two edge lines and a dashed center line,
   all contrasting with the road. Colors, widths and shapes may vary.
-- A2: The mat is flat, indoors, under roughly even lighting.
+- A2: The mat lies on the floor indoors. It may have small waves and wrinkles, and lighting may cause glare.
 - A3: The car follows the starting point's protocol: video over RTSP, commands as UDP packets.
   The address, port and video URL may differ between cars, so they are configurable.
 - A4: The camera is fixed to the car. Its height and tilt do not change during a run.
+- A5: The car (camera) and the race board are not yet known. The known options are two cameras
+  (848×478 and 1920×1080, about 25 fps) and two boards (dark road with white lines, white road with black lines).
 
 ---
 
@@ -103,7 +105,10 @@ Only the source and the command output change.
 - **FR-2.2** Detect the edge lines and use them as a backup when the center line is not found.
 - **FR-2.3** No hard-coded colors or sizes. Detection adapts to the track,
   for example by sampling the road color at the start of a run.
-- **FR-2.4** Report, for every frame: the center curve, the **visible length** of the line (in cm),
+- **FR-2.4** Ignore the part of the frame above the road (horizon and background).
+- **FR-2.5** Tell dashes of the center line apart from other markings on the road
+  (chevrons, crosswalks, the start line, curbs) by shape, size and alignment.
+- **FR-2.6** Report, for every frame: the center curve, the **visible length** of the line (in cm),
   and a **confidence** value.
 
 ### FR-3 Control
@@ -158,14 +163,15 @@ Only the source and the command output change.
   This keeps a future phone option open without extra work.
 
 ### FR-10 Simulator
-- **FR-10.1** Generate random tracks: road and line colors, road width, line thickness,
+- **FR-10.1** Generate random tracks in both styles (dark road with light lines, light road with dark lines): road and line colors, road width, line thickness,
   dash length and spacing, track shape (gentle and sharp turns).
 - **FR-10.2** "Real mat" mode: build a track from a top-down photo of a real mat.
 - **FR-10.3** Render the FPV view with a camera model (height, tilt, field of view) that is
   configurable and calibrated from the real videos.
 - **FR-10.4** Move the car with a simple motion model whose parameters
   (turning radius per Wheel %, speed per Speed %) are configurable and calibrated from the real car.
-- **FR-10.5** Model video latency (configurable delay), image noise, blur and lighting changes.
+- **FR-10.5** Model video latency (configurable delay), lens distortion, image noise, motion blur,
+  glare and lighting changes.
 - **FR-10.6** Detect exits (see 1.3) and count laps.
 - **FR-10.7** Every random track is reproducible from a seed.
 
@@ -186,7 +192,8 @@ Only the source and the command output change.
 - **FR-12.3** Results are saved to a file, so runs can be compared over time.
 
 ### FR-13 Calibration tools
-- **FR-13.1** Camera calibration: compute the BEV transform from a frame of the real video.
+- **FR-13.1** Camera calibration: estimate and correct the lens distortion, and compute the BEV transform,
+  from frames of the real video. The result is saved as a **camera profile** for that car.
 - **FR-13.2** Command calibration: a short guided session on the real car that measures
   turning radius per Wheel % and speed per Speed %, and the video latency.
   The results update the simulator (FR-10.3–10.5).

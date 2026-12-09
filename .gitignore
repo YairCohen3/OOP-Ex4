@@ -1,0 +1,18 @@
+# Sample videos (large files, kept locally; originals in the course Drive folder)
+samples/
+
+# Run outputs
+runs/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

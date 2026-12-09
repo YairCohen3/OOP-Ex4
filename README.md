@@ -82,6 +82,12 @@ Only the video source and the command destination change.
 5. Running on the real car.
 6. Finding the recordings (videos and CSV).
 
+## Sample videos
+
+FPV sample videos are not stored in Git. Download them from the course's
+[Drive folder](https://drive.google.com/drive/folders/1zMIV-rVv_wuREcIlwvaJFOS4YzLVBvpX?usp=sharing)
+into a local `samples/` folder.
+
 ## Documents
 
 | Document | Purpose |

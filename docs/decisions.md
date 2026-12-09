@@ -22,6 +22,8 @@ When a decision changes, we update its entry and note the date and the reason.
 | D15 | Lap target | As many laps as possible. No fixed number |
 | D16 | Requirement numbers | 15 fps, 50 ms per frame, stop after 0.5 s without detection, 0 exits on 20 held-out tracks, install in 10 min |
 
+| D17 | Car and track unknown | Support both known cameras and both known boards; camera settings are a per-car profile |
+| D18 | Sample videos | Kept in a local `samples/` folder, excluded from Git |
 ---
 
 ### D1: Clean slate (2026-12-09)
@@ -176,3 +178,29 @@ Set in the [SRS](SRS.md):
 - Stop after 0.5 s without detection or video.
 - 0 exits on 20 held-out simulated tracks.
 - A non-CS student installs and runs a simulation within 10 minutes.
+
+### D17: Car and track not yet known (2026-12-09)
+We don't know yet which car (camera) we will get, or which board the race will use.
+The sample videos show two cameras (848×478 and 1920×1080, both about 25 fps) and two boards:
+- a colorful mat: dark road, white lines;
+- a white board: light road, black lines.
+
+**Decision:** the system supports both. Camera settings (resolution, lens distortion, height, tilt,
+field of view) are stored as a **camera profile** per car, created with the calibration tool.
+The simulator and the benchmark include both board styles.
+
+**What the videos taught us:**
+- The camera sits a few centimeters above the floor. The horizon is mid-frame and the road fills
+  only the lower ~40–45%, so the upper part is cropped before processing.
+- The wide-angle lens bends straight lines near the edges. Frames are undistorted before the BEV
+  transform, and the simulator models the distortion.
+- The colorful mat has look-alikes on the road (white chevrons, a crosswalk, the checkered start line,
+  red-and-white curbs). Dashes are recognized by shape, size and alignment, not by color alone.
+- The colorful mat has 180° hairpin turns.
+- Mats are not perfectly flat (waves, wrinkles). There is motion blur and glare from ceiling lights.
+  The simulator's noise model includes these.
+
+### D18: Sample videos (2026-12-09)
+Sample videos are kept in a local `samples/` folder, which is listed in `.gitignore`
+(about 240 MB in total, too large for Git). The originals are in the course's Drive folder.
+Each team member keeps their own copy.
