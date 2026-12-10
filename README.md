@@ -170,7 +170,7 @@ into a local `samples/` folder.
 | 4 | Build the simulator | Done |
 | 5 | Control loop in the simulator | First version |
 | 6 | Overlay on real car video | First version |
-| 7 | Training mechanism and benchmark | In progress |
+| 7 | Training mechanism and benchmark | Built; first results in D33 |
 | 8 | Testing strategy | Planned |
 | 9 | Races with full recordings | Planned |
 | 10 | Live demo in class | Planned |

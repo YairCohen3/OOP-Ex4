@@ -1,0 +1,27 @@
+# Controller parameters found by tools/train.py. Delete this file to use config.yaml's.
+training:
+  trained: '2026-12-10T17:01:40'
+  score: 5.134
+  tracks: 10
+  seconds: 20.0
+  rounds: 5
+  tries: 8
+  seed: 0
+control:
+  lookahead_base: 2.309
+  lookahead_gain: 3.904
+  wheelbase: 1.0
+  rear_axle: 0.5
+  max_steer_deg: 30.0
+  max_speed: 68.176
+  min_speed: 22.544
+  visibility_slow: 4.426
+  visibility_fast: 8.559
+  slow_per_degree: 0.29
+  wheel_rate: 425.235
+  accel: 120.0
+  decel: 400.0
+  min_confidence: 0.2
+  lost_timeout: 0.5
+  recovery_time: 1.843
+  recovery_speed: 25.0

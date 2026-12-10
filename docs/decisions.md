@@ -38,6 +38,7 @@ When a decision changes, we update its entry and note the date and the reason.
 | D30 | Training method | Cross-entropy search over 9 controller parameters on training tracks; score = laps/min minus 100 per exit |
 | D31 | Real mat mode | Board #1 built from the top-down video; road width set to 2.9 camera heights |
 | D32 | Turns as tight as the real board | Generated turns down to radius 2.0 (board #1: 2.15); random cars always able to turn tighter (radius 1.2–1.8) |
+| D33 | First training result | On unseen tracks, trained = hand-set (2/20 exits each; board #1: 3/10 each). Exits come from fast cars with long video delay |
 ---
 
 ### D1: Clean slate (2026-12-09)
@@ -373,3 +374,21 @@ corners in the S-bend (too much smoothing). The dashes are now linked by walking
 center line is a smooth closed curve through the dash centers; a test checks that it runs along the dashes.
 
 The first training (with the old tracks and cars) was discarded and training was run again.
+
+### D33: What the first training achieved, honestly (2026-12-10)
+Training (`tools/train.py`, 5 rounds x 8 sets, 10 training tracks x 20 s) found parameters with **no exits on all
+10 training runs** (5.1 laps/min; the hand-set values: 5.0 laps/min with 3 exits).
+On data training never saw, the gain disappears:
+
+| | Held-out tracks (20 x 60 s) | Board #1 (10 cars x 60 s) |
+|---|---|---|
+| Hand-set (`config.yaml`) | 2 exits, 4.43 laps/min | 3 exits, 3.00 laps/min |
+| Trained (`trained/control.yaml`) | 2 exits, 4.33 laps/min | 3 exits, 2.99 laps/min |
+
+**Why:** the exits on board #1 all happened with **fast cars** (11-13 camera heights/s at Speed 100%) **and a long
+video delay** (0.2 s and more); slower cars did not leave the track. The controller sets speed in percent and cannot
+know how fast a given car's 70% really is, nor how late its video is. No single set of percent values suits cars whose
+top speeds differ by 2x. 10 x 20 s of training is also too little driving to estimate a rare event like an exit.
+
+**Next (to decide together):** let the car measure its own speed from the camera, so it controls real speed instead
+of percent; and narrow the random cars once the real car is calibrated (FR-13.2).
