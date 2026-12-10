@@ -7,6 +7,7 @@ from racer.sim.track import draw_board, random_track
 
 
 def make_sim(seed=3, **car):
+    """A simulator on random track `seed`, with the measured car (or `car` overrides)."""
     return Simulator(random_track(seed), make_camera(), CarParams(**car), Effects.none(), seed=seed)
 
 
@@ -53,14 +54,16 @@ def test_stopped_car_stays_on_track():
 
 
 def test_following_the_line_counts_laps():
-    """An ideal driver that steers along the true line completes laps without exits."""
-    sim = make_sim(max_speed=8.0)
+    """An ideal driver that steers along the true line completes laps without exits.
+    (A car that can turn sharply: this checks lap counting, not whether the real car can follow the line.)"""
+    sim = make_sim(max_speed=8.0, max_steer_left_deg=40.0, max_steer_right_deg=40.0)
     for _ in range(25 * 60):
         truth = sim.true_center()
         target = truth[min(40, len(truth) - 1)]                # 2 camera heights ahead
         tx, ty = target[0], target[1] + sim.car.camera_ahead   # from the rear axle
         steer = np.arctan2(2 * sim.car.wheelbase * np.sin(np.arctan2(tx, ty)), np.hypot(tx, ty))
-        wheel = 50 + 50 * np.clip(steer / np.radians(sim.car.max_steer_deg), -1, 1)
+        side = sim.car.max_steer_right_deg if steer >= 0 else sim.car.max_steer_left_deg
+        wheel = 50 + 50 * np.clip(steer / np.radians(side), -1, 1)
         sim.send(wheel, 60)
         sim.advance(0.04)
         if sim.laps >= 1 or sim.exited:

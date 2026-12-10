@@ -1,0 +1,15 @@
+width: 1280
+height: 720
+fx: 581.0
+cx: 640.0
+cy: 360.0
+k1: -0.155
+k2: 0.0135
+pitch_deg: -2.4
+roll_deg: 0.0
+name: car_1280
+bev:
+  x_half: 6.0
+  y_near: 1.0
+  y_far: 14.0
+  px_per_unit: 30.0

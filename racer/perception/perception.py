@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from ..camera import CameraModel
+from .memory import LineMemory
 from .centerline import (center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve,
                          validate_chain)
 from .markings import Blob, RoadColor, classify, find_blobs, markings_mask
@@ -24,6 +25,7 @@ class RoadView:
     start_line: bool = False
     moved: float | None = None            # distance the car moved since the last frame (odometry)
     turned: float | None = None           # how much it turned, radians, + = right
+    n_seen: int = 0                       # center points seen in this frame; the rest is remembered
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
     edges: list[np.ndarray] = field(default_factory=list)
@@ -37,10 +39,13 @@ class Perception:
         self.cam = camera
         self.bev = camera.bev
         self.map_x, self.map_y = camera.bev_maps()
+        # the bottom of the image is skipped: the car's purple LED lights it in dark rooms (D36)
+        bottom = camera.height * (1.0 - p.get("ignore_bottom", 0.1))
         self.valid = (self.map_x >= 0) & (self.map_y >= 0) & \
-                     (self.map_x < camera.width - 1) & (self.map_y < camera.height - 1)
+                     (self.map_x < camera.width - 1) & (self.map_y < min(camera.height - 1, bottom))
         self.min_contrast = p.get("min_contrast", 22.0)
         self.min_dashes = p.get("min_dashes", 2)
+        self.max_turn_deg = p.get("max_turn_deg", 30.0)
         # the edge-line backup is off by default: on the sample videos it was mostly wrong
         self.use_edges = p.get("use_edges", False)
         self.width_smoothing = p.get("width_smoothing", 0.1)
@@ -48,7 +53,10 @@ class Perception:
         self.max_range = p.get("max_range", camera.bev.y_far - 2.0)
         self.road = RoadColor()
         self.tracker = CurveTracker(p.get("smoothing", 0.0), p.get("jump_frames", 3))
-        self.odometry = DashOdometry()
+        rear_axle = p.get("rear_axle", 1.125)       # camera heights from the camera back to the rear axle
+        self.odometry = DashOdometry(rear_axle=rear_axle)
+        self.use_memory = bool(p.get("use_memory", True))
+        self.memory = LineMemory(rear_axle=rear_axle, max_frames=int(p.get("memory_frames", 20)))
         self.prior: np.ndarray | None = None
         self.road_width: float | None = None
         self.period: float | None = None
@@ -60,6 +68,7 @@ class Perception:
         self.road.reset()
         self.tracker.reset()
         self.odometry.reset()
+        self.memory.reset()
         self.prior = None
         self.road_width = None
         self.period = None
@@ -86,7 +95,8 @@ class Perception:
         view = RoadView(dashes=[], edges=edges, bev=bev_img, mask=mask)
 
         # step 5: center curve from dashes
-        chain = validate_chain(chain_dashes(dashes, prior=self.prior, period_hint=self.period))
+        chain = validate_chain(chain_dashes(dashes, prior=self.prior, period_hint=self.period,
+                                                max_turn_deg=self.max_turn_deg))
         if len(chain) >= self.min_dashes:
             pts = np.array([[d.cx, d.cy] for d in chain])
             view.center = smooth_curve(pts)
@@ -136,14 +146,33 @@ class Perception:
         if view.center is None:
             view.source = "none"
             view.dashes = []
+        seen = view.center
+        view.n_seen = len(seen) if seen is not None else 0
 
+        # step 5c: line memory - extend the line with what was seen before, or bridge a short loss
+        if self.use_memory:
+            if view.moved is not None:
+                motion = (view.moved, view.turned)
+            elif self.odometry.lost <= self.memory.max_frames and (self.odometry.d > 0 or seen is None):
+                motion = (self.odometry.d, self.odometry.dth)      # the last motion measured
+            else:
+                motion = None
+            line, n_seen = self.memory.update(seen, motion)
+            if seen is None and line is not None:
+                view.center, view.source = line, "memory"
+                view.confidence = 0.2 + 0.4 * self.memory.certainty()
+            elif line is not None:
+                view.center = line
+            view.n_seen = n_seen
+
+        if seen is not None and len(seen) >= 2:
+            self.prior = seen
+        else:
+            self.prior = None
         if view.center is not None and len(view.center) >= 2:
             first = view.center[0]
             seg = np.linalg.norm(np.diff(view.center, axis=0), axis=1).sum()
             view.visible_length = float(np.hypot(first[0], first[1]) + seg)
-            self.prior = view.center
-        else:
-            self.prior = None
         view.road_width = self.road_width
         return view
 

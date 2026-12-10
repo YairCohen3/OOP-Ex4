@@ -92,13 +92,13 @@ def minimap(sim, size: int = 220) -> np.ndarray:
     cv2.polylines(img, [pts], True, (90, 90, 90), max(1, int(tr.road_width * k)))
     cv2.polylines(img, [pts], True, (0, 200, 255), 1)
     wheels = ((sim.wheels() - lo) * k).astype(np.int32)
-    cv2.fillConvexPoly(img, wheels[[0, 2, 3, 1]], (0, 0, 255) if sim.exited else (60, 220, 60))
+    cv2.fillConvexPoly(img, wheels[[0, 2, 3, 1]], (0, 0, 255) if sim._off else (60, 220, 60))
     return img
 
 
 def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float = 60.0,
             realtime: bool = True, show: bool | None = None, record: bool = True,
-            randomize: bool | None = None, stop_on_exit: bool = True, params: dict | None = None,
+            randomize: bool | None = None, stop_on_exit: bool = False, params: dict | None = None,
             track=None) -> dict:
     """Drive the simulated car with the same perception and controller as the real car."""
     import cv2
@@ -109,7 +109,7 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
     sim_cfg = cfg.get("sim", {})
     randomize = sim_cfg.get("randomize", True) if randomize is None else randomize
     fps = float(sim_cfg.get("fps", 25))
-    cam = CameraModel.load(_resolve(sim_cfg.get("camera_profile", "profiles/white_848.yaml")))
+    cam = CameraModel.load(_resolve(sim_cfg.get("camera_profile", "profiles/car_1280.yaml")))
     track = track or random_track(seed, style)
     rng = np.random.default_rng(seed + 7)
     if randomize:
@@ -141,7 +141,7 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
                 mm = minimap(sim)
                 h, w = mm.shape[:2]
                 over[over.shape[0] - h - 5:over.shape[0] - 5, 5:5 + w] = mm
-                status = f"lap {sim.laps}  t {sim.t:4.1f}s" + ("  OFF TRACK" if sim.exited else "")
+                status = f"lap {sim.laps}  t {sim.t:4.1f}s  exits {sim.exits}" + ("  OFF TRACK" if sim._off else "")
                 cv2.putText(over, status, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 4)
                 cv2.putText(over, status, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
                 if rec:
@@ -151,7 +151,7 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
                     if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
                         break
             sim.advance(dt)
-            if sim.exited and stop_on_exit:
+            if sim.lost or (sim.exited and stop_on_exit):
                 break
             if realtime:
                 lag = sim.t - (time.perf_counter() - wall0)

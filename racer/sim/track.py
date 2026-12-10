@@ -31,6 +31,8 @@ class Track:
     canvas_size: tuple = (0.0, 0.0)   # (width, height) of the whole image, board units
     name: str = ""
     image: np.ndarray | None = None   # a real board photo (real mat mode); None = draw one
+    half_left: np.ndarray | None = None    # per point: distance from the center line to the outer
+    half_right: np.ndarray | None = None   # edge of the left / right edge line (None = road_width / 2)
 
     def __post_init__(self):
         seg = np.linalg.norm(np.diff(np.vstack([self.center, self.center[:1]]), axis=0), axis=1)
@@ -39,6 +41,11 @@ class Track:
         d = np.roll(self.center, -1, axis=0) - np.roll(self.center, 1, axis=0)
         self.tangent = d / (np.linalg.norm(d, axis=1, keepdims=True) + 1e-12)
         self.normal = np.column_stack([-self.tangent[:, 1], self.tangent[:, 0]])  # to the right
+        n = len(self.center)
+        if self.half_left is None:
+            self.half_left = np.full(n, self.road_width / 2)
+        if self.half_right is None:
+            self.half_right = np.full(n, self.road_width / 2)
 
     # ---------- ground truth ----------
     def locate(self, pts: np.ndarray):
@@ -49,6 +56,20 @@ class Track:
         rel = pts - self.center[idx]
         offset = np.einsum("ij,ij->i", rel, self.normal[idx])
         return idx, offset, self.s[idx]
+
+    def outside(self, pts: np.ndarray) -> np.ndarray:
+        """For floor points: True where the point is beyond the outer edge of an edge line (D10)."""
+        idx, off, _ = self.locate(pts)
+        return (off > self.half_right[idx]) | (-off > self.half_left[idx])
+
+    def reversed(self) -> "Track":
+        """The same track driven the other way round."""
+        t = Track(center=self.center[::-1].copy(), road_width=self.road_width, line_width=self.line_width,
+                  dash_len=self.dash_len, gap_len=self.gap_len, style=self.style, seed=self.seed,
+                  origin=self.origin, canvas_size=self.canvas_size, name=self.name + "_reversed",
+                  image=self.image, half_left=self.half_right[::-1].copy(),
+                  half_right=self.half_left[::-1].copy())
+        return t
 
     def start_pose(self, index: int = 0, offset: float = 0.0):
         """A pose on the center line facing the direction of travel."""
@@ -64,6 +85,13 @@ def _curvature_radius(c: np.ndarray) -> np.ndarray:
     cross = np.abs(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0])
     speed = np.linalg.norm(d1, axis=1)
     return speed ** 3 / (cross + 1e-12)
+
+
+def _window_radius(c: np.ndarray, k: int = 10) -> np.ndarray:
+    """Turn radius at each point of a closed line, measured over +-k points (robust to pixel noise)."""
+    d1 = (np.roll(c, -k, axis=0) - np.roll(c, k, axis=0)) / (2 * k)
+    d2 = (np.roll(c, -k, axis=0) - 2 * c + np.roll(c, k, axis=0)) / k ** 2
+    return np.linalg.norm(d1, axis=1) ** 3 / (np.abs(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]) + 1e-12)
 
 
 def _resample(c: np.ndarray, spacing: float) -> np.ndarray:
@@ -86,53 +114,163 @@ def _clearance_ok(c: np.ndarray, s: np.ndarray, length: float, min_gap: float) -
     return bool(np.all(d[far_along] > min_gap))
 
 
-def random_track(seed: int, style: str | None = None, max_tries: int = 200) -> Track:
+BOARD = (21.9, 31.25)   # 70 x 100 cm in camera heights (1 = 3.2 cm), the real boards' size (D37)
+
+
+def _grid_loop(rng, board, road_width, radius):
+    """A loop like the real boards: the outline of a random shape made of grid cells
+    (a loop round the board with dents that make S-bends and U-turns), corners rounded."""
+    margin = road_width / 2 + 0.8
+    usable = board - 2 * margin
+    smallest = max(2 * radius + 0.6, road_width + 2.0)      # a dent must fit a U-turn and clear the lanes
+    max_x, max_y = int(usable[0] // smallest), int(usable[1] // smallest)
+    if max_x < 2 or max_y < 2:
+        return None
+    nx, ny = int(rng.integers(2, max_x + 1)), int(rng.integers(2, max_y + 1))
+    cell = usable / np.array([nx, ny])
+    keep = np.ones((ny, nx), bool)
+    target = int(rng.integers(1, max(2, nx * ny // 2)))
+    removed = 0
+    for _ in range(60):
+        if removed >= target:
+            break
+        y, x = int(rng.integers(0, ny)), int(rng.integers(0, nx))
+        if not keep[y, x]:
+            continue
+        on_edge = y in (0, ny - 1) or x in (0, nx - 1) or not keep[max(y - 1, 0):y + 2, max(x - 1, 0):x + 2].all()
+        if not on_edge:
+            continue
+        trial = keep.copy()
+        trial[y, x] = False
+        if _simple_shape(trial):
+            keep, removed = trial, removed + 1
+    # raster the shape (10 px per camera height), round its corners, take the outline
+    ppu = 10
+    img = np.zeros((int(board[1] * ppu), int(board[0] * ppu)), np.uint8)
+    for y in range(ny):
+        for x in range(nx):
+            if keep[y, x]:
+                x0, y0 = (margin + x * cell[0]) * ppu, (margin + y * cell[1]) * ppu
+                cv2.rectangle(img, (int(x0), int(y0)), (int(x0 + cell[0] * ppu), int(y0 + cell[1] * ppu)), 255, -1)
+    k = 2 * int(radius * ppu) + 1
+    disk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    img = cv2.morphologyEx(cv2.morphologyEx(img, cv2.MORPH_OPEN, disk), cv2.MORPH_CLOSE, disk)
+    cs, _ = cv2.findContours(img, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if len(cs) != 1:
+        return None
+    c = cs[0].reshape(-1, 2).astype(float) / ppu
+    # light smoothing of the pixel outline
+    w = 9
+    ext = np.vstack([c[-w:], c, c[:w]])
+    c = np.column_stack([np.convolve(ext[:, i], np.ones(w) / w, "same") for i in range(2)])[w:-w]
+    return c - board / 2     # centered on the origin
+
+
+def _simple_shape(keep: np.ndarray) -> bool:
+    """Cells form one piece, with no holes and no cells touching only at a corner."""
+    ny, nx = keep.shape
+    cells = list(zip(*np.nonzero(keep)))
+    if not cells:
+        return False
+    seen, stack = {cells[0]}, [cells[0]]
+    while stack:
+        y, x = stack.pop()
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            q = (y + dy, x + dx)
+            if 0 <= q[0] < ny and 0 <= q[1] < nx and keep[q] and q not in seen:
+                seen.add(q)
+                stack.append(q)
+    if len(seen) != len(cells):
+        return False
+    pad = np.pad(keep, 1)
+    for y in range(ny + 1):        # corner-only contacts (checkerboard 2x2) make the outline cross itself
+        for x in range(nx + 1):
+            b = pad[y:y + 2, x:x + 2]
+            if (b[0, 0] and b[1, 1] and not b[0, 1] and not b[1, 0]) or \
+               (b[0, 1] and b[1, 0] and not b[0, 0] and not b[1, 1]):
+                return False
+    empty = ~pad                    # holes: empty cells not reachable from outside
+    seen, stack = {(0, 0)}, [(0, 0)]
+    while stack:
+        y, x = stack.pop()
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            q = (y + dy, x + dx)
+            if 0 <= q[0] < ny + 2 and 0 <= q[1] < nx + 2 and empty[q] and q not in seen:
+                seen.add(q)
+                stack.append(q)
+    return len(seen) == int(empty.sum())
+
+
+def random_track(seed: int, style: str | None = None, max_tries: int = 2000) -> Track:
+    """A random track shaped like the real boards (D37): a closed loop on a 70 x 100 cm board,
+    a lane 9-13.5 cm wide that varies along the way, corners and U-turns as tight as the real ones.
+    Most tracks follow the outline of a random grid shape (like the real boards); some are smooth loops."""
     rng = np.random.default_rng(seed)
-    style = style or rng.choice(["light", "dark", "random"], p=[0.4, 0.4, 0.2])
+    style = style or rng.choice(["light", "dark", "random"], p=[0.5, 0.3, 0.2])
+    board = np.array(BOARD) * rng.uniform(0.9, 1.1)
+    grid_style = rng.random() < 0.75
     for _ in range(max_tries):
-        road_width = rng.uniform(2.4, 6.0)
-        # proportions measured on the real boards: a dash is 7% (colorful mat) to 14% (white board)
-        # of the road width; lines are 1.5% to 5% of it. Ranges reach a little beyond both.
+        road_width = rng.uniform(2.8, 4.2)
+        # proportions measured on the real boards (D27): dash 6-20% of the road width, lines 1.5-6%;
+        # a dash is 2.5-5x longer than wide; the gap is never thinner than the line
         line_width = max(0.06, road_width * rng.uniform(0.015, 0.06))
-        # a dash is 2.5-5x longer than it is wide on the real boards; the gap is never
-        # thinner than the line (or camera blur would merge the dashes into one line)
         dash_len = max(road_width * rng.uniform(0.06, 0.20), 2.5 * line_width)
         gap_len = max(dash_len * rng.uniform(0.6, 1.6), 2.0 * line_width)
-        # as tight as the real board #1 (radius 2.15 = 0.74 road widths, D32); the random cars
-        # can always turn tighter than this
-        min_radius = max(2.0, 0.7 * road_width)
+        # tightest turn of the center line: real boards have 9-12 cm corners and 12-17 cm U-turns
+        min_radius = rng.uniform(2.6, 3.8)
 
-        # a smooth closed loop: a wobbly, stretched circle
+        if grid_style:
+            c = _grid_loop(rng, board, road_width, min_radius)
+            if c is None:
+                continue
+            c = _resample(c, 0.05)
+            if _window_radius(c).min() < 0.8 * min_radius:
+                continue
+            seg = np.linalg.norm(np.diff(np.vstack([c, c[:1]]), axis=0), axis=1)
+            s_ = np.concatenate([[0], np.cumsum(seg[:-1])])
+            if not _clearance_ok(c, s_, float(seg.sum()), road_width + 1.5):
+                continue
+            return _finish(rng, c, board, road_width, line_width, dash_len, gap_len, style, seed)
+        # a smooth closed loop: a wobbly, stretched circle (stronger wobble makes S-bends and U-turns)
         th = np.linspace(0, 2 * np.pi, 720, endpoint=False)
         r = np.ones_like(th)
-        for k in range(2, 6):
-            r += rng.uniform(0, 0.32 / k ** 0.8) * np.cos(k * th + rng.uniform(0, 2 * np.pi))
-        sx, sy = rng.uniform(0.7, 1.3), rng.uniform(0.7, 1.3)
+        for k in range(2, 7):
+            r += rng.uniform(0, 0.45 / k ** 0.7) * np.cos(k * th + rng.uniform(0, 2 * np.pi))
+        if r.min() < 0.15:
+            continue
+        sx, sy = rng.uniform(0.6, 1.0), rng.uniform(1.0, 1.6)
         c = np.column_stack([sx * r * np.cos(th), sy * r * np.sin(th)])
         rad = _curvature_radius(c)
-        scale = min_radius / rad.min()
-        c *= scale
+        c *= min_radius / rad.min()
+        margin = road_width / 2 + 0.6
         size = np.ptp(c, axis=0)
-        if size.max() > 45 or size.min() < 2.2 * road_width:
+        if size[0] > board[0] - 2 * margin or size[1] > board[1] - 2 * margin:
             continue
         c = _resample(c, 0.05)
         seg = np.linalg.norm(np.diff(np.vstack([c, c[:1]]), axis=0), axis=1)
-        s = np.concatenate([[0], np.cumsum(seg[:-1])])
-        if not _clearance_ok(c, s, float(seg.sum()), road_width + 1.0):
+        s_ = np.concatenate([[0], np.cumsum(seg[:-1])])
+        if not _clearance_ok(c, s_, float(seg.sum()), road_width + 1.5):
             continue
-        if rng.random() < 0.5:
-            c = c[::-1].copy()  # drive the other way round
-        # place on a board with a margin, and the board on the floor
-        margin = rng.uniform(1.0, 3.0) + road_width / 2
-        floor = 4.0
-        origin = np.array([floor, floor])
-        c = c - c.min(axis=0) + margin + origin
-        board = np.ptp(c, axis=0) + 2 * margin
-        canvas = tuple(board + 2 * floor)
-        return Track(center=c, road_width=road_width, line_width=line_width, dash_len=dash_len,
-                     gap_len=gap_len, style=str(style), seed=seed, origin=origin,
-                     canvas_size=canvas, name=f"random_{seed}")
+        return _finish(rng, c, board, road_width, line_width, dash_len, gap_len, style, seed)
     raise RuntimeError("Could not generate a valid track")
+
+
+def _finish(rng, c, board, road_width, line_width, dash_len, gap_len, style, seed) -> Track:
+    if rng.random() < 0.5:
+        c = c[::-1].copy()  # drive the other way round
+    floor = 4.0
+    origin = np.array([floor, floor])
+    c = c - (c.min(axis=0) + c.max(axis=0)) / 2 + board / 2 + origin   # centered on the board
+    canvas = tuple(board + 2 * floor)
+    n = len(c)
+    # hand-drawn lanes: width varies along the way, the dashes are not exactly in the middle
+    wobble = 1 + _smooth_noise(rng, n, 120, 0.08)
+    shift = _smooth_noise(rng, n, 160, 0.04 * road_width)
+    half_left = road_width / 2 * wobble - shift
+    half_right = road_width / 2 * wobble + shift
+    return Track(center=c, road_width=road_width, line_width=line_width, dash_len=dash_len,
+                 gap_len=gap_len, style=str(style), seed=seed, origin=origin, canvas_size=canvas,
+                 name=f"random_{seed}", half_left=half_left, half_right=half_right)
 
 
 # ---------------------------------------------------------------- drawing
@@ -204,14 +342,22 @@ def draw_board(track: Track, extras: bool = True) -> np.ndarray:
 
     n = len(c)
     nrm = track.normal
-    # road surface
-    _pl(img, np.vstack([c, c[:1]]), col["road"], track.road_width, closed=False)
-
-    # edge lines (hand-drawn: slight wobble and varying thickness)
     lw = track.line_width
-    for side in (-1, 1):
+    left = c - nrm * track.half_left[:, None]
+    right = c + nrm * track.half_right[:, None]
+    # road surface: the area between the outer edges of the two edge lines
+    road = np.vstack([left, right[::-1]])
+    for i in range(0, n, 40):   # filled in pieces (the loop is not convex)
+        j = min(i + 41, n)
+        piece = np.vstack([left[i:j], right[i:j][::-1]])
+        cv2.fillPoly(img, [np.round(piece * PPU).astype(np.int32)], col["road"], cv2.LINE_AA)
+    piece = np.vstack([left[-1:], left[:1], right[:1], right[-1:]])
+    cv2.fillPoly(img, [np.round(piece * PPU).astype(np.int32)], col["road"], cv2.LINE_AA)
+
+    # edge lines, drawn just inside the outer edge (hand-drawn: slight wobble)
+    for side, half in ((-1, track.half_left), (1, track.half_right)):
         wob = _smooth_noise(rng, n, 40, 0.15 * lw) if track.style != "dark" else np.zeros(n)
-        off = side * (track.road_width / 2 - lw / 2) + wob
+        off = side * (half - lw / 2) + wob
         edge = c + nrm * off[:, None]
         _pl(img, np.vstack([edge, edge[:1]]), col["line"], lw)
 

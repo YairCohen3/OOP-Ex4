@@ -7,6 +7,7 @@ import numpy as np
 from .camera import CameraModel
 
 YELLOW = (0, 230, 255)
+ORANGE = (0, 140, 255)
 GREEN = (60, 220, 60)
 WHITE = (255, 255, 255)
 RED = (40, 40, 230)
@@ -42,7 +43,14 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
             cv2.polylines(out, [img_pts.astype(np.int32)], False, YELLOW, thick + 1, cv2.LINE_AA)
             for x, y in img_pts:
                 cv2.circle(out, (int(x), int(y)), thick + 1, YELLOW, -1, cv2.LINE_AA)
-    elif view is not None and view.center is not None and len(view.center) >= 2:
+    if view is not None and view.center is not None and len(view.center) >= 2 and \
+            view.source in ("dashes", "memory") and len(view.center) - view.n_seen >= 2:
+        # remembered line (D39): seen in earlier frames, out of sight now - thin orange
+        rest = view.center[max(view.n_seen - 1, 0):]
+        img_pts = _to_image(cam, rest, out.shape)
+        if img_pts is not None and len(img_pts) >= 2:
+            cv2.polylines(out, [img_pts.astype(np.int32)], False, ORANGE, max(1, thick - 1), cv2.LINE_AA)
+    if view is not None and view.source == "edges" and view.center is not None and len(view.center) >= 2:
         img_pts = _to_image(cam, view.center, out.shape)   # backup line (edges), if enabled
         if img_pts is not None and len(img_pts) >= 2:
             cv2.polylines(out, [img_pts.astype(np.int32)], False, YELLOW, thick, cv2.LINE_AA)
@@ -55,6 +63,11 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
               max(1, int(2 * scale)))
 
     if debug and cmd is not None:
+        path = getattr(cmd, "path", None)
+        if path is not None and len(path) >= 2:          # the planned path in the lane (D38)
+            pp = _to_image(cam, path[path[:, 1] > 0.5], out.shape) if (path[:, 1] > 0.5).sum() >= 2 else None
+            if pp is not None and len(pp) >= 2:
+                cv2.polylines(out, [pp.astype(np.int32)], False, GREEN, 1, cv2.LINE_AA)
         if cmd.target is not None:
             tp = _to_image(cam, np.array([cmd.target]), out.shape)
             if tp is not None and len(tp):

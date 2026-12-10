@@ -18,17 +18,36 @@ perception:
   smoothing: 0.0            # 0..1 blend with the previous frame's line (lags in fast turns; keep 0)
   jump_frames: 3            # frames a sudden jump must last before it is believed
   use_edges: false          # backup line from the edge lines (mostly wrong on the samples; off)
+  ignore_bottom: 0.1        # skip the bottom 10% of the image: the car's LED lights it in dark rooms
+  max_turn_deg: 55          # most a dash chain may bend from one dash to the next (tight board corners)
+  max_range: 8              # camera heights: farther, a small camera tilt error moves the line too much
+  use_memory: true          # remember the line seen before (D39): turns that left the picture
+  memory_frames: 20         # frames a line not seen again is still used
+  rear_axle: 1.125          # camera to rear axle (camera heights), for the car's own motion
 
 trained_control: trained/control.yaml   # if this file exists (made by tools/train.py), it replaces "control" below
 
-control:                    # see racer/control/controller.py for what each one does (real units, D34)
+control:                    # see racer/control/controller.py for what each one does (real units, D34, D38)
+  # the car (camera heights, 1 = 3.2 cm): hardware report values until our car is calibrated
+  wheelbase: 1.375          # 4.4 cm
+  rear_axle: 1.125          # camera 3.6 cm ahead of the rear axle
+  max_steer_left_deg: 19.0  # tightest turning radius about 13 cm; left and right may differ
+  max_steer_right_deg: 19.0
+  car_half_width: 0.47      # 1.5 cm
+  # path in the lane
+  use_planner: false        # lane planner (D38): measured no better than the center line yet, so off
+  lane_margin: 0.3          # extra distance kept from the edge lines
+  turn_reserve: 0.85        # plan for at most this share of the car's tightest turn
+  default_lane_width: 3.2   # until the lane width is measured (~10 cm)
+  # steering
   lookahead_base: 2.0       # camera heights
   lookahead_time: 0.35      # seconds of travel added to the lookahead
-  wheelbase: 1.0
-  rear_axle: 0.5
-  max_steer_deg: 30.0
   wheel_rate: 400.0
-  max_speed: 6.0            # camera heights per second
+  latency: 0.18             # seconds of video delay (measure on the real car); steering plans ahead by it
+  steer_learn: 0.03         # how fast the left/right steering limits follow what the car really does
+  steer_delay: 0.25         # seconds from a steering command to its effect in the video
+  # speed (camera heights per second)
+  max_speed: 6.0
   min_speed: 2.0
   react_time: 0.6           # seconds to the end of the visible line, at least
   vis_margin: 1.0
@@ -46,16 +65,17 @@ control:                    # see racer/control/controller.py for what each one 
   recovery_speed: 25.0
 
 sim:                        # the simulator (docs/simulator_design.md)
-  camera_profile: profiles/white_848.yaml   # the camera the simulated car carries
+  camera_profile: profiles/car_1280.yaml    # the camera the simulated car carries (hardware report, D36)
   fps: 25                   # simulated camera frame rate
   randomize: true           # random car, latency and camera imperfections per run (until calibrated)
-  car:                      # used when randomize is false; see racer/sim/simulator.py
-    wheelbase: 1.0
-    max_steer_deg: 28.0
-    max_speed: 10.0         # camera heights per second at Speed 100%
+  car:                      # used when randomize is false; measured values from the hardware report (D36)
+    wheelbase: 1.375        # 4.4 cm (1 camera height = 3.2 cm)
+    max_steer_left_deg: 19.0
+    max_steer_right_deg: 19.0   # 19 degrees: tightest turning radius about 13 cm
+    max_speed: 10.0         # camera heights per second at Speed 100% (not measured yet)
     speed_tau: 0.25
     steer_tau: 0.08
-    camera_ahead: 0.5
-    wheel_track: 0.7
-    latency: 0.15
+    camera_ahead: 1.125     # 3.6 cm ahead of the rear axle
+    wheel_track: 0.84       # 2.7 cm
+    latency: 0.18           # 0.17-0.20 s measured
     min_speed_pct: 12.0

@@ -76,13 +76,22 @@ class CameraModel:
         f = 1 + self.k1 * r2 + self.k2 * r2 * r2
         return xn * f, yn * f
 
-    def _undistort(self, xd, yd, iterations: int = 8):
-        xn, yn = xd.copy(), yd.copy()
+    def _undistort(self, xd, yd, iterations: int = 12):
+        """Inverse of _distort, by Newton's method on the radius (robust for strong barrel lenses).
+        Pixels beyond the lens's valid range come back as NaN."""
+        rd = np.sqrt(xd * xd + yd * yd)
+        ru = rd.copy()
         for _ in range(iterations):
-            r2 = xn * xn + yn * yn
-            f = 1 + self.k1 * r2 + self.k2 * r2 * r2
-            xn, yn = xd / f, yd / f
-        return xn, yn
+            r2 = ru * ru
+            g = ru * (1 + self.k1 * r2 + self.k2 * r2 * r2) - rd
+            dg = 1 + 3 * self.k1 * r2 + 5 * self.k2 * r2 * r2
+            ru = ru - g / np.where(np.abs(dg) < 1e-6, 1e-6, dg)
+        r2 = ru * ru
+        ok = (np.abs(ru * (1 + self.k1 * r2 + self.k2 * r2 * r2) - rd) < 1e-4) & \
+             (1 + 3 * self.k1 * r2 + 5 * self.k2 * r2 * r2 > 0) & (ru >= 0)
+        scale = np.where(rd > 1e-12, ru / np.maximum(rd, 1e-12), 1.0)
+        xn, yn = xd * scale, yd * scale
+        return np.where(ok, xn, np.nan), np.where(ok, yn, np.nan)
 
     def ground_to_image(self, X, Y):
         """Floor points -> pixel (u, v) in the original (distorted) image.
@@ -113,9 +122,10 @@ class CameraModel:
         dx = xn * right[0] + yn * down[0] + fwd[0]
         dy = xn * right[1] + yn * down[1] + fwd[1]
         dz = xn * right[2] + yn * down[2] + fwd[2]
-        ok = dz < -1e-6
+        ok = (dz < -1e-6) & np.isfinite(dz)
+        dz = np.nan_to_num(dz, nan=-1.0)
         t = np.where(ok, -1.0 / np.where(ok, dz, -1.0), 0.0)
-        return t * dx, t * dy, ok
+        return np.nan_to_num(t * dx), np.nan_to_num(t * dy), ok
 
     def horizon_row(self) -> float:
         """Image row of the horizon at the image center (where the floor ends)."""

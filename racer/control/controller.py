@@ -3,13 +3,23 @@
 Everything is in real units (camera heights and seconds), so the same settings suit any
 car, fast or slow; the car's own speed is measured from the camera (odometry, D34).
 
-Steering: Pure Pursuit toward a point on the center line, L ahead.
+Path:     where in the lane to drive (planner.py, D38): the center line wherever the car can
+          follow it, the wide line through turns that are too tight for it - within the lane
+          minus the car's half width and a margin.
+Steering: Pure Pursuit toward a point on the path, L ahead; the curvature it asks for becomes
+          Wheel % through the car's tightest curvature to each side (left and right may differ).
+          Those two limits are corrected while driving, from the curvature the car really drove
+          (odometry: turn / distance) - so an uncalibrated or lopsided car is learned on the way.
           L = lookahead_base + lookahead_time x (measured speed): look further ahead when faster.
+Delay:    the picture is a moment old (latency), and the car has been driving meanwhile, by the
+          commands already sent. So the path is first moved to where the car will be when this
+          command acts (replaying those commands), and steering is planned from there.
 Speed:    a target speed (camera heights per second), the smallest of
           - max_speed;
           - visibility: do not reach the end of the visible line sooner than `react_time` seconds;
-          - turn: sqrt(lat_accel x radius) for the tightest bend of the line within the
-            planning distance (lookahead + plan_time x speed) - slower before tighter turns.
+          - turn: sqrt(lat_accel x radius) for the tightest bend of the planned path within the
+            planning distance (lookahead + plan_time x speed) - slower before tighter turns;
+            and a crawl if the path needs a sharper turn than the car can make.
           A regulator turns the target into Speed %, from the measured speed. Without a speed
           measurement it holds its last output.
 Lost line (FR-7.2, D29): keep going for `lost_timeout`, then crawl toward where the line was
@@ -22,16 +32,32 @@ from dataclasses import dataclass, fields
 
 import numpy as np
 
+from ..perception.memory import move_points
+from .planner import curvature, plan_path
+
 
 @dataclass
 class ControlParams:
+    # the car (camera heights; 1 = 3.2 cm). Measured in the hardware report (D36);
+    # replace with our own car's calibration (FR-13.2)
+    wheelbase: float = 1.375        # 4.4 cm
+    rear_axle: float = 1.125        # rear axle distance behind the camera (3.6 cm)
+    max_steer_left_deg: float = 19.0    # steering angle at Wheel 0%
+    max_steer_right_deg: float = 19.0   # steering angle at Wheel 100%
+    car_half_width: float = 0.47    # half the car's width (1.5 cm)
+    # path in the lane (D38)
+    use_planner: bool = False       # measured: no better than the center line yet (D38)
+    lane_margin: float = 0.3        # keep this much more away from the edge lines
+    turn_reserve: float = 0.85      # plan for at most this share of the car's tightest turn
+    center_weight: float = 0.5      # how strongly the path keeps to the middle where it need not leave it
+    default_lane_width: float = 3.2 # when the lane width is not measured yet (~10 cm)
     # steering (Pure Pursuit)
     lookahead_base: float = 2.0     # L when stopped (camera heights)
     lookahead_time: float = 0.35    # extra L per (camera height per second) of speed: seconds
-    wheelbase: float = 1.0          # car wheelbase (camera heights)
-    rear_axle: float = 0.5          # rear axle distance behind the camera
-    max_steer_deg: float = 30.0     # steering angle at Wheel 0% / 100%
     wheel_rate: float = 400.0       # max change of Wheel %, per second
+    latency: float = 0.18           # seconds from a frame being taken to its command acting (video delay)
+    steer_learn: float = 0.03       # how fast the steering limits follow what the car really does
+    steer_delay: float = 0.25       # seconds from a steering command to its effect in the video
     # speed targets, camera heights per second
     max_speed: float = 6.0
     min_speed: float = 2.0          # never plan slower than this while the line is seen
@@ -66,6 +92,7 @@ class Command:
     speed: float = 0.0              # 0..100, forward only
     # explanation, for the overlay and the logs
     target: tuple | None = None
+    path: np.ndarray | None = None  # planned path in the lane (camera floor coordinates)
     turn_deg: float = 0.0
     limit: str = "stopped"
     speed_target: float = 0.0       # camera heights per second
@@ -134,6 +161,53 @@ class Controller:
         self.lost_time = 0.0
         self.last_side = 0.0
         self.meter = SpeedMeter()
+        # the car's tightest curvature (1 / radius) to each side; corrected while driving
+        p = self.p
+        self.kmax = {"left": np.tan(np.radians(p.max_steer_left_deg)) / p.wheelbase,
+                     "right": np.tan(np.radians(p.max_steer_right_deg)) / p.wheelbase}
+        self.kmax_nominal = dict(self.kmax)
+        self.wheel_history = deque(maxlen=40)
+
+    def _learn_steering(self, view, dt):
+        """Compare the curvature the car drove (from odometry) with what the wheel position
+        promised a moment ago, and nudge that side's limit toward the truth."""
+        p = self.p
+        moved, turned = getattr(view, "moved", None), getattr(view, "turned", None)
+        lag = int(round(p.steer_delay / max(dt, 1e-3)))
+        if moved is None or turned is None or moved < 0.04 or len(self.wheel_history) <= lag + 3:
+            return
+        recent = list(self.wheel_history)[-(lag + 4):-lag] if lag > 0 else list(self.wheel_history)[-4:]
+        if max(recent) - min(recent) > 6:          # the wheel was still moving: not a clean sample
+            return
+        frac = (recent[-1] - 50.0) / 50.0
+        if abs(frac) < 0.3:                         # too straight to learn from
+            return
+        side = "right" if frac > 0 else "left"
+        expected = abs(frac) * self.kmax[side]
+        measured = (turned / moved) * (1 if side == "right" else -1)
+        if measured <= 0:
+            return
+        ratio = float(np.clip(measured / expected, 0.5, 1.5))
+        k = self.kmax[side] * (1 + p.steer_learn * (ratio - 1))
+        nominal = self.kmax_nominal[side]
+        self.kmax[side] = float(np.clip(k, 0.6 * nominal, 1.5 * nominal))
+
+    def _predict(self, pts: np.ndarray, v: float | None, dt: float) -> np.ndarray:
+        """Floor points as they will be seen from where the car is when the command acts:
+        replay the commands sent during the last `latency` seconds."""
+        n = int(round(self.p.latency / max(dt, 1e-3)))
+        if n <= 0 or not v or not self.wheel_history:
+            return pts
+        for w in list(self.wheel_history)[-n:]:
+            frac = (w - 50.0) / 50.0
+            k = frac * self.kmax["right" if frac >= 0 else "left"]
+            d = v * dt
+            pts = move_points(pts, d, d * k, self.p.rear_axle)
+        return pts
+
+    def _wheel_for(self, kappa: float) -> float:
+        side = "right" if kappa >= 0 else "left"
+        return 50.0 + 50.0 * float(np.clip(kappa / self.kmax[side], -1, 1))
 
     def _speed_target(self, view, curve, L, v_meas):
         p = self.p
@@ -142,9 +216,13 @@ class Controller:
         # visibility: the end of the visible line should be at least react_time away
         v_vis = max(view.visible_length - p.vis_margin, 0.0) / max(p.react_time, 1e-3)
         # turn: the tightest bend within the planning distance
-        v_turn = np.sqrt(p.lat_accel * tightest_radius(curve, horizon))
+        radius = tightest_radius(curve, horizon)
+        v_turn = np.sqrt(p.lat_accel * radius)
         v = min(p.max_speed, v_vis, v_turn)
         limit = "clear" if v >= p.max_speed - 1e-6 else ("visibility" if v_vis < v_turn else "turn")
+        # sharper than the car can turn at all: crawl through it
+        if radius < 1.0 / max(self.kmax["left"], self.kmax["right"]):
+            v, limit = p.min_speed, "too sharp"
         return max(v, p.min_speed), limit, turn
 
     def step(self, view, dt: float, enabled: bool = True) -> Command:
@@ -155,18 +233,33 @@ class Controller:
         has_line = view is not None and view.center is not None and len(view.center) >= 2 \
             and view.confidence >= p.min_confidence
 
+        self._learn_steering(view, dt) if view is not None else None
         if has_line:
             self.lost_time = 0.0
             curve = view.center
+            # where in the lane to drive
+            if p.use_planner:
+                lane = view.road_width if (getattr(view, "road_width", None) and 2.0 < view.road_width < 6.0) \
+                    else p.default_lane_width
+                band = max(0.0, lane / 2 - p.car_half_width - p.lane_margin)
+                path = plan_path(curve, band, p.turn_reserve * self.kmax["left"],
+                                 p.turn_reserve * self.kmax["right"], center_weight=p.center_weight)
+            else:
+                path = np.vstack([[0.0, 0.0], curve])
+            cmd.path = path
+            path = self._predict(path, v_meas, dt)
             L = p.lookahead_base + p.lookahead_time * (v_meas or 0.0)
-            target = point_at_distance(curve, L)
-            # Pure Pursuit, measured from the rear axle
+            target = point_at_distance(path, L)
+            # Pure Pursuit, measured from the rear axle: the curvature that reaches the target
             tx, ty = float(target[0]), float(target[1]) + p.rear_axle
             ld = max(np.hypot(tx, ty), 1e-3)
-            steer = np.arctan2(2 * p.wheelbase * np.sin(np.arctan2(tx, ty)), ld)
-            wheel_goal = 50.0 + 50.0 * float(np.clip(steer / np.radians(p.max_steer_deg), -1, 1))
+            kappa = 2 * np.sin(np.arctan2(tx, ty)) / ld
+            wheel_goal = self._wheel_for(kappa)
 
-            v_target, cmd.limit, cmd.turn_deg = self._speed_target(view, curve, L, v_meas)
+            # speed from the center line itself, not the planned path: the path is planned on what
+            # is in view, and a turn often turns out longer than it looked - so slow down for the
+            # line as it is drawn (measured in closed loop: planning speed on the path left the track)
+            v_target, cmd.limit, cmd.turn_deg = self._speed_target(view, self._predict(curve, v_meas, dt), L, v_meas)
             cmd.speed_target = v_target
             # regulator: from measured speed to Speed %; hold the output if speed is unknown
             if v_meas is not None:
@@ -208,4 +301,5 @@ class Controller:
                 self.integral = p.start_output
         cmd.wheel = float(np.clip(round(self.wheel, 1), 0, 100))
         cmd.speed = float(np.clip(round(self.speed, 1), 0, 100))
+        self.wheel_history.append(cmd.wheel)
         return cmd

@@ -1,3 +1,4 @@
+import pytest
 import csv
 from types import SimpleNamespace
 
@@ -74,7 +75,8 @@ def test_straight_is_center_and_targets_max_speed():
 
 
 def test_line_to_the_right_steers_right():
-    cmd = run(Controller(), view_with(straight(x=0.8)), 1.0)
+    # 0.8 to the side is still inside the lane band (the planner may stay there): use 1.6
+    cmd = run(Controller(), view_with(straight(x=1.6)), 1.0)
     assert cmd.wheel > 55
 
 
@@ -142,3 +144,56 @@ def test_recorder_one_row_per_frame(tmp_path):
     assert rows[0] == ["time", "frame", "wheel", "speed"]
     assert len(rows) == 11
     assert (rec.folder / "original.mp4").exists() and (rec.folder / "overlay.mp4").exists()
+
+
+# ---- lane planner (D38) ----
+
+from racer.control.planner import plan_path  # noqa: E402
+from racer.control.controller import tightest_radius  # noqa: E402
+
+
+def _band_offsets(center, path):
+    """Distance of each path point (after the car) from the center line."""
+    c = np.asarray(center)
+    return np.array([np.min(np.hypot(*(c - q).T)) for q in path[1:]])
+
+
+def test_planner_keeps_center_on_a_straight():
+    path = plan_path(np.array(straight()), 0.9)
+    assert np.all(np.abs(path[:, 0]) < 0.05)
+
+
+def test_planner_widens_a_turn_and_stays_in_the_band():
+    for sign in (1, -1):                        # the same rule in both directions (mirror)
+        turn = np.array(left_turn(radius=2.0)) * [sign, 1]
+        path = plan_path(turn, 0.9)
+        assert tightest_radius(path, 8) > 1.25 * tightest_radius(turn, 8)
+        assert np.all(_band_offsets(turn, path) < 0.9 + 0.05)
+
+
+def test_planner_is_mirror_symmetric():
+    turn = np.array(left_turn(radius=2.0))
+    left = plan_path(turn, 0.9)
+    right = plan_path(turn * [-1, 1], 0.9)
+    assert np.allclose(left * [-1, 1], right, atol=0.02)
+
+
+def test_unequal_steering_limits_scale_each_side():
+    """Wheel % is the asked curvature over that side's tightest curvature."""
+    p = ControlParams(max_steer_left_deg=15, max_steer_right_deg=30, use_planner=False)
+    ctrl = Controller(p)
+    assert ctrl._wheel_for(0.5 * ctrl.kmax["right"]) == pytest.approx(75)
+    assert ctrl._wheel_for(-0.5 * ctrl.kmax["left"]) == pytest.approx(25)
+
+
+def test_steering_limit_learns_a_weaker_side():
+    """If the car turns right only 70% as tight as believed, the right limit comes down."""
+    p = ControlParams(steer_learn=0.1, steer_delay=0.0, use_planner=False)
+    ctrl, dt = Controller(p), 0.04
+    believed = ctrl.kmax["right"]
+    for _ in range(200):
+        ctrl.wheel_history.append(100.0)
+        view = SimpleNamespace(moved=0.2, turned=0.2 * 0.7 * believed)
+        ctrl._learn_steering(view, dt)
+    assert ctrl.kmax["right"] == pytest.approx(0.7 * believed, rel=0.05)
+    assert ctrl.kmax["left"] == ctrl.kmax_nominal["left"]

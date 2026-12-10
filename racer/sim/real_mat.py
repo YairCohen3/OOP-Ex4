@@ -1,5 +1,9 @@
 """'Real mat' mode (simulator_design.md, part 1): a simulator track from a photo of a real board.
 
+From a still photo (preferred, D37): `board_from_photo` straightens it by the board's four corners
+to true scale (1 pixel = 1 mm), knowing the board's size. Then the scale is exact.
+From a top-down video (D31):
+
 1. From a top-down video of the board: straighten two frames by the board's corners, and
    replace the car in one frame with the same area from the other (where the car is elsewhere).
 2. Find the dashes, link them into a closed loop, and fit a smooth center line.
@@ -20,6 +24,7 @@ import yaml
 from .track import PPU, Track
 
 FLOOR = 4.0   # floor margin around the board, camera heights
+CAMERA_HEIGHT_CM = 3.2   # our car's camera height (hardware report, D36): 1 camera height = 3.2 cm
 
 
 def _board_corners(frame):
@@ -96,6 +101,50 @@ def remove_objects(img: np.ndarray) -> np.ndarray:
     return cv2.inpaint(img, obj * 255, 7, cv2.INPAINT_TELEA)
 
 
+def board_from_photo(path: str, corners, size_cm=(70, 100)) -> np.ndarray:
+    """A straight top-down image of the board at 1 pixel = 1 mm, from a photo taken at any angle.
+
+    corners: the board's four corners in the photo, in the order top-left, top-right,
+    bottom-right, bottom-left (as seen in the photo); size_cm: the board's width and height.
+    """
+    img = cv2.imread(str(path))
+    if img is None:
+        raise FileNotFoundError(path)
+    W, H = int(size_cm[0] * 10), int(size_cm[1] * 10)
+    M = cv2.getPerspectiveTransform(np.float32(corners), np.float32([[0, 0], [W, 0], [W, H], [0, H]]))
+    return remove_objects(cv2.warpPerspective(img, M, (W, H)))
+
+
+def _lane_edges(center_px: np.ndarray, edge_px: np.ndarray, normal: np.ndarray, tangent: np.ndarray,
+                fallback: float) -> tuple[np.ndarray, np.ndarray]:
+    """Distance from each center point to the nearest edge-line pixel on its left and on its right,
+    looking straight sideways (within a narrow window along the line)."""
+    left = np.full(len(center_px), np.nan)
+    right = np.full(len(center_px), np.nan)
+    for i in range(len(center_px)):
+        rel = edge_px - center_px[i]
+        along = rel @ tangent[i]
+        across = rel @ normal[i]
+        near = np.abs(along) < 4.0
+        r = across[near & (across > 0)]
+        l = -across[near & (across < 0)]
+        if len(r):
+            right[i] = r.min()
+        if len(l):
+            left[i] = l.min()
+    for a in (left, right):    # fill gaps (no edge pixel found, or a line missed) from neighbours
+        med = np.nanmedian(a) if np.isfinite(a).any() else fallback
+        bad = ~np.isfinite(a) | (a > 1.5 * med)
+        if bad.all():
+            a[:] = fallback
+        elif bad.any():
+            idx = np.arange(len(a))
+            a[bad] = np.interp(idx[bad], idx[~bad], a[~bad], period=len(a))
+    k = 15                      # smooth over ~3 cm (hand-drawn lines wobble)
+    smooth = lambda a: np.convolve(np.r_[a[-k:], a, a[:k]], np.ones(k) / k, "same")[k:-k]
+    return smooth(left), smooth(right)
+
+
 def _order_loop(pts: np.ndarray) -> np.ndarray:
     """Order dash centers into a loop, walking forward like a car would.
 
@@ -147,11 +196,16 @@ def _smooth_loop(pts: np.ndarray, spacing: float, wobble: float = 2.0) -> np.nda
     return np.column_stack([np.interp(t, s, closed[:, 0]), np.interp(t, s, closed[:, 1])])
 
 
-def track_from_board(img: np.ndarray, road_width: float = 2.9, name: str = "board") -> tuple[Track, np.ndarray]:
-    """Track and board image (PPU pixels per camera height) from a clean top-down photo."""
+def track_from_board(img: np.ndarray, road_width: float = 2.9, name: str = "board",
+                     mm_per_px: float | None = None) -> tuple[Track, np.ndarray]:
+    """Track and board image (PPU pixels per camera height) from a clean top-down photo.
+
+    mm_per_px: the photo's true scale, if known (board_from_photo gives 1.0). Without it the
+    scale is set so that the road is `road_width` camera heights wide (D31).
+    """
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     m = (g < min(100, cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[0])).astype(np.uint8)
-    m[:8], m[-8:], m[:, :8], m[:, -8:] = 0, 0, 0, 0
+    m[:3], m[-3:], m[:, :3], m[:, -3:] = 0, 0, 0, 0
     n, lab, st, cen = cv2.connectedComponentsWithStats(m)
     areas = st[1:, cv2.CC_STAT_AREA]
     typical = np.median(areas)
@@ -169,7 +223,20 @@ def track_from_board(img: np.ndarray, road_width: float = 2.9, name: str = "boar
     sub = center_px[::5]
     d = np.min(np.linalg.norm(sub[:, None, :] - edge_px[None, :, :], axis=2), axis=1)
     road_px = 2 * float(np.median(d))
-    k = road_width / road_px                      # camera heights per photo pixel
+    if mm_per_px is not None:
+        k = mm_per_px / (10 * CAMERA_HEIGHT_CM)   # camera heights per photo pixel, exact
+        road_width = road_px * k
+    else:
+        k = road_width / road_px                  # camera heights per photo pixel, assumed
+
+    # the real lane edges on each side of the center line, at every point
+    seg = np.roll(center_px, -1, axis=0) - np.roll(center_px, 1, axis=0)
+    tang = seg / (np.linalg.norm(seg, axis=1, keepdims=True) + 1e-12)
+    norm = np.column_stack([-tang[:, 1], tang[:, 0]])
+    all_edge = np.column_stack(np.nonzero(np.isin(lab, long)))[:, ::-1].astype(float)
+    half_l, half_r = _lane_edges(center_px, all_edge, norm, tang, road_px / 2)
+    line_px_w = float(np.median([st[i, 4] for i in dash]) / max(float(np.median([max(st[i, 2], st[i, 3]) for i in dash])), 1))
+    half_l, half_r = half_l + line_px_w / 2, half_r + line_px_w / 2   # to the OUTER edge of each line
 
     # dash and line sizes, for reference
     dash_len_px = float(np.median([max(st[i, 2], st[i, 3]) for i in dash]))
@@ -185,7 +252,8 @@ def track_from_board(img: np.ndarray, road_width: float = 2.9, name: str = "boar
     center = center_px * k + FLOOR
     tr = Track(center=center, road_width=road_width, line_width=line_px * k, dash_len=dash_len_px * k,
                gap_len=max(gap_px, 1) * k, style="light", seed=0, origin=np.array([FLOOR, FLOOR]),
-               canvas_size=(board.shape[1] / PPU, board.shape[0] / PPU), name=name)
+               canvas_size=(board.shape[1] / PPU, board.shape[0] / PPU), name=name,
+               half_left=half_l * k, half_right=half_r * k)
     tr.image = board
     return tr, board
 
@@ -197,7 +265,9 @@ def save_track(track: Track, folder: str | Path) -> Path:
     data = {"name": track.name, "image": f"{track.name}.png", "road_width": float(track.road_width),
             "line_width": float(track.line_width), "dash_len": float(track.dash_len),
             "gap_len": float(track.gap_len), "style": track.style, "px_per_unit": PPU,
-            "center": [[round(float(x), 3), round(float(y), 3)] for x, y in track.center[::2]]}
+            "center": [[round(float(x), 3), round(float(y), 3)] for x, y in track.center[::2]],
+            "half_left": [round(float(v), 3) for v in track.half_left[::2]],
+            "half_right": [round(float(v), 3) for v in track.half_right[::2]]}
     path = folder / f"{track.name}.yaml"
     with open(path, "w", encoding="utf-8") as f:
         f.write("# A real board for the simulator, made by tools/make_real_track.py\n")
@@ -210,12 +280,18 @@ def load_track(path: str | Path) -> Track:
     with open(path, encoding="utf-8") as f:
         d = yaml.safe_load(f)
     img = cv2.imread(str(path.parent / d["image"]))
-    center = np.array(d["center"], float)
+    raw = np.array(d["center"], float)
     from .track import _resample
-    center = _resample(center, 0.05)
+    center = _resample(raw, 0.05)
+    halves = {}
+    for key in ("half_left", "half_right"):
+        if key in d:   # carry the per-point widths over to the resampled points
+            vals = np.array(d[key], float)
+            nearest = np.argmin(np.linalg.norm(center[:, None, :] - raw[None, :, :], axis=2), axis=1)
+            halves[key] = vals[nearest]
     tr = Track(center=center, road_width=d["road_width"], line_width=d["line_width"],
                dash_len=d["dash_len"], gap_len=d["gap_len"], style=d.get("style", "light"),
                origin=np.array([FLOOR, FLOOR]), canvas_size=(img.shape[1] / PPU, img.shape[0] / PPU),
-               name=d["name"])
+               name=d["name"], **halves)
     tr.image = img
     return tr

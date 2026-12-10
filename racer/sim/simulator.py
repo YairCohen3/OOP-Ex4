@@ -21,28 +21,40 @@ from .track import PPU, Track, draw_board
 
 @dataclass
 class CarParams:
-    """The car, in camera heights and seconds. Until calibrated on the real car (FR-13.2),
-    each run draws them from a plausible range (random)."""
-    wheelbase: float = 1.0
-    max_steer_deg: float = 28.0     # at Wheel 0% / 100%
+    """The car, in camera heights (1 = 3.2 cm) and seconds.
+
+    Nominal values from the hardware report on our car model (D36): wheelbase 4.4 cm,
+    camera 3.6 cm ahead of the rear axle, axles 2.6-2.8 cm wide, tightest turning radius
+    about 13 cm (19 degrees of steering), video delay 0.17-0.20 s. Left and right may differ.
+    Until our own car is calibrated (FR-13.2), each run draws values around these.
+    """
+    wheelbase: float = 1.375
+    max_steer_left_deg: float = 19.0   # at Wheel 0%
+    max_steer_right_deg: float = 19.0  # at Wheel 100%
     max_speed: float = 10.0         # camera heights per second at Speed 100%
     speed_tau: float = 0.25         # seconds to get most of the way to a new speed
     steer_tau: float = 0.08         # steering servo delay, seconds
-    camera_ahead: float = 0.5       # camera position ahead of the rear axle
-    wheel_track: float = 0.7        # distance between left and right wheels
-    latency: float = 0.15           # video delay, seconds
+    camera_ahead: float = 1.125     # camera position ahead of the rear axle
+    wheel_track: float = 0.84       # distance between left and right wheels
+    latency: float = 0.18           # video delay, seconds
     min_speed_pct: float = 12.0     # below this Speed % the car does not move (motor dead zone)
+
+    def turn_radius(self, side: str) -> float:
+        deg = self.max_steer_left_deg if side == "left" else self.max_steer_right_deg
+        return self.wheelbase / np.tan(np.radians(deg))
 
     @classmethod
     def random(cls, rng) -> "CarParams":
-        # the real car drives board #1, whose tightest turn has radius 2.15: so its own tightest
-        # turning radius is smaller. Draw it in 1.2-1.8 and derive the steering angle (D32).
-        wheelbase = rng.uniform(0.85, 1.15)
-        turn_radius = rng.uniform(1.2, 1.8)
-        return cls(wheelbase=wheelbase, max_steer_deg=float(np.degrees(np.arctan(wheelbase / turn_radius))),
+        wheelbase = rng.uniform(1.3, 1.45)
+        radius = rng.uniform(3.6, 4.6)               # ~11.5-14.7 cm, around the measured 13 cm
+        skew = float(np.exp(rng.uniform(-0.15, 0.15)))  # one side up to ~16% wider than the other
+        left, right = radius * skew, radius / skew
+        return cls(wheelbase=wheelbase,
+                   max_steer_left_deg=float(np.degrees(np.arctan(wheelbase / left))),
+                   max_steer_right_deg=float(np.degrees(np.arctan(wheelbase / right))),
                    max_speed=rng.uniform(6, 14), speed_tau=rng.uniform(0.15, 0.4),
-                   steer_tau=rng.uniform(0.04, 0.12), camera_ahead=rng.uniform(0.3, 0.7),
-                   wheel_track=rng.uniform(0.6, 0.8), latency=rng.uniform(0.08, 0.3),
+                   steer_tau=rng.uniform(0.04, 0.12), camera_ahead=rng.uniform(1.05, 1.2),
+                   wheel_track=rng.uniform(0.78, 0.9), latency=rng.uniform(0.15, 0.23),
                    min_speed_pct=rng.uniform(5, 20))
 
     @classmethod
@@ -59,15 +71,17 @@ class Effects:
     gain: float = 1.0               # brightness
     motion_blur: float = 0.04       # blur length per (camera heights / s) of speed, as a frame fraction
     pitch_jitter: float = 0.4       # degrees: camera wobble (mat waves, suspension)
+    led_glow: float = 0.0           # the car's purple LED lighting the bottom of the image (dark rooms)
 
     @classmethod
     def random(cls, rng) -> "Effects":
         return cls(blur=rng.uniform(0.3, 1.5), noise=rng.uniform(1, 6), gain=rng.uniform(0.8, 1.2),
-                   motion_blur=rng.uniform(0.0, 0.08), pitch_jitter=rng.uniform(0.0, 0.8))
+                   motion_blur=rng.uniform(0.0, 0.08), pitch_jitter=rng.uniform(0.0, 0.8),
+                   led_glow=rng.uniform(0.0, 0.6) if rng.random() < 0.5 else 0.0)
 
     @classmethod
     def none(cls) -> "Effects":
-        return cls(blur=0, noise=0, gain=1, motion_blur=0, pitch_jitter=0)
+        return cls(blur=0, noise=0, gain=1, motion_blur=0, pitch_jitter=0, led_glow=0)
 
 
 class Simulator:
@@ -107,8 +121,12 @@ class Simulator:
         self.t = 0.0
         self.progress = 0.0
         self._last_s = self.track.locate(np.array([[x, y]]))[2][0]
-        self.exited = False
-        self.exit_time = None
+        self.exited = False        # left the track at least once
+        self.exit_time = None      # first time
+        self.exits = 0             # how many times it left the track
+        self.time_off = 0.0        # seconds with a wheel outside the track
+        self._off = False
+        self.lost = False          # so far off that it cannot come back (ends the run)
         self.offsets = []
         self.frames = deque()
         self._render_now()
@@ -145,7 +163,8 @@ class Simulator:
     def advance(self, dt: float, substeps: int = 4):
         c = self.car
         wheel, speed = self.cmd
-        target_steer = np.radians(c.max_steer_deg) * (wheel - 50.0) / 50.0
+        side_max = c.max_steer_right_deg if wheel >= 50.0 else c.max_steer_left_deg
+        target_steer = np.radians(side_max) * (wheel - 50.0) / 50.0
         target_v = 0.0 if speed < c.min_speed_pct else c.max_speed * speed / 100.0
         h = dt / substeps
         for _ in range(substeps):
@@ -155,6 +174,7 @@ class Simulator:
             self.y += self.v * np.sin(self.heading) * h
             self.heading += self.v / c.wheelbase * np.tan(self.steer) * h
         self.t += dt
+        self._dt = dt
         self._truth()
         self._render_now()
 
@@ -171,11 +191,16 @@ class Simulator:
         self.progress += ds
         self._last_s = s[0]
         self.offsets.append(float(off[0]))
-        if not self.exited:
-            _, woff, _ = self.track.locate(self.wheels())
-            if np.any(np.abs(woff) > self.track.road_width / 2):   # outer edge of an edge line (D10)
-                self.exited = True
-                self.exit_time = self.t
+        off_now = bool(np.any(self.track.outside(self.wheels())))   # outer edge of an edge line (D10)
+        if off_now:
+            self.time_off += self._dt
+            if not self._off:                  # a new exit
+                self.exits += 1
+                if not self.exited:
+                    self.exited, self.exit_time = True, self.t
+        self._off = off_now
+        if abs(off[0]) > 1.5 * self.track.road_width:    # far from the road: it will not come back
+            self.lost = True
 
     def true_center(self, pose=None, max_dist: float = 14.0) -> np.ndarray:
         """The real center line ahead, in the camera's floor coordinates (X right, Y forward).
@@ -212,6 +237,12 @@ class Simulator:
             kernel = np.zeros((1, k), np.float32)
             kernel[0, :] = 1.0 / k
             img = cv2.filter2D(img, -1, kernel)
+        if fx.led_glow > 0:
+            if getattr(self, "_glow", None) is None or self._glow.shape[:2] != img.shape[:2]:
+                h = img.shape[0]
+                rows = np.clip((np.arange(h) - 0.88 * h) / (0.12 * h), 0, 1) ** 1.5
+                self._glow = (rows[:, None, None] * np.array([255, 60, 200], np.float32)).astype(np.float32)
+            img = np.clip(img.astype(np.float32) + fx.led_glow * self._glow, 0, 255).astype(np.uint8)
         if fx.gain != 1.0:
             img = cv2.convertScaleAbs(img, alpha=fx.gain)
         if fx.noise > 0:
@@ -231,6 +262,9 @@ class Simulator:
             "laps": self.laps,
             "laps_per_min": round(float(self.progress / self.track.length / minutes), 2),
             "exited": self.exited,
+            "exits": self.exits,
+            "time_off": round(self.time_off, 2),
+            "lost": self.lost,
             "exit_time": None if self.exit_time is None else round(self.exit_time, 2),
             "mean_offset": round(float(off.mean()), 3),
             "max_offset": round(float(off.max()), 3),
