@@ -540,3 +540,17 @@ Two changes that did help:
 
 Perception on the boards, driving exactly on the line (`tools/perception_check.py --boards --ideal`): the line is
 missing in almost no frame now (was 5-8%), and about 2/3 of the line in view is found.
+
+**Training on the report's car** (`tools/train.py`, 10 board-like training tracks x 20 s, 3 rounds; the real boards
+are not used in training, so they are a fair test):
+
+| On the real boards (12 runs x 40 s) | Laps per minute | Exits | Runs with no exit |
+|---|---|---|---|
+| Hand-set values | **1.76** | 10 | |
+| Trained values (default now) | 1.06 | **6** | 6 of 12 |
+
+Training chose safety over speed: maximum speed 4 camera heights/s (13 cm/s; it was 6), and it hit the lower end of
+the allowed range, so that range now goes down to 2.5. Exits count more than speed for us, so the trained values are
+the default (`trained/control.yaml`). The trained file now holds only the trained parameters: the car's measured
+numbers stay in `config.yaml`. Training also saves its best set after every round, so a stopped training keeps
+its result.

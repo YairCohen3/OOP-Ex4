@@ -2,6 +2,7 @@
 
     python tools/train.py                        default: 10 tracks x 20 s, 6 rounds of 10 tries
     python tools/train.py --tracks 6 --rounds 3  a quicker search
+The best set so far is saved after every round, so a training that is stopped keeps its result.
 
 How it works (a "cross-entropy" search, simple and robust):
   1. Start from the current parameters in config.yaml.
@@ -40,7 +41,7 @@ from racer.pipeline import run_sim  # noqa: E402
 SPACE = {
     "lookahead_base": (1.0, 4.0),
     "lookahead_time": (0.0, 0.8),
-    "max_speed": (4.0, 14.0),
+    "max_speed": (2.5, 14.0),
     "min_speed": (1.0, 4.0),
     "react_time": (0.2, 1.5),
     "vis_margin": (0.0, 2.5),
@@ -65,6 +66,22 @@ def fix(p: dict) -> dict:
         p[k] = float(np.clip(p[k], lo, hi))
     p["min_speed"] = min(p["min_speed"], p["max_speed"])
     return p
+
+
+def save(best: dict, best_score: float, history: list, args, final: bool):
+    """Save the best set so far (after every round, so a stopped training keeps its result)."""
+    out = ROOT / "trained"
+    out.mkdir(exist_ok=True)
+    meta = {"trained": datetime.now().isoformat(timespec="seconds"), "score": round(best_score, 3),
+            "tracks": args.tracks, "seconds": args.seconds, "rounds": args.rounds, "tries": args.tries,
+            "seed": args.seed, "finished": final}
+    with open(out / "control.yaml", "w", encoding="utf-8") as f:
+        f.write("# Controller parameters found by tools/train.py. Delete this file to use config.yaml's.\n")
+        # only the trained parameters: the car's measured numbers (wheelbase, steering limits,
+        # delay...) stay in config.yaml, so that updating them there takes effect
+        yaml.safe_dump({"training": meta, "control": {k: round(float(best[k]), 3) for k in SPACE}}, f,
+                       sort_keys=False)
+    (out / "history.json").write_text(json.dumps(history, indent=2))
 
 
 def run_one(job):
@@ -127,17 +144,13 @@ def main():
             print(f"round {rnd}: best this round {top[0]:.2f} (laps/min {top[2]:.2f}, exits {top[1]}/{len(seeds)})"
                   f"   best so far {best_score:.2f}   [{(time.time() - t0) / 60:.0f} min]", flush=True)
             history.append({"round": rnd, "score": top[0], "exits": top[1], "params": top[3]})
+            if best is not start:
+                save(best, best_score, history, args, final=rnd == args.rounds)
 
-    out = ROOT / "trained"
-    out.mkdir(exist_ok=True)
-    meta = {"trained": datetime.now().isoformat(timespec="seconds"), "score": round(best_score, 3),
-            "tracks": args.tracks, "seconds": args.seconds, "rounds": args.rounds, "tries": args.tries,
-            "seed": args.seed}
-    with open(out / "control.yaml", "w", encoding="utf-8") as f:
-        f.write("# Controller parameters found by tools/train.py. Delete this file to use config.yaml's.\n")
-        yaml.safe_dump({"training": meta, "control": {k: round(v, 3) for k, v in best.items()}}, f, sort_keys=False)
-    (out / "history.json").write_text(json.dumps(history, indent=2))
-    print(f"\nBest score {best_score:.2f}. Saved {out / 'control.yaml'}")
+    if best is start:
+        print("\nNothing beat the starting values; trained/control.yaml not written.")
+    else:
+        print(f"\nBest score {best_score:.2f}. Saved {ROOT / 'trained' / 'control.yaml'}")
 
 
 if __name__ == "__main__":
