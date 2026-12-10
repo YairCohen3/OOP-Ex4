@@ -90,7 +90,10 @@ def find_blobs(mask: np.ndarray, bev) -> tuple[list[Blob], np.ndarray]:
         area_px = stats[i, cv2.CC_STAT_AREA]
         if area_px < 3:
             continue
-        ys, xs = np.nonzero(labels == i)
+        x0, y0 = stats[i, cv2.CC_STAT_LEFT], stats[i, cv2.CC_STAT_TOP]
+        w, h = stats[i, cv2.CC_STAT_WIDTH], stats[i, cv2.CC_STAT_HEIGHT]
+        ys, xs = np.nonzero(labels[y0:y0 + h, x0:x0 + w] == i)
+        ys, xs = ys + y0, xs + x0
         thick = max(2.0 * float(np.percentile(dist[ys, xs], 90)), 1.0)
         length = max(area_px / thick, thick)
         pts = np.column_stack([xs, ys]).astype(np.float64)

@@ -78,7 +78,8 @@ class Simulator:
         self.fx = effects if effects is not None else Effects()
         self.fps = fps
         self.rng = np.random.default_rng(seed)
-        self.board = draw_board(track)
+        self.board = track.image if track.image is not None else draw_board(track)
+        self._noise = None
         # a few slightly tilted cameras, to model wobble without re-building every frame
         self.renderers = []
         for dp in np.linspace(-self.fx.pitch_jitter, self.fx.pitch_jitter, 3 if self.fx.pitch_jitter else 1):
@@ -203,11 +204,14 @@ class Simulator:
             kernel = np.zeros((1, k), np.float32)
             kernel[0, :] = 1.0 / k
             img = cv2.filter2D(img, -1, kernel)
-        if fx.gain != 1.0 or fx.noise > 0:
-            f = img.astype(np.float32) * fx.gain
-            if fx.noise > 0:
-                f += self.rng.normal(0, fx.noise, img.shape).astype(np.float32)
-            img = np.clip(f, 0, 255).astype(np.uint8)
+        if fx.gain != 1.0:
+            img = cv2.convertScaleAbs(img, alpha=fx.gain)
+        if fx.noise > 0:
+            if self._noise is None:   # a few noise images, reused at random (much faster)
+                self._noise = [self.rng.normal(0, fx.noise, img.shape).astype(np.int16) for _ in range(6)]
+            n = self._noise[int(self.rng.integers(0, len(self._noise)))]
+            img = cv2.add(img.astype(np.int16), n, dtype=cv2.CV_16S)
+            img = np.clip(img, 0, 255).astype(np.uint8)
         return img
 
     # ---------- summary ----------

@@ -118,11 +118,21 @@ The window shows the car's camera with the overlay, a small map of the track (bo
 if it leaves the track), the lap count and the time. Each run draws a random car, video delay and camera
 imperfections, because the real car is not calibrated yet. Runs are saved in `runs/` like video runs.
 
+**The real white board #1:** `python run.py sim --track tracks/board1.yaml`
+(made from a top-down video with `python tools/make_real_track.py samples/topdown_board1.mp4 --name board1`).
+
 **Measuring:**
 ```
 python tools/benchmark.py               20 held-out tracks x 60 s: laps per minute and exits
 python tools/perception_check.py        perception against the simulator's true line
 ```
+
+**Training** (searches the controller's parameters in the simulator, about an hour on a laptop):
+```
+python tools/train.py
+```
+It saves `trained/control.yaml`, which is then used automatically instead of the values in `config.yaml`.
+Delete that file to go back to the hand-set values.
 ### 5. Real car *(coming)*
 ### 6. Web app *(coming)*
 
@@ -157,10 +167,10 @@ into a local `samples/` folder.
 | 1 | Repository, problem and scope (this README) | Done |
 | 2 | SRS document | Done |
 | 3 | Short review of related simulations | Done |
-| 4 | Build the simulator | Done (real-mat mode pending) |
+| 4 | Build the simulator | Done |
 | 5 | Control loop in the simulator | First version |
 | 6 | Overlay on real car video | First version |
-| 7 | Training mechanism and benchmark | Planned |
+| 7 | Training mechanism and benchmark | In progress |
 | 8 | Testing strategy | Planned |
 | 9 | Races with full recordings | Planned |
 | 10 | Live demo in class | Planned |

@@ -19,6 +19,8 @@ perception:
   jump_frames: 3            # frames a sudden jump must last before it is believed
   use_edges: false          # backup line from the edge lines (mostly wrong on the samples; off)
 
+trained_control: trained/control.yaml   # if this file exists (made by tools/train.py), it replaces "control" below
+
 control:                    # see racer/control/controller.py for what each one does
   lookahead_base: 2.5
   lookahead_gain: 2.0
@@ -35,6 +37,8 @@ control:                    # see racer/control/controller.py for what each one 
   decel: 400.0
   min_confidence: 0.2
   lost_timeout: 0.5
+  recovery_time: 2.0        # after losing the line: turn back toward it for up to this many seconds
+  recovery_speed: 25.0
 
 sim:                        # the simulator (docs/simulator_design.md)
   camera_profile: profiles/white_848.yaml   # the camera the simulated car carries

@@ -87,12 +87,24 @@ def test_short_visibility_is_slower():
     assert short.speed < long.speed
 
 
-def test_stops_when_line_lost():
-    ctrl = Controller()
+def test_stops_when_line_lost_without_recovery():
+    ctrl = Controller(ControlParams(recovery_time=0.0))
     run(ctrl, view_with(straight()), 1.0)
     lost = SimpleNamespace(center=None, visible_length=0.0, confidence=0.0)
     assert run(ctrl, lost, 0.2).speed > 0          # short gap: keep going
     assert run(ctrl, lost, 0.5).speed == 0         # after 0.5 s: stop (FR-7.2)
+
+
+def test_recovery_turns_toward_where_the_line_went_then_stops():
+    ctrl = Controller(ControlParams(recovery_time=1.0, recovery_speed=25.0))
+    ang = np.linspace(0, np.pi / 3, 40)
+    left_turn = [[-3 + 3 * np.cos(a), 1.5 + 3 * np.sin(a)] for a in ang]
+    run(ctrl, view_with(left_turn), 1.0)
+    lost = SimpleNamespace(center=None, visible_length=0.0, confidence=0.0)
+    cmd = run(ctrl, lost, 0.8)                     # past the short gap: recovering
+    assert cmd.limit == "recovering" and cmd.wheel < 30 and 0 < cmd.speed <= 30
+    cmd = run(ctrl, lost, 1.0)                     # recovery time over: stop
+    assert cmd.speed == 0
 
 
 def test_no_speed_before_start():

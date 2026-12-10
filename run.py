@@ -6,6 +6,7 @@ Usage:
     python run.py video samples/white_4.mp4 --debug     also show what perception sees
     python run.py sim                                  drive the simulated car on random track 0
     python run.py sim --seed 5 --style dark --fast     another track, as fast as possible
+    python run.py sim --track tracks/board1.yaml       the real white board #1
 """
 from __future__ import annotations
 
@@ -31,6 +32,8 @@ def main(argv=None) -> int:
     s = sub.add_parser("sim", help="drive the simulated car")
     s.add_argument("--seed", type=int, default=0, help="which random track (and car) to use")
     s.add_argument("--style", choices=["light", "dark", "random"], default=None, help="board style")
+    s.add_argument("--track", default=None, help="a real board made by tools/make_real_track.py, "
+                                                  "e.g. tracks/board1.yaml")
     s.add_argument("--duration", type=float, default=60.0, help="seconds (default 60)")
     s.add_argument("--fast", action="store_true", help="as fast as possible instead of real time")
     s.add_argument("--no-window", action="store_true", help="do not open a window")
@@ -58,7 +61,11 @@ def main(argv=None) -> int:
     if args.mode == "sim":
         if args.debug:
             cfg["debug_overlay"] = True
-        r = run_sim(cfg, seed=args.seed, style=args.style, duration=args.duration,
+        track = None
+        if args.track:
+            from racer.sim.real_mat import load_track
+            track = load_track(args.track)
+        r = run_sim(cfg, seed=args.seed, style=args.style, duration=args.duration, track=track,
                     realtime=not args.fast, show=False if args.no_window else None,
                     record=not args.no_record, stop_on_exit=not args.keep_going)
         print(f"Track: {r['track']} ({r['style']})   time: {r['time']} s")

@@ -4,7 +4,13 @@ Steering: Pure Pursuit toward a point on the center curve, L ahead. L grows with
 Speed:    the minimum of two limits:
           (a) visibility: slow down when only a short piece of the line is visible;
           (b) sharpness:  slow down by how much the line turns over the distance L.
-Then both commands are smoothed, and the car stops if the line is lost (FR-7.2).
+Then both commands are smoothed.
+
+When the line is lost (FR-7.2, decision D29):
+  1. for `lost_timeout` seconds: keep going as before (a short gap is normal);
+  2. for up to `recovery_time` seconds: crawl at `recovery_speed` with full steering toward
+     where the line was last seen, until the line is back in view;
+  3. then stop.
 
 Distances are in camera heights, like the rest of perception (D19).
 """
@@ -35,7 +41,9 @@ class ControlParams:
     decel: float = 400.0            # max decrease of Speed %, per second
     # safety
     min_confidence: float = 0.2
-    lost_timeout: float = 0.5       # seconds without a line before stopping (FR-7.2)
+    lost_timeout: float = 0.5       # seconds without a line before recovering or stopping (FR-7.2)
+    recovery_time: float = 2.0      # seconds of turning back toward the line (0 = just stop)
+    recovery_speed: float = 25.0    # Speed % while turning back
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "ControlParams":
@@ -80,6 +88,7 @@ class Controller:
         self.wheel = 50.0
         self.speed = 0.0
         self.lost_time = 0.0
+        self.last_side = 0.0     # where the line was last seen: < 0 left, > 0 right
 
     def step(self, view, dt: float, enabled: bool = True) -> Command:
         p = self.p
@@ -110,11 +119,22 @@ class Controller:
                 cmd.limit = "clear"
             cmd.target = (float(target[0]), float(target[1]))
             cmd.turn_deg = turn
+            # remember where the line is heading, for recovery
+            side = float(curve[-1, 0]) if abs(curve[-1, 0]) > 0.2 else float(target[0])
+            self.last_side = side if abs(side) > 1e-3 else (self.wheel - 50.0)
         else:
             self.lost_time += dt
-            wheel_goal = self.wheel
-            speed_goal = self.speed if self.lost_time < p.lost_timeout else 0.0
-            cmd.limit = "searching" if self.lost_time < p.lost_timeout else "lost"
+            if self.lost_time < p.lost_timeout:            # 1. short gap: keep going
+                wheel_goal, speed_goal = self.wheel, self.speed
+                cmd.limit = "searching"
+            elif self.lost_time < p.lost_timeout + p.recovery_time:   # 2. turn back toward the line
+                side = self.last_side if self.last_side != 0 else (self.wheel - 50.0)
+                wheel_goal = 100.0 if side > 0 else 0.0
+                speed_goal = p.recovery_speed
+                cmd.limit = "recovering"
+            else:                                           # 3. give up: stop
+                wheel_goal, speed_goal = self.wheel, 0.0
+                cmd.limit = "lost"
 
         if not enabled:
             speed_goal, cmd.limit = 0.0, "stopped"
@@ -123,7 +143,7 @@ class Controller:
         self.wheel += float(np.clip(wheel_goal - self.wheel, -p.wheel_rate * dt, p.wheel_rate * dt))
         dv = speed_goal - self.speed
         self.speed += float(np.clip(dv, -p.decel * dt, p.accel * dt))
-        if not enabled or (not has_line and self.lost_time >= p.lost_timeout):
+        if not enabled or (not has_line and self.lost_time >= p.lost_timeout + p.recovery_time):
             self.speed = 0.0
             if not enabled:
                 self.wheel = 50.0

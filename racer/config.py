@@ -10,10 +10,21 @@ from .camera import CameraModel
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def load_config(path: str | Path | None = None) -> dict:
+def load_config(path: str | Path | None = None, trained: bool = True) -> dict:
+    """Settings from config.yaml. If training has produced trained/control.yaml (FR-3.6),
+    its controller parameters replace the ones in config.yaml."""
     path = Path(path) if path else ROOT / "config.yaml"
     with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+        cfg = yaml.safe_load(f) or {}
+    trained_file = ROOT / cfg.get("trained_control", "trained/control.yaml")
+    if trained and trained_file.exists():
+        with open(trained_file, encoding="utf-8") as f:
+            t = yaml.safe_load(f) or {}
+        cfg["control"] = {**cfg.get("control", {}), **t.get("control", {})}
+        cfg["control_source"] = str(trained_file.relative_to(ROOT))
+    else:
+        cfg["control_source"] = "config.yaml"
+    return cfg
 
 
 def load_profile(setting: str, width: int, height: int) -> CameraModel:

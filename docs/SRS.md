@@ -1,7 +1,7 @@
 # Software Requirements Specification (SRS)
 
 **Project:** The Amazing Race: Autonomous FPV RC Car
-**Version:** 1.1 (2026-12-09)
+**Version:** 1.2 (2026-12-10)
 **Related:** [README](../README.md) · [Decision log](decisions.md)
 
 ---
@@ -141,8 +141,9 @@ Only the source and the command output change.
 
 ### FR-7 Safety
 - **FR-7.1** Speed is 0 until the operator presses Start.
-- **FR-7.2** The car stops (Speed 0, Wheel 50%) if:
-  - no line is detected for more than 0.5 s, or
+- **FR-7.2** When no line is detected for more than 0.5 s, the car crawls and steers toward where the line
+  was last seen, for at most a set time (`recovery_time`), until the line is back in view; then it stops
+  (decision D29). The car stops (Speed 0, Wheel 50%) at once if:
   - no video arrives for more than 0.5 s, or
   - the operator presses Stop, or
   - the application closes.
@@ -177,7 +178,7 @@ Only the source and the command output change.
 
 ### FR-11 Training
 - **FR-11.1** Automatically search for the best controller parameters by running the simulator
-  on a set of training tracks.
+  on a set of training tracks (`tools/train.py`, a cross-entropy search, decision D30).
 - **FR-11.2** The score rewards laps per minute and penalizes exits heavily.
 - **FR-11.3** The output is a parameter file that the controller reads (FR-3.6).
 - **FR-11.4** Training is reproducible: the same seed gives the same result.

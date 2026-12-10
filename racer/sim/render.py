@@ -20,20 +20,18 @@ class FpvRenderer:
         far = ok & (Y < 200)
         self.X = np.where(far, X, 0).astype(np.float32)
         self.Y = np.where(far, Y, 0).astype(np.float32)
+        self.XY = np.dstack([self.X, self.Y])     # floor point seen by each pixel
         self.sees_floor = far
         self.background = background
 
     def render(self, board: np.ndarray, px_per_unit: float, pose) -> np.ndarray:
         x, y, heading = pose
-        fwd = np.array([np.cos(heading), np.sin(heading)], dtype=np.float32)
-        right = np.array([-fwd[1], fwd[0]], dtype=np.float32)
-        wx = x + self.X * right[0] + self.Y * fwd[0]
-        wy = y + self.X * right[1] + self.Y * fwd[1]
-        map_x = (wx * px_per_unit).astype(np.float32)
-        map_y = (wy * px_per_unit).astype(np.float32)
-        map_x[~self.sees_floor] = -1
-        map_y[~self.sees_floor] = -1
-        out = cv2.remap(board, map_x, map_y, cv2.INTER_LINEAR,
+        c, s = np.cos(heading), np.sin(heading)
+        # board pixel = ppu * (car position + X * right + Y * forward); right = (-s, c), forward = (c, s)
+        M = px_per_unit * np.array([[-s, c, x], [c, s, y]], dtype=np.float32)
+        maps = cv2.transform(self.XY, M)
+        maps[~self.sees_floor] = -1
+        out = cv2.remap(board, maps, None, cv2.INTER_LINEAR,
                         borderMode=cv2.BORDER_CONSTANT, borderValue=self.background)
         out[~self.sees_floor] = self.background
         return out

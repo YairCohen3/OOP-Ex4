@@ -30,6 +30,7 @@ class Track:
     origin: np.ndarray = field(default_factory=lambda: np.zeros(2))  # board offset on the canvas
     canvas_size: tuple = (0.0, 0.0)   # (width, height) of the whole image, board units
     name: str = ""
+    image: np.ndarray | None = None   # a real board photo (real mat mode); None = draw one
 
     def __post_init__(self):
         seg = np.linalg.norm(np.diff(np.vstack([self.center, self.center[:1]]), axis=0), axis=1)

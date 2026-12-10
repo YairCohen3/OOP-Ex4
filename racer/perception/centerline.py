@@ -142,7 +142,7 @@ def smooth_curve(points: np.ndarray, spacing: float = 0.1) -> np.ndarray:
 
 
 def edge_points(blob: Blob, labels: np.ndarray, bev) -> np.ndarray:
-    rows, cols = np.nonzero(labels == blob.label)
+    rows, cols = np.nonzero(labels == blob.label)  # only used for edge lines (few per frame)
     step = max(1, len(rows) // 300)
     X, Y = bev.to_floor(cols[::step], rows[::step])
     return np.column_stack([X, Y])

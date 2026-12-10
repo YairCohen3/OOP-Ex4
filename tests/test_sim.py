@@ -79,3 +79,17 @@ def test_latency_delays_frames():
     for _ in range(5):                  # after 0.2 s it has changed
         sim.advance(0.04)
     assert not np.array_equal(sim.read()[1], first)
+
+
+def test_real_board1_track_loads_and_renders():
+    from pathlib import Path
+    from racer.sim.real_mat import load_track
+    path = Path(__file__).resolve().parent.parent / "tracks" / "board1.yaml"
+    tr = load_track(path)
+    assert tr.image is not None and tr.length > 50
+    sim = Simulator(tr, make_camera(), CarParams(), Effects.none())
+    frame = sim.read()[1]
+    assert frame.shape == (360, 640, 3)
+    # the start of the center line is on a dark dash or between dashes, on the light board
+    x, y, _ = tr.start_pose(0)
+    assert tr.image[int(y * 30), int(x * 30)].mean() > 60

@@ -4,7 +4,8 @@
 and the [simulation review](simulation_review.md)
 
 > **Status (2026-12-10):** built. Random tracks, camera rendering, car model, latency, image effects,
-> ground truth and both run modes work (`python run.py sim`). "Real mat" mode is not built yet.
+> ground truth and both run modes work (`python run.py sim`). "Real mat" mode works for board #1
+> (`python run.py sim --track tracks/board1.yaml`, decision D31).
 
 ## Purpose
 

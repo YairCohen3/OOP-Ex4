@@ -34,6 +34,9 @@ When a decision changes, we update its entry and note the date and the reason.
 | D26 | Learned dash size | Perception learns this track's dash size from long chains while driving, then accepts only similar blobs |
 | D27 | Generator proportions | Random tracks use the proportions measured on the real boards (dash 6–20% of road width, 2.5–5x longer than wide) |
 | D28 | Measuring in the simulator | Perception is scored against the true line only when the line is in view; driving problems are counted separately |
+| D29 | Lost line | Crawl and steer toward where the line was last seen until it is back, for a limited time; then stop |
+| D30 | Training method | Cross-entropy search over 9 controller parameters on training tracks; score = laps/min minus 3 per exit |
+| D31 | Real mat mode | Board #1 built from the top-down video; road width set to 2.9 camera heights |
 ---
 
 ### D1: Clean slate (2026-12-09)
@@ -317,3 +320,36 @@ not a perception problem.
 
 **Why:** the first version mixed the two and blamed perception for steering mistakes.
 On 20 held-out tracks, perception is right in 94% of the frames where the line is in view.
+
+### D29: What the car does when it loses the line (2026-12-10)
+Proposed by the team: stop, then turn back toward the track. Refined together:
+1. For 0.5 s, keep going as before (a short gap is normal).
+2. Then crawl (`recovery_speed`) with full steering **toward where the line was last seen**
+   (remembered from the last frames: which side the line was heading to), **until the line is back in view**.
+   This replaces "turn 90°": without a gyroscope the angle cannot be measured reliably before the car is
+   calibrated, but the camera can tell when the line is back.
+3. If the line does not come back within `recovery_time`, stop.
+
+**Limits:** the car has a minimum turning radius, so recovery can save a run while the car is still on
+the road, but not after it has left it. Training tunes `recovery_time` (0 = stop at once).
+**First result:** on held-out track 1006 the car went from stuck (0.2 laps/min) to 3.2 laps/min without leaving the track.
+
+### D30: Training method (2026-12-10)
+`tools/train.py` searches 9 controller parameters (lookahead, speeds, visibility and turn slow-down, steering rate,
+recovery time) with a **cross-entropy search**: each round tries parameter sets drawn around the current best guess,
+keeps the best few, and narrows the search around them.
+- **Score** of a run: laps per minute, minus 3 if the car left the track (an exit fails the run in class, D10).
+- **Fair comparison:** every parameter set drives the same training tracks with the same random cars.
+- **No cheating:** training uses tracks 0..N-1; the benchmark uses held-out tracks 1000 and up.
+- The result is saved to `trained/control.yaml`, which the controller uses instead of `config.yaml`'s values (FR-3.6).
+
+**Why this method:** simple to explain, needs no gradients (a lap count has none), and copes with noisy scores.
+
+### D31: "Real mat" mode for board #1 (2026-12-10)
+`tools/make_real_track.py` turns the top-down video of board #1 into a simulator track: it straightens two frames by
+the board's corners, removes the car (using the second frame), finds the 82 dashes and fits the center line.
+The real photo is the floor the simulated camera sees, shadows and seam included.
+
+**Assumption:** the photo has no ruler, so the road width is set to **2.9 camera heights**, the value calibrated
+from the white-board FPV videos (D25). Measured from the photo with that scale: dash 0.55, gap 0.76, line 0.15.
+Once the car arrives, one measurement of the road width and the camera height in cm will confirm or correct it.
