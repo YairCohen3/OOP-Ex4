@@ -449,3 +449,94 @@ Locating the remaining exits on board #1 showed they happened at two spots, both
   because they are real.
 
 With these fixed, board #1 went from 3 exits in 10 runs to 0-1.
+
+### D36: The real car's numbers, from the hardware report (2026-12-10)
+A hardware report on our car model (WLtoys 6401, 1/64) gave measured values. Units stay camera heights (D19):
+the camera is **3.2 cm** above the floor, so 1 camera height = 3.2 cm.
+
+| | Report | Camera heights |
+|---|---|---|
+| Wheelbase | 4.4 cm | 1.375 |
+| Camera ahead of the rear axle | 3.6 cm | 1.125 |
+| Wheel track | 2.7 cm | 0.84 |
+| Tightest turning radius | about 13 cm (diameter 25-26 cm) | about 4.1 (steering about 19 degrees) |
+| Camera | 1280 x 720, wide lens, tilted 2.4 degrees **up** | profile `profiles/car_1280.yaml` |
+| Video delay | about 0.18 s | |
+
+- **The tightest turn is about as wide as the boards' turns** (U-turns 12.6-16.6 cm radius, corners 9-12 cm, the
+  sharpest spots 6-7 cm, measured on the photos). This is the hardest constraint of the project: the car cannot follow
+  the center line through every turn.
+- **Left and right differ** on some cars of this model (one side turns wider). So the steering has a separate
+  limit for each side, and the controller **corrects both while driving**: it compares the curvature the car really
+  drove (turn / distance, from the odometry, D34) with what the wheel position promised a moment earlier, and nudges
+  that side's limit toward the truth. A lopsided or uncalibrated car is learned on the way.
+- **Steering by curvature**: Pure Pursuit gives the curvature (1 / radius) that reaches the target point; Wheel % is
+  that curvature over the side's tightest curvature. The car's own numbers are in `config.yaml` (`control:`), to be
+  replaced by our car's calibration (FR-13.2).
+- **The simulated car** now draws its numbers around the report's: wheelbase 4.2-4.6 cm, turning radius 11.5-14.7 cm,
+  left/right skew up to 15%, delay 0.15-0.23 s. Its camera is the report's.
+- **The car's purple LED** lights the bottom of the picture in dark rooms. The bottom 10% of the image is not used
+  (`perception: ignore_bottom`); the simulator adds the glow in half the runs.
+
+If our car's numbers turn out different, they change here and in `config.yaml`, nothing else.
+
+### D37: The real boards, at true scale; exits counted, runs go on (2026-12-10)
+- **Boards from photos**: `tools/make_real_track.py photo.jpg --corners ... --size 70 100` straightens a photo of a
+  board (70 x 100 cm) to 1 mm per pixel, so the track has its **true size**. Board #1 was rebuilt this way and
+  board #2 added (`tracks/board1.yaml`, `tracks/board2.yaml`, photos in `tracks/photos/`).
+- **Lane edges per point**: the distance from the dashed line to each edge line is measured all along the track
+  (board #1: 9.3-13.3 cm road, median 10.7; board #2: 9.9-14.9, median 11.1). Exits are checked against these, not
+  against one average width.
+- **Board-like random tracks**: 3 of 4 generated tracks are now made like the real boards (a loop of straight runs
+  with rounded corners filling the board), the rest smooth loops as before. Training uses them.
+- **Exits are counted and the run continues** (the operator's preference: if the car can come back to the track
+  without stopping, it should). An exit is still a wheel crossing the outer edge of an edge line (D10); the run
+  ends only if the car is far from the track (more than 1.5 road widths). Summaries report the number of exits and
+  the time off the track.
+- **Both driving directions** are tested on every board (`Track.reversed()`): we choose the direction in class, and the
+  algorithm is the same either way.
+
+### D38: Lane planner - built, measured, and off for now (2026-12-10)
+Because the car's tightest turn is about as wide as the boards' turns (D36), the plan was to stop driving on the
+center line and use the lane: a "rubber band" path, in the middle where the car can follow the line, and taking the
+wide line (in from the outside, touch the inside, out to the outside) where the line bends more than the car can.
+
+- **How**: points along the center line ahead, each free to slide sideways within the lane minus the car's half width
+  and a margin; all shifts chosen together by bounded least squares: heavy cost on curvature beyond the car's limit,
+  a cost on leaving the middle, a little on curvature in general. The path starts where the car is and heads where it
+  heads, and at the far end it heads along the line again. About 5 ms per frame. Exactly mirror-symmetric (tested),
+  so it behaves the same in both directions.
+- **Feasibility check**: planned on the true line with 12 camera heights of view, board #1 is drivable with the
+  car's turning radius (tightest planned radius 14.9 cm) and board #2 nearly (11.6 cm against 13 cm).
+- **But in closed loop it did not help**: on both boards, both directions, 3 cars (12 runs x 40 s), using the lane
+  gave **39-71 exits** against **10-14** for the center line. The plan is made from what is in view, and in a turn the
+  camera sees only part of it; the path looked drivable, the car went in fast and wide, and the rest of the turn was
+  sharper than planned. With the path pinned to the middle (no lane) it matches the center line (14 exits).
+- **Decision**: off by default (`control: use_planner: false`), kept in the code with its tests. To revisit once the
+  line memory (D39) gives a longer, reliable view of turns, and with the speed planned for the whole turn.
+
+### D39: Line memory, and steering ahead of the video delay (2026-12-10)
+Two changes that did help:
+
+- **Line memory**: the camera is low and looks forward, so in a tight turn the line leaves the side of the picture;
+  a moment earlier, from farther back, the whole turn was in view. Now the line seen in earlier frames is carried
+  along with the car's own motion (from the dash odometry, D34) and used to extend this frame's line beyond its far
+  end, where the two meet, or alone for up to 20 frames when no line is seen. The yellow overlay still shows only the
+  dashes found in this frame (glued to them, as agreed); the remembered part is drawn thin and orange.
+- **Steering from where the car will be**: the picture is about 0.18 s old when the command acts, and the car has
+  been driving meanwhile by the commands already sent. The controller replays those commands to move the line to
+  where the car will be, and steers from there (FR-3.5). `control: latency` is a measured value of the car.
+- **Perception range**: the line is used up to 8 camera heights (26 cm) ahead. Farther, a 0.5-degree camera tilt
+  error already moves it by more than a camera height (measured: median error 0.05 at 2-4, 0.4 at 8-10 camera
+  heights). The dash chain may bend up to 55 degrees from dash to dash (was 30): the boards' tightest corners.
+
+**Result** on the real boards (both directions, 3 cars, 12 runs x 40 s, hand-set values):
+
+| | Laps per minute | Exits |
+|---|---|---|
+| Center line, before (old values on the report's car) | 1.36 | 30 |
+| + line memory | 1.66 | 17 |
+| + steering ahead of the delay | **1.76** | **10** |
+
+Perception on the boards, driving exactly on the line (`tools/perception_check.py --boards --ideal`): the line is
+missing in almost no frame now (was 5-8%), and about 2/3 of the line in view is found.

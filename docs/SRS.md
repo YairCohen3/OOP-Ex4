@@ -1,7 +1,7 @@
 # Software Requirements Specification (SRS)
 
 **Project:** The Amazing Race: Autonomous FPV RC Car
-**Version:** 1.3 (2026-12-10)
+**Version:** 1.4 (2026-12-10)
 **Related:** [README](../README.md) · [Decision log](decisions.md)
 
 ---
@@ -115,13 +115,15 @@ Only the source and the command output change.
 ### FR-3 Control
 - **FR-3.1** Compute Wheel and Speed for every processed frame.
 - **FR-3.2** Steering: Pure Pursuit toward a point on the center curve at lookahead distance L.
-  L grows with speed.
+  L grows with speed. The result is a curvature, turned into Wheel % through the car's tightest curvature to
+  that side; left and right limits are separate and corrected while driving (decision D36).
 - **FR-3.3** Speed: a target in real units (camera heights per second), the minimum of a maximum speed, a
   **visibility limit** (the end of the visible line is at least a reaction time away) and a **turn limit**
   (from the tightest bend within a planning distance). A regulator turns it into Speed %, using the speed
   measured from the camera (FR-2.7, decision D34).
 - **FR-3.4** Limit how fast Wheel and Speed can change between frames.
-- **FR-3.5** Compensate for the measured video latency.
+- **FR-3.5** Compensate for the measured video latency: steer from where the car will be when the command acts
+  (decision D39).
 - **FR-3.6** All controller parameters are read from a parameter file, which training produces.
 
 ### FR-4 Command output
@@ -143,7 +145,8 @@ Only the source and the command output change.
 
 ### FR-7 Safety
 - **FR-7.1** Speed is 0 until the operator presses Start.
-- **FR-7.2** When no line is detected for more than 0.5 s, the car crawls and steers toward where the line
+- **FR-7.2** For a short while without a detected line, the car follows the line remembered from earlier frames
+  (decision D39). When no line is known for more than 0.5 s, the car crawls and steers toward where the line
   was last seen, for at most a set time (`recovery_time`), until the line is back in view; then it stops
   (decision D29). The car stops (Speed 0, Wheel 50%) at once if:
   - no video arrives for more than 0.5 s, or
@@ -175,7 +178,8 @@ Only the source and the command output change.
   (turning radius per Wheel %, speed per Speed %) are configurable and calibrated from the real car.
 - **FR-10.5** Model video latency (configurable delay), lens distortion, image noise, motion blur,
   glare and lighting changes.
-- **FR-10.6** Detect exits (see 1.3) and count laps.
+- **FR-10.6** Detect exits (see 1.3) and count laps. Every exit is counted and the run continues, unless the car
+  is far from the track (decision D37).
 - **FR-10.7** Every random track is reproducible from a seed.
 
 ### FR-11 Training

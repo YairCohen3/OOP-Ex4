@@ -119,13 +119,19 @@ The window shows the car's camera with the overlay, a small map of the track (bo
 if it leaves the track), the lap count and the time. Each run draws a random car, video delay and camera
 imperfections, because the real car is not calibrated yet. Runs are saved in `runs/` like video runs.
 
-**The real white board #1:** `python run.py sim --track tracks/board1.yaml`
-(made from a top-down video with `python tools/make_real_track.py samples/topdown_board1.mp4 --name board1`).
+**The real boards:** `python run.py sim --track tracks/board1.yaml` (or `board2.yaml`), at their true size.
+They were made from photos: `python tools/make_real_track.py photo.jpg --corners x1 y1 x2 y2 x3 y3 x4 y4 --size 70 100`
+(the board's 4 corners in the photo, clockwise from top left, and its size in cm).
+A run counts every exit and goes on (the car tries to come back); it stops only if the car is far from the track.
+
+The simulated car and camera are the ones of the hardware report (D36): 4.4 cm wheelbase, about 13 cm tightest
+turning radius, camera 3.2 cm high. Their values are in `config.yaml` (`sim: car:` and `control:`).
 
 **Measuring:**
 ```
 python tools/benchmark.py               20 held-out tracks x 60 s: laps per minute and exits
 python tools/perception_check.py        perception against the simulator's true line
+python tools/perception_check.py --boards --ideal    the same, on the real boards, driving exactly on the line
 ```
 
 **Training** (searches the controller's parameters in the simulator, about an hour on a laptop):
@@ -135,6 +141,11 @@ python tools/train.py
 It saves `trained/control.yaml`, which is then used automatically instead of the values in `config.yaml`.
 Delete that file to go back to the hand-set values.
 ### 5. Real car *(coming)*
+Notes for race day, from the hardware report:
+- Keep the laptop on its charger (power saving adds video delay).
+- Choose the driving direction on the board: the software works the same both ways.
+- Measure our car first (circles left and right, speed per Speed %, video delay) and put the numbers in
+  `config.yaml`; the steering limits are also corrected while driving.
 ### 6. Web app *(coming)*
 
 ### Settings
