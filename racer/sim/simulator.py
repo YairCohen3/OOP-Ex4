@@ -35,7 +35,11 @@ class CarParams:
 
     @classmethod
     def random(cls, rng) -> "CarParams":
-        return cls(wheelbase=rng.uniform(0.85, 1.15), max_steer_deg=rng.uniform(22, 34),
+        # the real car drives board #1, whose tightest turn has radius 2.15: so its own tightest
+        # turning radius is smaller. Draw it in 1.2-1.8 and derive the steering angle (D32).
+        wheelbase = rng.uniform(0.85, 1.15)
+        turn_radius = rng.uniform(1.2, 1.8)
+        return cls(wheelbase=wheelbase, max_steer_deg=float(np.degrees(np.arctan(wheelbase / turn_radius))),
                    max_speed=rng.uniform(6, 14), speed_tau=rng.uniform(0.15, 0.4),
                    steer_tau=rng.uniform(0.04, 0.12), camera_ahead=rng.uniform(0.3, 0.7),
                    wheel_track=rng.uniform(0.6, 0.8), latency=rng.uniform(0.08, 0.3),

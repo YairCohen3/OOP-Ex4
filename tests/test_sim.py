@@ -90,6 +90,8 @@ def test_real_board1_track_loads_and_renders():
     sim = Simulator(tr, make_camera(), CarParams(), Effects.none())
     frame = sim.read()[1]
     assert frame.shape == (360, 640, 3)
-    # the start of the center line is on a dark dash or between dashes, on the light board
-    x, y, _ = tr.start_pose(0)
-    assert tr.image[int(y * 30), int(x * 30)].mean() > 60
+    # the center line runs along the dashes: about dash / (dash + gap) of it is on dark paint
+    px = (tr.center * 30).astype(int)
+    dark = (tr.image[px[:, 1], px[:, 0]].mean(axis=1) < 110).mean()
+    expected = tr.dash_len / (tr.dash_len + tr.gap_len)
+    assert abs(dark - expected) < 0.2

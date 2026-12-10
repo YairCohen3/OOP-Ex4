@@ -35,8 +35,9 @@ When a decision changes, we update its entry and note the date and the reason.
 | D27 | Generator proportions | Random tracks use the proportions measured on the real boards (dash 6–20% of road width, 2.5–5x longer than wide) |
 | D28 | Measuring in the simulator | Perception is scored against the true line only when the line is in view; driving problems are counted separately |
 | D29 | Lost line | Crawl and steer toward where the line was last seen until it is back, for a limited time; then stop |
-| D30 | Training method | Cross-entropy search over 9 controller parameters on training tracks; score = laps/min minus 3 per exit |
+| D30 | Training method | Cross-entropy search over 9 controller parameters on training tracks; score = laps/min minus 100 per exit |
 | D31 | Real mat mode | Board #1 built from the top-down video; road width set to 2.9 camera heights |
+| D32 | Turns as tight as the real board | Generated turns down to radius 2.0 (board #1: 2.15); random cars always able to turn tighter (radius 1.2–1.8) |
 ---
 
 ### D1: Clean slate (2026-12-09)
@@ -310,7 +311,7 @@ Measured on the real boards: a dash is about 14% of the road width on the white 
 colorful mat; lines are 1.5–5% of the road width; a dash is 2.5–5 times longer than it is wide.
 The generator draws from slightly wider ranges, and never makes a gap thinner than the line
 (camera blur would merge such dashes into a solid line, which no real board has).
-The tightest turn is at least 3 camera heights in radius (and 0.8 road widths), within what the car can turn.
+The tightest turn: see D32.
 
 ### D28: Measuring perception in the simulator (2026-12-10)
 `tools/perception_check.py` compares the detected line with the simulator's true line, frame by frame:
@@ -338,7 +339,11 @@ the road, but not after it has left it. Training tunes `recovery_time` (0 = stop
 `tools/train.py` searches 9 controller parameters (lookahead, speeds, visibility and turn slow-down, steering rate,
 recovery time) with a **cross-entropy search**: each round tries parameter sets drawn around the current best guess,
 keeps the best few, and narrows the search around them.
-- **Score** of a run: laps per minute, minus 3 if the car left the track (an exit fails the run in class, D10).
+- **Score** of a run: laps per minute, minus 100 if the car left the track (an exit fails the run in class, D10).
+  The score of a parameter set is the mean over its runs, so with 10 runs one exit costs 10 laps/min,
+  more than the whole typical score: a set that never leaves the track always beats a faster one that does.
+  Penalties of 3 and then 10 were tried first; both still traded exits for speed
+  (e.g. 7.2 laps/min with 2 exits in 10 runs beat 4.8 with none), because the penalty is averaged over the runs.
 - **Fair comparison:** every parameter set drives the same training tracks with the same random cars.
 - **No cheating:** training uses tracks 0..N-1; the benchmark uses held-out tracks 1000 and up.
 - The result is saved to `trained/control.yaml`, which the controller uses instead of `config.yaml`'s values (FR-3.6).
@@ -353,3 +358,18 @@ The real photo is the floor the simulated camera sees, shadows and seam included
 **Assumption:** the photo has no ruler, so the road width is set to **2.9 camera heights**, the value calibrated
 from the white-board FPV videos (D25). Measured from the photo with that scale: dash 0.55, gap 0.76, line 0.15.
 Once the car arrives, one measurement of the road width and the camera height in cm will confirm or correct it.
+
+### D32: Turns as tight as the real board (2026-12-10)
+Driving the real board #1 in the simulator exposed two mismatches:
+- **The generator was too gentle.** Board #1's tightest turn has a radius of 2.15 camera heights
+  (0.74 road widths); the generator never went below 3. Training therefore never saw a turn like the real ones.
+  Now generated turns go down to radius 2.0 (or 0.7 road widths on wide roads).
+- **Some random cars could not make the real board at all.** A car whose tightest turning radius is 2.34 cannot
+  follow a 2.15 turn. The real car does drive board #1 (it is in the top-down video), so its turning radius is
+  smaller. Random cars now always have a tightest turning radius of 1.2–1.8; the steering angle follows from it.
+
+Also fixed while checking this: board #1's center line had a small loop where the dash ordering closed, and cut
+corners in the S-bend (too much smoothing). The dashes are now linked by walking forward like a car would, and the
+center line is a smooth closed curve through the dash centers; a test checks that it runs along the dashes.
+
+The first training (with the old tracks and cars) was discarded and training was run again.

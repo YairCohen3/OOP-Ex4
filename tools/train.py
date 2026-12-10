@@ -10,7 +10,8 @@ How it works (a "cross-entropy" search, simple and robust):
      with the same random cars, so the comparison is fair.
   4. Keep the 3 best, move the guess toward them and narrow the search. Repeat.
 
-Score of one run: laps per minute, minus a heavy penalty if the car left the track
+Score of one run: laps per minute, minus 100 if the car left the track. Averaged over the runs,
+one exit still costs more than any speed gain, so sets that never leave the track always win
 (an exit fails the run in class, D10). The score of a parameter set is the mean over tracks.
 
 The best set is saved to trained/control.yaml, which the controller then uses (FR-3.6).
@@ -47,7 +48,10 @@ SPACE = {
     "wheel_rate": (150.0, 800.0),
     "recovery_time": (0.0, 3.0),
 }
-EXIT_PENALTY = 3.0   # laps per minute lost when the car leaves the track
+# Per run. The score of a set is the mean over N runs, so each exit costs EXIT_PENALTY / N on it.
+# With 100 and 10 runs, one exit costs 10 laps/min: more than the whole typical score, so a set
+# that never leaves the track always beats a faster set that does.
+EXIT_PENALTY = 100.0
 
 
 def fix(p: dict) -> dict:

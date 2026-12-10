@@ -66,23 +66,50 @@ def board_from_video(path: str, frames=(540, 300), size=(600, 800)) -> np.ndarra
 
 
 def _order_loop(pts: np.ndarray) -> np.ndarray:
-    """Order dash centers into a loop by walking to the nearest unvisited dash."""
+    """Order dash centers into a loop, walking forward like a car would.
+
+    From each dash, the next one is the closest dash that lies roughly ahead
+    (not more than 60 degrees off the current direction), so the walk cannot jump
+    back to a dash it skipped, nor across to another part of the road.
+    """
+    n = len(pts)
+    d = np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2)
+    np.fill_diagonal(d, np.inf)
+    spacing = float(np.median(d.min(axis=1)))
     order = [0]
-    left = set(range(1, len(pts)))
-    while left:
-        cur = pts[order[-1]]
-        nxt = min(left, key=lambda j: np.sum((pts[j] - cur) ** 2))
-        order.append(nxt)
-        left.remove(nxt)
+    used = {0}
+    heading = pts[int(np.argmin(d[0]))] - pts[0]
+    while len(order) < n:
+        cur = order[-1]
+        best, best_cost = None, np.inf
+        for j in range(n):
+            if j in used or d[cur, j] > 3.0 * spacing:
+                continue
+            step = pts[j] - pts[cur]
+            cos = step @ heading / (np.linalg.norm(step) * np.linalg.norm(heading) + 1e-9)
+            if cos < 0.5:
+                continue
+            cost = d[cur, j] / spacing + 2.0 * (1 - cos)
+            if cost < best_cost:
+                best, best_cost = j, cost
+        if best is None:
+            break
+        heading = pts[best] - pts[cur]
+        order.append(best)
+        used.add(best)
+    if len(order) < 0.9 * n:
+        raise RuntimeError(f"Could only link {len(order)} of {n} dashes into a loop")
     return pts[order]
 
 
-def _smooth_loop(pts: np.ndarray, spacing: float, window: int = 5) -> np.ndarray:
-    """Smooth a closed polyline (moving average, wrapping round) and resample it evenly."""
-    k = np.ones(window) / window
-    ext = np.vstack([pts[-window:], pts, pts[:window]])
-    sm = np.column_stack([np.convolve(ext[:, i], k, mode="same") for i in range(2)])[window:-window]
-    closed = np.vstack([sm, sm[:1]])
+def _smooth_loop(pts: np.ndarray, spacing: float, wobble: float = 2.0) -> np.ndarray:
+    """A smooth closed curve through the dash centers (a periodic spline that may miss each
+    dash by about `wobble` pixels, for hand-drawn dashes), resampled evenly."""
+    from scipy.interpolate import splev, splprep
+    closed = np.vstack([pts, pts[:1]])
+    tck, _ = splprep([closed[:, 0], closed[:, 1]], s=len(pts) * wobble ** 2, per=True)
+    dense = np.column_stack(splev(np.linspace(0, 1, 20 * len(pts), endpoint=False), tck))
+    closed = np.vstack([dense, dense[:1]])
     seg = np.linalg.norm(np.diff(closed, axis=0), axis=1)
     s = np.concatenate([[0], np.cumsum(seg)])
     t = np.arange(0, s[-1], spacing)

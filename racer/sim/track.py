@@ -98,8 +98,9 @@ def random_track(seed: int, style: str | None = None, max_tries: int = 200) -> T
         # thinner than the line (or camera blur would merge the dashes into one line)
         dash_len = max(road_width * rng.uniform(0.06, 0.20), 2.5 * line_width)
         gap_len = max(dash_len * rng.uniform(0.6, 1.6), 2.0 * line_width)
-        # the car turns no tighter than about 1.7-2.5 camera heights; keep a margin
-        min_radius = max(3.0, 0.8 * road_width)
+        # as tight as the real board #1 (radius 2.15 = 0.74 road widths, D32); the random cars
+        # can always turn tighter than this
+        min_radius = max(2.0, 0.7 * road_width)
 
         # a smooth closed loop: a wobbly, stretched circle
         th = np.linspace(0, 2 * np.pi, 720, endpoint=False)
