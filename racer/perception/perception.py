@@ -48,6 +48,9 @@ class Perception:
         self.prior: np.ndarray | None = None
         self.road_width: float | None = None
         self.period: float | None = None
+        # the dash size of THIS track, learned while driving (like the road color, D19)
+        self.dash_area: float | None = None
+        self.dash_len: float | None = None
 
     def reset(self):
         self.road.reset()
@@ -55,6 +58,8 @@ class Perception:
         self.prior = None
         self.road_width = None
         self.period = None
+        self.dash_area = None
+        self.dash_len = None
 
     def process(self, frame: np.ndarray) -> RoadView:
         if frame.shape[1] != self.cam.width or frame.shape[0] != self.cam.height:
@@ -68,7 +73,10 @@ class Perception:
         blobs, labels = find_blobs(mask, self.bev)
         classify(blobs)
         dashes = [b for b in blobs if b.kind == "dash" and b.cy <= self.max_range]
-        edges = [edge_points(b, labels, self.bev) for b in blobs if b.kind == "edge"]
+        if self.dash_area is not None:   # only blobs the size of this track's dashes
+            dashes = [b for b in dashes if self.dash_area / 3 <= b.area <= self.dash_area * 3
+                      and b.length <= 2.0 * self.dash_len]
+        edges = [edge_points(b, labels, self.bev) for b in blobs if b.kind == "edge" or b.maybe_edge]
 
         view = RoadView(dashes=[], edges=edges, bev=bev_img, mask=mask)
 
@@ -82,6 +90,14 @@ class Perception:
             steps = np.linalg.norm(np.diff(pts, axis=0), axis=1)
             self.period = float(np.median(steps))
             view.confidence = min(1.0, 0.4 + 0.15 * len(chain))
+            if len(chain) >= 4:            # a long, regular chain: learn the dash size from it
+                a = float(np.median([d.area for d in chain]))
+                ln = float(np.median([d.length for d in chain]))
+                if self.dash_area is None:
+                    self.dash_area, self.dash_len = a, ln
+                else:
+                    self.dash_area = 0.9 * self.dash_area + 0.1 * a
+                    self.dash_len = 0.9 * self.dash_len + 0.1 * ln
             w = road_width_from(view.center, edges)
             if w is not None:
                 self._update_width(w)

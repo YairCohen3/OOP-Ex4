@@ -35,3 +35,18 @@ control:                    # see racer/control/controller.py for what each one 
   decel: 400.0
   min_confidence: 0.2
   lost_timeout: 0.5
+
+sim:                        # the simulator (docs/simulator_design.md)
+  camera_profile: profiles/white_848.yaml   # the camera the simulated car carries
+  fps: 25                   # simulated camera frame rate
+  randomize: true           # random car, latency and camera imperfections per run (until calibrated)
+  car:                      # used when randomize is false; see racer/sim/simulator.py
+    wheelbase: 1.0
+    max_steer_deg: 28.0
+    max_speed: 10.0         # camera heights per second at Speed 100%
+    speed_tau: 0.25
+    steer_tau: 0.08
+    camera_ahead: 0.5
+    wheel_track: 0.7
+    latency: 0.15
+    min_speed_pct: 12.0

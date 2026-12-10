@@ -1,0 +1,226 @@
+"""The simulator (simulator_design.md): a car on a track, seen through its camera.
+
+It plugs into the control loop like the real car (SRS 2.1):
+    ok, frame, t = sim.read()        # video source (the frame arrives late: latency)
+    sim.send(wheel, speed)           # command output
+    sim.advance(dt)                  # move time forward
+It also knows the truth: exits, laps and distance from the center line.
+"""
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass, fields, replace
+
+import cv2
+import numpy as np
+
+from ..camera import CameraModel
+from .render import FpvRenderer
+from .track import PPU, Track, draw_board
+
+
+@dataclass
+class CarParams:
+    """The car, in camera heights and seconds. Until calibrated on the real car (FR-13.2),
+    each run draws them from a plausible range (random)."""
+    wheelbase: float = 1.0
+    max_steer_deg: float = 28.0     # at Wheel 0% / 100%
+    max_speed: float = 10.0         # camera heights per second at Speed 100%
+    speed_tau: float = 0.25         # seconds to get most of the way to a new speed
+    steer_tau: float = 0.08         # steering servo delay, seconds
+    camera_ahead: float = 0.5       # camera position ahead of the rear axle
+    wheel_track: float = 0.7        # distance between left and right wheels
+    latency: float = 0.15           # video delay, seconds
+    min_speed_pct: float = 12.0     # below this Speed % the car does not move (motor dead zone)
+
+    @classmethod
+    def random(cls, rng) -> "CarParams":
+        return cls(wheelbase=rng.uniform(0.85, 1.15), max_steer_deg=rng.uniform(22, 34),
+                   max_speed=rng.uniform(6, 14), speed_tau=rng.uniform(0.15, 0.4),
+                   steer_tau=rng.uniform(0.04, 0.12), camera_ahead=rng.uniform(0.3, 0.7),
+                   wheel_track=rng.uniform(0.6, 0.8), latency=rng.uniform(0.08, 0.3),
+                   min_speed_pct=rng.uniform(5, 20))
+
+    @classmethod
+    def from_dict(cls, d: dict | None) -> "CarParams":
+        names = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in (d or {}).items() if k in names})
+
+
+@dataclass
+class Effects:
+    """Camera imperfections, drawn per run."""
+    blur: float = 0.8               # sigma, pixels
+    noise: float = 3.0              # sigma, gray levels
+    gain: float = 1.0               # brightness
+    motion_blur: float = 0.04       # blur length per (camera heights / s) of speed, as a frame fraction
+    pitch_jitter: float = 0.4       # degrees: camera wobble (mat waves, suspension)
+
+    @classmethod
+    def random(cls, rng) -> "Effects":
+        return cls(blur=rng.uniform(0.3, 1.5), noise=rng.uniform(1, 6), gain=rng.uniform(0.8, 1.2),
+                   motion_blur=rng.uniform(0.0, 0.08), pitch_jitter=rng.uniform(0.0, 0.8))
+
+    @classmethod
+    def none(cls) -> "Effects":
+        return cls(blur=0, noise=0, gain=1, motion_blur=0, pitch_jitter=0)
+
+
+class Simulator:
+    def __init__(self, track: Track, cam: CameraModel, car: CarParams | None = None,
+                 effects: Effects | None = None, fps: float = 25.0, seed: int = 0,
+                 camera_error: tuple = (0.0, 0.0)):
+        """camera_error: (pitch, roll) in degrees by which the simulated camera differs from the
+        profile that perception uses: models an imperfect calibration."""
+        self.track = track
+        self.cam = cam
+        self.car = car or CarParams()
+        self.fx = effects if effects is not None else Effects()
+        self.fps = fps
+        self.rng = np.random.default_rng(seed)
+        self.board = draw_board(track)
+        # a few slightly tilted cameras, to model wobble without re-building every frame
+        self.renderers = []
+        for dp in np.linspace(-self.fx.pitch_jitter, self.fx.pitch_jitter, 3 if self.fx.pitch_jitter else 1):
+            sim_cam = replace(cam, pitch_deg=cam.pitch_deg + camera_error[0] + dp,
+                              roll_deg=cam.roll_deg + camera_error[1])
+            self.renderers.append(FpvRenderer(sim_cam, background=(190, 190, 185)))
+        self.reset()
+
+    # ---------- state ----------
+    def reset(self, start_index: int = 0, offset: float = 0.0):
+        x, y, h = self.track.start_pose(start_index, offset)
+        # the pose is the rear axle; put the camera on the line
+        self.x = x - self.car.camera_ahead * np.cos(h)
+        self.y = y - self.car.camera_ahead * np.sin(h)
+        self.heading = h
+        self.v = 0.0
+        self.steer = 0.0
+        self.cmd = (50.0, 0.0)
+        self.t = 0.0
+        self.progress = 0.0
+        self._last_s = self.track.locate(np.array([[x, y]]))[2][0]
+        self.exited = False
+        self.exit_time = None
+        self.offsets = []
+        self.frames = deque()
+        self._render_now()
+
+    @property
+    def laps(self) -> int:
+        return int(max(self.progress, 0) // self.track.length)
+
+    def camera_pose(self):
+        cx = self.x + self.car.camera_ahead * np.cos(self.heading)
+        cy = self.y + self.car.camera_ahead * np.sin(self.heading)
+        return cx, cy, self.heading
+
+    def wheels(self) -> np.ndarray:
+        f = np.array([np.cos(self.heading), np.sin(self.heading)])
+        r = np.array([-f[1], f[0]])
+        rear = np.array([self.x, self.y])
+        front = rear + f * self.car.wheelbase
+        half = r * self.car.wheel_track / 2
+        return np.array([rear - half, rear + half, front - half, front + half])
+
+    # ---------- interface: like the real car ----------
+    def read(self):
+        """The newest frame that has 'arrived', i.e. was taken `latency` seconds ago."""
+        while len(self.frames) > 1 and self.frames[1][0] <= self.t - self.car.latency:
+            self.frames.popleft()
+        _, frame, pose = self.frames[0]
+        self.frame_pose = pose            # where the delivered frame was taken (for checking perception)
+        return True, frame, self.t
+
+    def send(self, wheel: float, speed: float):
+        self.cmd = (float(np.clip(wheel, 0, 100)), float(np.clip(speed, 0, 100)))
+
+    def advance(self, dt: float, substeps: int = 4):
+        c = self.car
+        wheel, speed = self.cmd
+        target_steer = np.radians(c.max_steer_deg) * (wheel - 50.0) / 50.0
+        target_v = 0.0 if speed < c.min_speed_pct else c.max_speed * speed / 100.0
+        h = dt / substeps
+        for _ in range(substeps):
+            self.steer += (target_steer - self.steer) * min(1.0, h / max(c.steer_tau, 1e-3))
+            self.v += (target_v - self.v) * min(1.0, h / max(c.speed_tau, 1e-3))
+            self.x += self.v * np.cos(self.heading) * h
+            self.y += self.v * np.sin(self.heading) * h
+            self.heading += self.v / c.wheelbase * np.tan(self.steer) * h
+        self.t += dt
+        self._truth()
+        self._render_now()
+
+    # ---------- truth ----------
+    def _truth(self):
+        cx, cy, _ = self.camera_pose()
+        _, off, s = self.track.locate(np.array([[cx, cy]]))
+        ds = s[0] - self._last_s
+        L = self.track.length
+        if ds < -L / 2:
+            ds += L
+        elif ds > L / 2:
+            ds -= L
+        self.progress += ds
+        self._last_s = s[0]
+        self.offsets.append(float(off[0]))
+        if not self.exited:
+            _, woff, _ = self.track.locate(self.wheels())
+            if np.any(np.abs(woff) > self.track.road_width / 2):   # outer edge of an edge line (D10)
+                self.exited = True
+                self.exit_time = self.t
+
+    def true_center(self, pose=None, max_dist: float = 14.0) -> np.ndarray:
+        """The real center line ahead, in the camera's floor coordinates (X right, Y forward).
+
+        pose: the camera pose the frame was taken from (default: now). Only the stretch of
+        track ahead of the car, up to max_dist along the track, is returned.
+        """
+        cx, cy, h = pose if pose is not None else self.camera_pose()
+        f = np.array([np.cos(h), np.sin(h)])
+        r = np.array([-f[1], f[0]])
+        idx, _, _ = self.track.locate(np.array([[cx, cy]]))
+        n = len(self.track.center)
+        step = self.track.length / n
+        ahead = (idx[0] + np.arange(0, int(max_dist / step))) % n
+        rel = self.track.center[ahead] - np.array([cx, cy])
+        return np.column_stack([rel @ r, rel @ f])
+
+    # ---------- rendering ----------
+    def _render_now(self):
+        renderer = self.renderers[int(self.rng.integers(0, len(self.renderers)))]
+        pose = self.camera_pose()
+        img = renderer.render(self.board, PPU, pose)
+        img = self._effects(img)
+        self.frames.append((self.t, img, pose))
+
+    def _effects(self, img):
+        fx = self.fx
+        if fx.blur > 0.05:
+            img = cv2.GaussianBlur(img, (0, 0), fx.blur)
+        k = int(fx.motion_blur * abs(self.v) * img.shape[1] / 100)
+        if k >= 2:
+            kernel = np.zeros((1, k), np.float32)
+            kernel[0, :] = 1.0 / k
+            img = cv2.filter2D(img, -1, kernel)
+        if fx.gain != 1.0 or fx.noise > 0:
+            f = img.astype(np.float32) * fx.gain
+            if fx.noise > 0:
+                f += self.rng.normal(0, fx.noise, img.shape).astype(np.float32)
+            img = np.clip(f, 0, 255).astype(np.uint8)
+        return img
+
+    # ---------- summary ----------
+    def summary(self) -> dict:
+        off = np.abs(np.array(self.offsets)) if self.offsets else np.zeros(1)
+        minutes = max(self.t, 1e-6) / 60.0
+        return {
+            "time": round(self.t, 2),
+            "laps": self.laps,
+            "laps_per_min": round(float(self.progress / self.track.length / minutes), 2),
+            "exited": self.exited,
+            "exit_time": None if self.exit_time is None else round(self.exit_time, 2),
+            "mean_offset": round(float(off.mean()), 3),
+            "max_offset": round(float(off.max()), 3),
+            "road_width": round(self.track.road_width, 2),
+        }

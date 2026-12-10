@@ -3,6 +3,9 @@
 **Assignment task 4** · 2026-12-09 · Builds on [D7](decisions.md#d7-build-our-own-simulator-2026-12-09)
 and the [simulation review](simulation_review.md)
 
+> **Status (2026-12-10):** built. Random tracks, camera rendering, car model, latency, image effects,
+> ground truth and both run modes work (`python run.py sim`). "Real mat" mode is not built yet.
+
 ## Purpose
 
 A lightweight simulator, written in Python, that is as close as possible to what the real car sees
@@ -78,7 +81,8 @@ The simulator plugs into the system through the same two interfaces as the real 
 The perception and control code cannot tell whether it is driving the simulator or the real car.
 
 ## Validation: is it close enough to reality?
-1. **Side by side:** a simulated frame (real mat mode, camera set to the same spot) next to a real FPV frame of the same board.
+1. **Side by side:** a simulated frame next to a real FPV frame, with the same camera profile.
+   *Done for the white board:* road convergence, dash size and spacing and the horizon match closely.
 2. **Same perception, same output:** run the perception code on real and simulated frames and compare the results
    (detected center line, road width, visible length).
 3. **After the car arrives:** send the same command sequence to the real and the simulated car, and compare the paths.

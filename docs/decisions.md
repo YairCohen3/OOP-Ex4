@@ -31,6 +31,9 @@ When a decision changes, we update its entry and note the date and the reason.
 | D23 | Tools | Python 3.10+, OpenCV + NumPy, Flask, one YAML config, pytest |
 | D24 | Repo layout and perception design | `run.py` + `config.yaml` + `racer/` package; perception as in perception_design.md |
 | D25 | Calibration and units | Floor distances in camera heights; field of view provisional (100°) until a checkerboard calibration of our car |
+| D26 | Learned dash size | Perception learns this track's dash size from long chains while driving, then accepts only similar blobs |
+| D27 | Generator proportions | Random tracks use the proportions measured on the real boards (dash 6–20% of road width, 2.5–5x longer than wide) |
+| D28 | Measuring in the simulator | Perception is scored against the true line only when the line is in view; driving problems are counted separately |
 ---
 
 ### D1: Clean slate (2026-12-09)
@@ -290,3 +293,27 @@ a center curve from chained dashes, edge-line backup, and a per-camera calibrati
 - **Roll** comes out only to about ±1° from one straight road. Good enough for now; the checkerboard step improves it.
 
 **Why:** found while calibrating the sample videos. Writing it down keeps us from trusting numbers that are only estimates.
+
+### D26: Learn the dash size while driving (2026-12-10)
+Once perception sees a long, regular chain (4+ dashes), it remembers the median dash size and from then on
+accepts only blobs of similar size (one third to three times the area).
+
+**Why:** a fixed size limit either rejected long dashes as edge lines, or, when loosened, let pieces of an
+edge line pass as dashes. Learning the size on the fly keeps perception free of fixed sizes (D19),
+in the same way the road color is sampled at the start (D6).
+
+### D27: Realistic proportions in the track generator (2026-12-10)
+Measured on the real boards: a dash is about 14% of the road width on the white board and about 7% on the
+colorful mat; lines are 1.5–5% of the road width; a dash is 2.5–5 times longer than it is wide.
+The generator draws from slightly wider ranges, and never makes a gap thinner than the line
+(camera blur would merge such dashes into a solid line, which no real board has).
+The tightest turn is at least 3 camera heights in radius (and 0.8 road widths), within what the car can turn.
+
+### D28: Measuring perception in the simulator (2026-12-10)
+`tools/perception_check.py` compares the detected line with the simulator's true line, frame by frame:
+**right** (within 10% of the road width), **wrong**, or **none**. Frames where the true line is not in the
+camera's view at all (the car has drifted off it) are counted separately, because that is a driving problem,
+not a perception problem.
+
+**Why:** the first version mixed the two and blamed perception for steering mistakes.
+On 20 held-out tracks, perception is right in 94% of the frames where the line is in view.

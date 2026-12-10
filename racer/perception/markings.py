@@ -23,6 +23,7 @@ class Blob:
     angle: float        # direction of the long axis, radians (0 = forward, + = right)
     label: int          # id in the label image
     kind: str = "other"  # "dash", "edge" or "other"
+    maybe_edge: bool = False
 
 
 class RoadColor:
@@ -111,20 +112,26 @@ def find_blobs(mask: np.ndarray, bev) -> tuple[list[Blob], np.ndarray]:
     return blobs, labels
 
 
-def classify(blobs: list[Blob], max_dash_area: float = 1.0, max_dash_length: float = 1.6,
-             min_edge_length: float = 1.5, max_edge_thickness: float = 0.5,
-             min_dash_area: float = 0.008, relative_min: float = 0.25,
-             max_edge_start: float = 6.0) -> None:
-    """First sorting by shape. The center-line step confirms dashes by how they line up.
+def classify(blobs: list[Blob], max_dash_area: float = 2.0, max_dash_length: float = 2.5,
+             max_dash_thickness: float = 0.7, min_edge_length: float = 1.5,
+             max_edge_thickness: float = 0.5, min_dash_area: float = 0.008,
+             relative_min: float = 0.25, max_edge_start: float = 6.0) -> None:
+    """First sorting by shape. Only broad limits here; the chain decides what is really a dash.
 
-    Tiny specks are dropped relative to the typical dash size in this frame, so
-    nothing depends on how big the dashes of a particular track are.
+    A blob can be a dash candidate and an edge candidate at the same time
+    (b.kind == "dash", b.maybe_edge == True): a long dash and a short piece of an edge
+    line look alike on their own. Real dashes come in a row of similar, evenly spaced
+    blobs, which the chain checks (decision D19: no fixed sizes for a particular track).
+    Tiny specks are dropped relative to the typical dash size in this frame.
     """
     for b in blobs:
         elong = b.length / max(b.thickness, 1e-6)
-        if min_dash_area <= b.area <= max_dash_area and b.length <= max_dash_length:
+        b.maybe_edge = (b.length >= min_edge_length and b.thickness <= max_edge_thickness and elong >= 4
+                        and b.cy - b.length / 2 <= max_edge_start)
+        if (min_dash_area <= b.area <= max_dash_area and b.length <= max_dash_length
+                and b.thickness <= max_dash_thickness):
             b.kind = "dash"
-        elif b.length >= min_edge_length and b.thickness <= max_edge_thickness and elong >= 4:
+        elif b.maybe_edge:
             b.kind = "edge"
         else:
             b.kind = "other"
@@ -133,8 +140,4 @@ def classify(blobs: list[Blob], max_dash_area: float = 1.0, max_dash_length: flo
         typical = float(np.percentile(dash_areas, 75))
         for b in blobs:
             if b.kind == "dash" and b.area < relative_min * typical:
-                b.kind = "other"
-    for b in blobs:
-        # edge lines must come close to the car; far ones are mostly background
-        if b.kind == "edge" and b.cy - b.length / 2 > max_edge_start:
-            b.kind = "other"
+                b.kind = "edge" if b.maybe_edge else "other"

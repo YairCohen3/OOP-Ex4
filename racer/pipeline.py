@@ -77,3 +77,104 @@ def run_video(path: str, cfg: dict, show: bool | None = None, record: bool = Tru
 def _stem(path: str) -> str:
     from pathlib import Path
     return Path(path).stem
+
+
+# ---------------------------------------------------------------- Simulation mode
+def minimap(sim, size: int = 220) -> np.ndarray:
+    """Top-down map of the track with the car, for watching a simulated run."""
+    import cv2
+    tr = sim.track
+    c = tr.center
+    lo, hi = c.min(axis=0) - tr.road_width, c.max(axis=0) + tr.road_width
+    k = size / float(np.max(hi - lo))
+    img = np.full((int((hi - lo)[1] * k) + 1, int((hi - lo)[0] * k) + 1, 3), 30, np.uint8)
+    pts = ((c - lo) * k).astype(np.int32)
+    cv2.polylines(img, [pts], True, (90, 90, 90), max(1, int(tr.road_width * k)))
+    cv2.polylines(img, [pts], True, (0, 200, 255), 1)
+    wheels = ((sim.wheels() - lo) * k).astype(np.int32)
+    cv2.fillConvexPoly(img, wheels[[0, 2, 3, 1]], (0, 0, 255) if sim.exited else (60, 220, 60))
+    return img
+
+
+def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float = 60.0,
+            realtime: bool = True, show: bool | None = None, record: bool = True,
+            randomize: bool | None = None, stop_on_exit: bool = True, params: dict | None = None,
+            track=None) -> dict:
+    """Drive the simulated car with the same perception and controller as the real car."""
+    import cv2
+    from .camera import CameraModel
+    from .sim.simulator import CarParams, Effects, Simulator
+    from .sim.track import random_track
+
+    sim_cfg = cfg.get("sim", {})
+    randomize = sim_cfg.get("randomize", True) if randomize is None else randomize
+    fps = float(sim_cfg.get("fps", 25))
+    cam = CameraModel.load(_resolve(sim_cfg.get("camera_profile", "profiles/white_848.yaml")))
+    track = track or random_track(seed, style)
+    rng = np.random.default_rng(seed + 7)
+    if randomize:
+        car, fx = CarParams.random(rng), Effects.random(rng)
+        cam_err = (float(rng.normal(0, 0.5)), float(rng.normal(0, 0.5)))
+    else:
+        car, fx, cam_err = CarParams.from_dict(sim_cfg.get("car")), Effects(), (0.0, 0.0)
+    sim = Simulator(track, cam, car, fx, fps=fps, seed=seed, camera_error=cam_err)
+    perception = Perception(cam, cfg.get("perception"))
+    controller = Controller(ControlParams.from_dict(params if params is not None else cfg.get("control")))
+    show = cfg.get("show_window", True) if show is None else show
+    debug = cfg.get("debug_overlay", False)
+    rec = Recorder(cfg.get("recordings_folder", "runs"), fps, name=f"sim_{track.name}") if record else None
+
+    dt = 1.0 / fps
+    times, sources = [], []
+    wall0 = time.perf_counter()
+    try:
+        while sim.t < duration:
+            ok, frame, t = sim.read()
+            t0 = time.perf_counter()
+            view = perception.process(frame)
+            cmd = controller.step(view, dt)
+            times.append(time.perf_counter() - t0)
+            sources.append(view.source)
+            sim.send(cmd.wheel, cmd.speed)
+            if rec or show:
+                over = draw_overlay(frame, cam, view, cmd, debug=debug)
+                mm = minimap(sim)
+                h, w = mm.shape[:2]
+                over[over.shape[0] - h - 5:over.shape[0] - 5, 5:5 + w] = mm
+                status = f"lap {sim.laps}  t {sim.t:4.1f}s" + ("  OFF TRACK" if sim.exited else "")
+                cv2.putText(over, status, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 4)
+                cv2.putText(over, status, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+                if rec:
+                    rec.write(sim.t, len(times) - 1, frame, over, cmd.wheel, cmd.speed)
+                if show:
+                    cv2.imshow("Amazing Race - simulator (q to quit)", over)
+                    if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
+                        break
+            sim.advance(dt)
+            if sim.exited and stop_on_exit:
+                break
+            if realtime:
+                lag = sim.t - (time.perf_counter() - wall0)
+                if lag > 0:
+                    time.sleep(lag)
+    finally:
+        if rec:
+            rec.close()
+        if show:
+            cv2.destroyAllWindows()
+
+    out = sim.summary()
+    times_ms = np.array(times) * 1000 if times else np.array([0.0])
+    n = max(len(sources), 1)
+    out.update({"track": track.name, "style": track.style, "median_ms": float(np.median(times_ms)),
+                "no_line_pct": round(100 * sources.count("none") / n, 1),
+                "folder": str(rec.folder) if rec else None})
+    return out
+
+
+def _resolve(path: str):
+    """A path as given, or relative to the project folder."""
+    from pathlib import Path
+    from .config import ROOT
+    p = Path(path)
+    return p if p.is_absolute() or p.exists() else ROOT / p

@@ -5,8 +5,9 @@ The car streams video from its roof camera, a laptop works out where the track g
 and sends back steering and speed commands, and the car completes as many laps as it can
 in one minute without leaving the track.
 
-> **Status:** perception and the video overlay work on recorded videos (assignment requirement 2a, first version).
-> Next: the simulator. Key decisions are in [docs/decisions.md](docs/decisions.md).
+> **Status:** perception and the video overlay work on recorded videos (requirement 2a). The simulator works and
+> the control loop drives in it (requirement 2b, first version). Next: training the controller.
+> Key decisions are in [docs/decisions.md](docs/decisions.md).
 
 ---
 
@@ -107,7 +108,21 @@ python tools/calibrate.py path/to/video.mp4 --name my_car
 ```
 Instructions are shown in the terminal (`--help`).
 
-### 4. Simulator *(coming)*
+### 4. Simulator
+```
+python run.py sim                       random track 0, in real time, with a window
+python run.py sim --seed 7 --style dark another track, colorful-mat style
+python run.py sim --fast --no-window    as fast as possible, no window
+```
+The window shows the car's camera with the overlay, a small map of the track (bottom left; the car turns red
+if it leaves the track), the lap count and the time. Each run draws a random car, video delay and camera
+imperfections, because the real car is not calibrated yet. Runs are saved in `runs/` like video runs.
+
+**Measuring:**
+```
+python tools/benchmark.py               20 held-out tracks x 60 s: laps per minute and exits
+python tools/perception_check.py        perception against the simulator's true line
+```
 ### 5. Real car *(coming)*
 ### 6. Web app *(coming)*
 
@@ -142,8 +157,8 @@ into a local `samples/` folder.
 | 1 | Repository, problem and scope (this README) | Done |
 | 2 | SRS document | Done |
 | 3 | Short review of related simulations | Done |
-| 4 | Build the simulator | Designed |
-| 5 | Control loop in the simulator | Planned |
+| 4 | Build the simulator | Done (real-mat mode pending) |
+| 5 | Control loop in the simulator | First version |
 | 6 | Overlay on real car video | First version |
 | 7 | Training mechanism and benchmark | Planned |
 | 8 | Testing strategy | Planned |
