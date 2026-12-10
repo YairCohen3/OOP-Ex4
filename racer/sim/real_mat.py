@@ -54,15 +54,46 @@ def board_from_video(path: str, frames=(540, 300), size=(600, 800)) -> np.ndarra
         rect.append(cv2.warpPerspective(f, M, (W, H)))
     cap.release()
     a, b = rect
+    # align the second frame precisely to the first (the camera is hand-held)
+    ga = cv2.cvtColor(a, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gb = cv2.cvtColor(b, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    warp = np.eye(3, dtype=np.float32)
+    try:
+        _, warp = cv2.findTransformECC(ga, gb, warp, cv2.MOTION_HOMOGRAPHY,
+                                       (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 200, 1e-6), None, 5)
+        b = cv2.warpPerspective(b, warp, (W, H), flags=cv2.INTER_LINEAR + cv2.WARP_INVERSE_MAP)
+    except cv2.error:
+        pass
+    # the car: colorful and moved between the frames, plus the glow of its blue light
     hsv = cv2.cvtColor(a, cv2.COLOR_BGR2HSV)
     diff = np.abs(a.astype(int) - b.astype(int)).sum(2)
-    car = ((hsv[..., 1] > 80) & (diff > 60)).astype(np.uint8)   # colorful and moved: the car
-    n, lab, st, _ = cv2.connectedComponentsWithStats(car)
-    keep = [i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] > 80]
-    mask = cv2.dilate(np.isin(lab, keep).astype(np.uint8), np.ones((25, 25), np.uint8))
+    car = ((hsv[..., 1] > 80) & (diff > 60)) | ((hsv[..., 0] > 95) & (hsv[..., 0] < 135) & (hsv[..., 1] > 35))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(car.astype(np.uint8))
+    keep = [i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] > 30]
+    mask = cv2.dilate(np.isin(lab, keep).astype(np.uint8), np.ones((31, 31), np.uint8))
     clean = a.copy()
     clean[mask > 0] = b[mask > 0]
-    return clean
+    return remove_objects(clean)
+
+
+def remove_objects(img: np.ndarray) -> np.ndarray:
+    """Remove things standing on the board (e.g. a plant pot): they are not drawings on the floor.
+
+    Drawn lines are thin; a dark or colorful region much thicker than any line is an object.
+    It is painted over with the surrounding board. Shadows (soft and gray) are kept.
+    """
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    solid = ((hsv[..., 2] < 110) | (hsv[..., 1] > 90)).astype(np.uint8)
+    thick = cv2.morphologyEx(solid, cv2.MORPH_OPEN, np.ones((15, 15), np.uint8))  # lines vanish
+    n, lab, st, _ = cv2.connectedComponentsWithStats(thick)
+    big = [i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] > 400]
+    if not big:
+        return img
+    obj = np.isin(lab, big).astype(np.uint8)
+    # grow into the object's thin parts (leaves, stems) connected to it
+    grown = cv2.dilate(obj, np.ones((9, 9), np.uint8), iterations=3) & cv2.dilate(solid, np.ones((3, 3), np.uint8))
+    obj = cv2.dilate(obj | grown, np.ones((7, 7), np.uint8))
+    return cv2.inpaint(img, obj * 255, 7, cv2.INPAINT_TELEA)
 
 
 def _order_loop(pts: np.ndarray) -> np.ndarray:

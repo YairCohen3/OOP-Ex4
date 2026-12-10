@@ -40,6 +40,7 @@ When a decision changes, we update its entry and note the date and the reason.
 | D32 | Turns as tight as the real board | Generated turns down to radius 2.0 (board #1: 2.15); random cars always able to turn tighter (radius 1.2–1.8) |
 | D33 | First training result | On unseen tracks, trained = hand-set (2/20 exits each; board #1: 3/10 each). Exits come from fast cars with long video delay |
 | D34 | Speed from the camera | Odometry from the dashes; controller targets real speed (camera heights/s) with a regulator, time-based lookahead and curvature-based turn limit |
+| D35 | Board #1 photo artifacts | Frames aligned precisely, car glow and plant pot removed; most board #1 exits had come from these artifacts |
 ---
 
 ### D1: Clean slate (2026-12-09)
@@ -424,5 +425,27 @@ repeat and one dash period of motion looks almost like none.
 
 On board #1 the lap rate no longer depends on which car drives: the speed regulation works.
 
+**After training** (`tools/train.py`, same method as D30) and after fixing board #1 (D35):
+
+| | Held-out tracks (20 x 60 s) | Board #1, corrected (10 cars x 60 s) |
+|---|---|---|
+| Real-unit controller, hand-set | 3 exits, 5.22 laps/min | **0 exits**, 3.17 laps/min |
+| Real-unit controller, trained (default) | **1 exit**, **5.47 laps/min** | 1 exit (at 27.6 s), 3.20 laps/min |
+
+(The percent-controller rows above were measured on the uncorrected board #1, so they are not directly comparable.)
+On board #1, 3.2 laps/min is about 19 s per lap: the pass bar (one lap under 60 s) is met in simulation.
+The trained values are the default (2 exits in 30 runs overall, against 3 for the hand-set ones).
+
 **Also changed:** the simulated camera wobble now drifts gradually instead of jumping every frame (closer to bumps
 and suspension).
+
+### D35: Board #1 photo artifacts (2026-12-10)
+Locating the remaining exits on board #1 showed they happened at two spots, both artifacts of building the board from a photo:
+- **The patch where the car was removed** was missing a dash and kept a blue glow: the two video frames did not
+  line up exactly. Now the second frame is aligned to the first precisely (image registration) before patching,
+  and the glow of the car's light is removed too.
+- **The plant pot** was "painted" onto the floor next to the road: in reality it is an object standing on the board.
+  Objects much thicker than any drawn line are now painted over with the surrounding board; soft shadows are kept,
+  because they are real.
+
+With these fixed, board #1 went from 3 exits in 10 runs to 0-1.

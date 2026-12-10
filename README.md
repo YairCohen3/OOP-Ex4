@@ -6,7 +6,8 @@ and sends back steering and speed commands, and the car completes as many laps a
 in one minute without leaving the track.
 
 > **Status:** perception and the video overlay work on recorded videos (requirement 2a). The simulator works and
-> the control loop drives in it (requirement 2b, first version). Next: training the controller.
+> the control loop drives in it (requirement 2b), measuring its own speed from the camera; the controller is trained.
+> Next: the web app, then the real car.
 > Key decisions are in [docs/decisions.md](docs/decisions.md).
 
 ---
@@ -168,9 +169,9 @@ into a local `samples/` folder.
 | 2 | SRS document | Done |
 | 3 | Short review of related simulations | Done |
 | 4 | Build the simulator | Done |
-| 5 | Control loop in the simulator | First version |
+| 5 | Control loop in the simulator | Done |
 | 6 | Overlay on real car video | First version |
-| 7 | Training mechanism and benchmark | Built; first results in D33 |
+| 7 | Training mechanism and benchmark | Done (results in D33-D35) |
 | 8 | Testing strategy | Planned |
 | 9 | Races with full recordings | Planned |
 | 10 | Live demo in class | Planned |
