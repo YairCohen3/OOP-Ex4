@@ -39,6 +39,7 @@ When a decision changes, we update its entry and note the date and the reason.
 | D31 | Real mat mode | Board #1 built from the top-down video; road width set to 2.9 camera heights |
 | D32 | Turns as tight as the real board | Generated turns down to radius 2.0 (board #1: 2.15); random cars always able to turn tighter (radius 1.2–1.8) |
 | D33 | First training result | On unseen tracks, trained = hand-set (2/20 exits each; board #1: 3/10 each). Exits come from fast cars with long video delay |
+| D34 | Speed from the camera | Odometry from the dashes; controller targets real speed (camera heights/s) with a regulator, time-based lookahead and curvature-based turn limit |
 ---
 
 ### D1: Clean slate (2026-12-09)
@@ -392,3 +393,36 @@ top speeds differ by 2x. 10 x 20 s of training is also too little driving to est
 
 **Next (to decide together):** let the car measure its own speed from the camera, so it controls real speed instead
 of percent; and narrow the random cars once the real car is calibrated (FR-13.2).
+
+### D34: The car measures its own speed from the camera (2026-12-10)
+Follows D33: the controller worked in percent and could not know how fast a given car's 70% is.
+
+**Odometry** (`racer/perception/odometry.py`): the dashes are painted on the floor, so between two frames they move
+opposite to the car. Perception tries many candidate motions (forward distance and turn), and keeps the one under
+which last frame's dashes land best on this frame's dashes. It stays close to the last measured motion, because dashes
+repeat and one dash period of motion looks almost like none.
+- Only **near dashes** (up to 5 camera heights) are used: with a camera this low, a half-degree tilt moves a dash 6
+  camera heights ahead by ~0.3, more than a frame's motion.
+- Accuracy against the simulator's truth, after averaging: median error **4-10%** of the speed, turn error
+  **0.2-0.5 degrees** per frame; measured in 87-99% of frames.
+
+**Controller in real units** (`racer/control/controller.py`):
+- **Speed target** in camera heights per second: the smallest of a maximum, a *visibility* limit (do not reach the end
+  of the visible line sooner than a reaction time) and a *turn* limit (sqrt(lateral acceleration x radius) for the
+  tightest bend within a planning distance).
+- **Regulator**: from measured speed to Speed %. The measured speed always lags (video delay), so it is gentle,
+  the throttle rises slowly, and when the car is too fast it cuts the throttle 3x harder (the car has no brakes;
+  it only coasts). A first version without these overshot into turns.
+- **Lookahead by time**: L = base + time x speed.
+
+**First result (hand-set values, before training):**
+
+| | Held-out tracks (20) | Board #1 (10 cars) |
+|---|---|---|
+| Percent controller (D33) | 2 exits, 4.43 laps/min | 3 exits, 3.00 laps/min (2.1-3.7 by car) |
+| Real-unit controller | 3 exits, 5.22 laps/min | **1 exit**, 3.16 laps/min (**3.1-3.4 by car**) |
+
+On board #1 the lap rate no longer depends on which car drives: the speed regulation works.
+
+**Also changed:** the simulated camera wobble now drifts gradually instead of jumping every frame (closer to bumps
+and suspension).

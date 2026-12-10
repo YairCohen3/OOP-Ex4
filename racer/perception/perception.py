@@ -10,6 +10,7 @@ from ..camera import CameraModel
 from .centerline import (center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve,
                          validate_chain)
 from .markings import Blob, RoadColor, classify, find_blobs, markings_mask
+from .odometry import DashOdometry
 
 
 @dataclass
@@ -21,6 +22,8 @@ class RoadView:
     confidence: float = 0.0               # 0..1
     source: str = "none"                  # "dashes", "edges" or "none"
     start_line: bool = False
+    moved: float | None = None            # distance the car moved since the last frame (odometry)
+    turned: float | None = None           # how much it turned, radians, + = right
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
     edges: list[np.ndarray] = field(default_factory=list)
@@ -45,6 +48,7 @@ class Perception:
         self.max_range = p.get("max_range", camera.bev.y_far - 2.0)
         self.road = RoadColor()
         self.tracker = CurveTracker(p.get("smoothing", 0.0), p.get("jump_frames", 3))
+        self.odometry = DashOdometry()
         self.prior: np.ndarray | None = None
         self.road_width: float | None = None
         self.period: float | None = None
@@ -55,6 +59,7 @@ class Perception:
     def reset(self):
         self.road.reset()
         self.tracker.reset()
+        self.odometry.reset()
         self.prior = None
         self.road_width = None
         self.period = None
@@ -117,6 +122,13 @@ class Perception:
                 view.source = "edges"
                 view.confidence = 0.4 if w is not None else 0.25
             self.period = None
+
+        # how far the car moved since the last frame, from how the dashes moved
+        # (only dashes fully in view: a dash cut by the bottom of the image shifts its center)
+        # and only near ones: with a camera this low, a small tilt (bumps, wobble) moves far dashes a lot
+        whole = [d for d in chain if d.cy - d.length / 2 > self.bev.y_near + 0.15 and d.cy < 5.0]
+        pts_now = np.array([[d.cx, d.cy] for d in whole]) if len(whole) >= 2 else None
+        view.moved, view.turned = self.odometry.update(pts_now)
 
         # step 5b: steady over time (no sudden jumps to other markings)
         view.center, view.confidence = self.tracker.update(view.center, view.confidence,

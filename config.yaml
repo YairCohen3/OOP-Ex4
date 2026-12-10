@@ -21,23 +21,28 @@ perception:
 
 trained_control: trained/control.yaml   # if this file exists (made by tools/train.py), it replaces "control" below
 
-control:                    # see racer/control/controller.py for what each one does
-  lookahead_base: 2.5
-  lookahead_gain: 2.0
+control:                    # see racer/control/controller.py for what each one does (real units, D34)
+  lookahead_base: 2.0       # camera heights
+  lookahead_time: 0.35      # seconds of travel added to the lookahead
   wheelbase: 1.0
   rear_axle: 0.5
   max_steer_deg: 30.0
-  max_speed: 70.0
-  min_speed: 25.0
-  visibility_slow: 3.0
-  visibility_fast: 8.0
-  slow_per_degree: 0.6
   wheel_rate: 400.0
-  accel: 120.0
+  max_speed: 6.0            # camera heights per second
+  min_speed: 2.0
+  react_time: 0.6           # seconds to the end of the visible line, at least
+  vis_margin: 1.0
+  lat_accel: 8.0            # speed^2 / turn radius stays below this
+  plan_time: 1.2            # look for bends this many seconds of travel ahead
+  speed_kp: 2.0             # speed regulator (gentle: the measured speed is always a little late)
+  speed_ki: 3.0
+  slow_down_gain: 3.0       # when too fast, react this many times harder (the car only coasts, no brakes)
+  start_output: 30.0        # Speed % before the speed is measured
+  accel: 40.0               # the throttle rises slowly, so the car cannot outrun its own measurement
   decel: 400.0
   min_confidence: 0.2
   lost_timeout: 0.5
-  recovery_time: 2.0        # after losing the line: turn back toward it for up to this many seconds
+  recovery_time: 1.5        # after losing the line: turn back toward it for up to this many seconds
   recovery_speed: 25.0
 
 sim:                        # the simulator (docs/simulator_design.md)

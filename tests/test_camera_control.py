@@ -46,8 +46,9 @@ def test_calibration_recovers_tilt_and_roll():
 
 
 # ---------- controller ----------
-def view_with(points, visible=10.0, conf=1.0):
-    return SimpleNamespace(center=np.asarray(points, float), visible_length=visible, confidence=conf)
+def view_with(points, visible=10.0, conf=1.0, moved=None):
+    return SimpleNamespace(center=np.asarray(points, float), visible_length=visible, confidence=conf,
+                           moved=moved)
 
 
 def run(ctrl, view, seconds, enabled=True, dt=0.04):
@@ -61,10 +62,15 @@ def straight(x=0.0):
     return [[x, y] for y in np.arange(1.5, 10, 0.1)]
 
 
-def test_straight_is_center_and_fast():
-    cmd = run(Controller(), view_with(straight()), 2.0)
+def left_turn(radius=3.0, sweep=np.pi / 2):
+    ang = np.linspace(0, sweep, 60)
+    return [[-radius + radius * np.cos(a), 1.5 + radius * np.sin(a)] for a in ang]
+
+
+def test_straight_is_center_and_targets_max_speed():
+    cmd = run(Controller(), view_with(straight(), moved=0.1), 1.0)
     assert abs(cmd.wheel - 50) < 1
-    assert cmd.speed >= ControlParams().max_speed - 1
+    assert cmd.speed_target == ControlParams().max_speed
 
 
 def test_line_to_the_right_steers_right():
@@ -72,35 +78,47 @@ def test_line_to_the_right_steers_right():
     assert cmd.wheel > 55
 
 
-def test_sharp_turn_is_slower_than_straight():
-    ang = np.linspace(0, np.pi / 2, 60)
-    turn = [[-3 + 3 * np.cos(a), 1.5 + 3 * np.sin(a)] for a in ang]   # bends left
-    slow = run(Controller(), view_with(turn), 2.0)
-    fast = run(Controller(), view_with(straight()), 2.0)
-    assert slow.speed < fast.speed
-    assert slow.wheel < 50
+def test_turn_and_short_visibility_lower_the_target_speed():
+    straight_t = run(Controller(), view_with(straight()), 0.5).speed_target
+    turn = run(Controller(), view_with(left_turn()), 0.5)
+    short = run(Controller(), view_with(straight(), visible=2.5), 0.5).speed_target
+    assert turn.speed_target < straight_t and turn.wheel < 50
+    assert short < straight_t
 
 
-def test_short_visibility_is_slower():
-    short = run(Controller(), view_with(straight(), visible=3.0), 2.0)
-    long = run(Controller(), view_with(straight(), visible=10.0), 2.0)
-    assert short.speed < long.speed
+def test_regulator_speeds_up_when_slow_and_slows_down_when_fast():
+    p = ControlParams(max_speed=6.0)
+    slow = run(Controller(p), view_with(straight(), moved=2.0 * 0.04), 2.0)    # measured 2 < 6
+    fast = run(Controller(p), view_with(straight(), moved=12.0 * 0.04), 2.0)   # measured 12 > 6
+    assert slow.speed > p.start_output > fast.speed
+
+
+def test_same_settings_suit_fast_and_slow_cars():
+    """A car twice as fast per % ends at about half the Speed % for the same real speed."""
+    def settle(gain):              # camera heights per second per Speed %
+        ctrl, v = Controller(ControlParams(max_speed=6.0)), 0.0
+        for _ in range(400):
+            cmd = ctrl.step(view_with(straight(), moved=v * 0.04), 0.04)
+            v += (gain * cmd.speed - v) * 0.2      # the car follows the command with a lag
+        return cmd.speed, v
+    slow_pct, slow_v = settle(0.07)
+    fast_pct, fast_v = settle(0.14)
+    assert abs(slow_v - 6.0) < 0.5 and abs(fast_v - 6.0) < 0.5
+    assert abs(fast_pct - slow_pct / 2) < 5
 
 
 def test_stops_when_line_lost_without_recovery():
     ctrl = Controller(ControlParams(recovery_time=0.0))
     run(ctrl, view_with(straight()), 1.0)
-    lost = SimpleNamespace(center=None, visible_length=0.0, confidence=0.0)
+    lost = SimpleNamespace(center=None, visible_length=0.0, confidence=0.0, moved=None)
     assert run(ctrl, lost, 0.2).speed > 0          # short gap: keep going
     assert run(ctrl, lost, 0.5).speed == 0         # after 0.5 s: stop (FR-7.2)
 
 
 def test_recovery_turns_toward_where_the_line_went_then_stops():
     ctrl = Controller(ControlParams(recovery_time=1.0, recovery_speed=25.0))
-    ang = np.linspace(0, np.pi / 3, 40)
-    left_turn = [[-3 + 3 * np.cos(a), 1.5 + 3 * np.sin(a)] for a in ang]
-    run(ctrl, view_with(left_turn), 1.0)
-    lost = SimpleNamespace(center=None, visible_length=0.0, confidence=0.0)
+    run(ctrl, view_with(left_turn(sweep=np.pi / 3)), 1.0)
+    lost = SimpleNamespace(center=None, visible_length=0.0, confidence=0.0, moved=None)
     cmd = run(ctrl, lost, 0.8)                     # past the short gap: recovering
     assert cmd.limit == "recovering" and cmd.wheel < 30 and 0 < cmd.speed <= 30
     cmd = run(ctrl, lost, 1.0)                     # recovery time over: stop

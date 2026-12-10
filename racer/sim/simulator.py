@@ -84,9 +84,11 @@ class Simulator:
         self.rng = np.random.default_rng(seed)
         self.board = track.image if track.image is not None else draw_board(track)
         self._noise = None
-        # a few slightly tilted cameras, to model wobble without re-building every frame
+        # a few slightly tilted cameras, to model wobble without re-building every frame;
+        # the tilt drifts gradually between neighbours (bumps and suspension are not random jumps)
         self.renderers = []
-        for dp in np.linspace(-self.fx.pitch_jitter, self.fx.pitch_jitter, 3 if self.fx.pitch_jitter else 1):
+        self._tilt = 0
+        for dp in np.linspace(-self.fx.pitch_jitter, self.fx.pitch_jitter, 5 if self.fx.pitch_jitter else 1):
             sim_cam = replace(cam, pitch_deg=cam.pitch_deg + camera_error[0] + dp,
                               roll_deg=cam.roll_deg + camera_error[1])
             self.renderers.append(FpvRenderer(sim_cam, background=(190, 190, 185)))
@@ -193,7 +195,9 @@ class Simulator:
 
     # ---------- rendering ----------
     def _render_now(self):
-        renderer = self.renderers[int(self.rng.integers(0, len(self.renderers)))]
+        if len(self.renderers) > 1 and self.rng.random() < 0.3:
+            self._tilt = int(np.clip(self._tilt + self.rng.choice([-1, 1]), -2, 2))
+        renderer = self.renderers[self._tilt + len(self.renderers) // 2]
         pose = self.camera_pose()
         img = renderer.render(self.board, PPU, pose)
         img = self._effects(img)

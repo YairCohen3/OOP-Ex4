@@ -77,6 +77,9 @@ Sizes are compared **with each other**, never with fixed numbers (D19).
 - **Sanity check:** a backup line that starts far from the car or curls back on itself is dropped.
 - **Nothing found:** report low confidence, and the controller slows down and stops (FR-7.2).
 
+### 6b. Odometry
+How far the car moved and turned since the last frame, from how the near dashes moved (decision D34).
+
 ### 7. Output, per frame
 | Field | Meaning |
 |---|---|
@@ -86,6 +89,7 @@ Sizes are compared **with each other**, never with fixed numbers (D19).
 | Confidence | 0 to 1 |
 | Source | Dashes, edge lines, or none |
 | Start line | Whether a checkered start line is in view (for lap counting, FR-8.2) |
+| Moved, turned | The car's motion since the last frame (odometry, D34) |
 
 ## Camera profiles and calibration
 Each camera (car) has a **profile**: image size, horizon row, lens distortion and the BEV transform.

@@ -1,7 +1,7 @@
 # Software Requirements Specification (SRS)
 
 **Project:** The Amazing Race: Autonomous FPV RC Car
-**Version:** 1.2 (2026-12-10)
+**Version:** 1.3 (2026-12-10)
 **Related:** [README](../README.md) · [Decision log](decisions.md)
 
 ---
@@ -108,6 +108,7 @@ Only the source and the command output change.
 - **FR-2.4** Ignore the part of the frame above the road (horizon and background).
 - **FR-2.5** Tell dashes of the center line apart from other markings on the road
   (chevrons, crosswalks, the start line, curbs) by shape, size and alignment.
+- **FR-2.7** Measure the car's own motion between frames (distance and turn) from how the dashes move (D34).
 - **FR-2.6** Report, for every frame: the center curve, the **visible length** of the line (in cm),
   and a **confidence** value.
 
@@ -115,9 +116,10 @@ Only the source and the command output change.
 - **FR-3.1** Compute Wheel and Speed for every processed frame.
 - **FR-3.2** Steering: Pure Pursuit toward a point on the center curve at lookahead distance L.
   L grows with speed.
-- **FR-3.3** Speed: the minimum of two limits.
-  - **Visibility limit:** the car can stop within the visible length of the line.
-  - **Sharpness limit:** lower speed for a larger heading change of the line over distance L.
+- **FR-3.3** Speed: a target in real units (camera heights per second), the minimum of a maximum speed, a
+  **visibility limit** (the end of the visible line is at least a reaction time away) and a **turn limit**
+  (from the tightest bend within a planning distance). A regulator turns it into Speed %, using the speed
+  measured from the camera (FR-2.7, decision D34).
 - **FR-3.4** Limit how fast Wheel and Speed can change between frames.
 - **FR-3.5** Compensate for the measured video latency.
 - **FR-3.6** All controller parameters are read from a parameter file, which training produces.

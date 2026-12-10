@@ -38,13 +38,18 @@ from racer.pipeline import run_sim  # noqa: E402
 
 # parameter: (lowest, highest) allowed
 SPACE = {
-    "lookahead_base": (1.5, 4.5),
-    "lookahead_gain": (0.0, 4.0),
-    "max_speed": (40.0, 100.0),
-    "min_speed": (15.0, 45.0),
-    "visibility_slow": (1.5, 5.0),
-    "visibility_fast": (4.0, 12.0),
-    "slow_per_degree": (0.1, 1.5),
+    "lookahead_base": (1.0, 4.0),
+    "lookahead_time": (0.0, 0.8),
+    "max_speed": (4.0, 14.0),
+    "min_speed": (1.0, 4.0),
+    "react_time": (0.2, 1.5),
+    "vis_margin": (0.0, 2.5),
+    "lat_accel": (3.0, 40.0),
+    "plan_time": (0.2, 2.0),
+    "speed_kp": (0.5, 6.0),
+    "speed_ki": (0.5, 8.0),
+    "accel": (15.0, 120.0),
+    "slow_down_gain": (1.0, 6.0),
     "wheel_rate": (150.0, 800.0),
     "recovery_time": (0.0, 3.0),
 }
@@ -59,7 +64,6 @@ def fix(p: dict) -> dict:
     for k, (lo, hi) in SPACE.items():
         p[k] = float(np.clip(p[k], lo, hi))
     p["min_speed"] = min(p["min_speed"], p["max_speed"])
-    p["visibility_fast"] = max(p["visibility_fast"], p["visibility_slow"] + 0.5)
     return p
 
 

@@ -72,6 +72,8 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
             status += f"  road {view.road_width:.1f}"
         if cmd is not None:
             status += f"  [{cmd.limit}]"
+            if getattr(cmd, "speed_measured", None) is not None:
+                status += f"  speed {cmd.speed_measured:.1f}/{cmd.speed_target:.1f}"
         _text(out, status, (int(10 * scale), int(25 * scale)), 0.55 * scale, WHITE, 1)
         if extra:
             _text(out, extra, (int(10 * scale), int(50 * scale)), 0.55 * scale, WHITE, 1)
