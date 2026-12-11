@@ -51,6 +51,7 @@ class Perception:
         self.min_dashes = p.get("min_dashes", 2)
         self.max_turn_deg = p.get("max_turn_deg", 30.0)
         self.use_outer_edge = bool(p.get("use_outer_edge", False))    # D47
+        self.use_motion_hint = bool(p.get("use_motion_hint", False))  # D48
         self.use_edge_guard = bool(p.get("use_edge_guard", False))    # D47
         self.guard_width = float(p.get("guard_width", 0.6))
         self.guard_agree = bool(p.get("guard_agree", True))
@@ -90,7 +91,7 @@ class Perception:
         self.dash_area = None
         self.dash_len = None
 
-    def process(self, frame: np.ndarray, dt: float | None = None) -> RoadView:
+    def process(self, frame: np.ndarray, dt: float | None = None, hint=None) -> RoadView:
         if frame.shape[1] != self.cam.width or frame.shape[0] != self.cam.height:
             frame = cv2.resize(frame, (self.cam.width, self.cam.height))
         # steps 1-2: crop + undistort + bird's-eye view, in one lookup
@@ -179,6 +180,8 @@ class Perception:
         if self.use_memory:
             if view.moved is not None:
                 motion = (view.moved, view.turned)
+            elif self.use_motion_hint and hint is not None:      # the car's own model (D48)
+                motion = hint
             elif self.odometry.lost <= self.memory.max_frames and (self.odometry.d > 0 or seen is None):
                 motion = (self.odometry.d, self.odometry.dth)      # the last motion measured
             else:

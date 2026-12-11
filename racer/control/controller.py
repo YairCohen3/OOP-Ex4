@@ -289,6 +289,18 @@ class Controller:
                 self.floor = max(0.0, self.floor - p.stall_decay * dt)
         return max(speed_goal, self.floor) if v_target > 0.3 else speed_goal
 
+    def motion_hint(self, dt: float):
+        """How far the car moved and turned over the last frame, by its own model (D48): the
+        speed measured last, and the curvature of the Wheel % it was given. For the line memory
+        while the dashes are out of view and the odometry has nothing to measure: in a tight
+        turn the steering goes on changing after the last measurement, and the turn it makes then
+        is the one that matters. None until a speed was measured."""
+        v = self.meter.value
+        if v is None or dt <= 0:
+            return None
+        d = v * dt
+        return d, d * self._kappa_of(self.wheel)
+
     def _kappa_of(self, wheel: float) -> float:
         frac = (wheel - 50.0) / 50.0
         return frac * self.kmax["right" if frac >= 0 else "left"]

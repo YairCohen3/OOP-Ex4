@@ -46,6 +46,7 @@ class FastPerception:
         self.miss_rate, self.short_rate, self.noise, self.odo_noise = miss_rate, short_rate, noise, odo_noise
         self.wrong_rate = wrong_rate
         self.use_memory = bool(p.get("use_memory", True))
+        self.use_motion_hint = bool(p.get("use_motion_hint", False))
         self.memory = LineMemory(rear_axle=p.get("rear_axle", 1.125), max_frames=int(p.get("memory_frames", 20)))
         self.road_width = None
         self.prev_pose = None
@@ -54,7 +55,7 @@ class FastPerception:
         self.last_motion = None
         self.lost_frames = 0
 
-    def process(self, sim) -> RoadView:
+    def process(self, sim, hint=None) -> RoadView:
         """What perception would report for the frame the simulator just delivered (sim.read())."""
         pose, sim_cam = sim.frame_pose, sim.frame_camera
         view = RoadView()
@@ -85,6 +86,8 @@ class FastPerception:
         if self.use_memory:
             if moved is not None:
                 motion = (moved, turned)
+            elif self.use_motion_hint and hint is not None:      # the car's own model (D48)
+                motion = hint
             elif self.last_motion is not None and self.lost_frames <= self.memory.max_frames:
                 motion = self.last_motion
             else:
@@ -189,7 +192,7 @@ def run_fast(cfg: dict, track, seed: int = 0, duration: float = 30.0, params: di
             # arrival times jitter with the WiFi, and speed is measured over this interval
             dt = sim.frame_time - last if last is not None else 1.0 / sim.fps
             last = sim.frame_time
-            view = per.process(sim)
+            view = per.process(sim, hint=ctrl.motion_hint(dt))
             cmd = ctrl.step(view, max(dt, 1e-3))
             sim.send(cmd.wheel, cmd.speed)
         sim.advance(tick)

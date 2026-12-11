@@ -279,3 +279,16 @@ def test_edge_ahead_way():
     assert edge_ahead([across], turn=-1)[1] == -1
     beside = np.c_[np.full_like(s, 1.5), 4.0 + s]       # a lane edge beside the car: not ahead
     assert edge_ahead([beside]) == (None, 0)
+
+
+def test_motion_hint_follows_the_wheel():
+    """Blind in a turn, the car's own model moves the remembered line (D48)."""
+    from racer.control.controller import Controller
+    c = Controller()
+    assert c.motion_hint(0.05) is None                  # no speed measured yet
+    c.meter.value = 4.0
+    c.wheel = 100.0
+    d, th = c.motion_hint(0.05)
+    assert abs(d - 0.2) < 1e-9 and th > 0               # full right: turning right
+    c.wheel = 0.0
+    assert c.motion_hint(0.05)[1] < 0

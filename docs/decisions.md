@@ -728,3 +728,30 @@ and does nothing while recovering (off the road, the edges around the car mean n
   6/24 (7/24), time off the road per run 7.1 s (6.3 s). A small gain, mostly fewer exits.
 **Decision:** on. The real fix for the wide exits in the sharpest turns is a car that can turn tighter (or slower
 entry); on the real boards, the camera's mount and angle decide how much of the turn stays in view: check on car day.
+
+### D48: What the exits come from, measured; the car's own model through blind turns (2026-12-11)
+Three "ceiling" experiments in the full simulator (24 x 60 s, the validation set; `runs/study/ceiling_*.json`),
+against the current setting (D47: 50 exits, on the boards 30; laps under 60 s before any exit 6/24; clean laps/min 1.26):
+| Experiment | Exits (boards) | Lap < 60 s clean | Clean laps/min |
+|---|---|---|---|
+| The true center line whenever no dashes are seen | 27 (14) | 7/24 | 1.17 |
+| The car turns 20% tighter | **14 (8)** | **15/24** | **2.09** |
+| True line + set up wide (D46) | 53 (35) | 6/24 | 1.16 |
+- **The tightest turn decides most.** Slowing down does not make the car turn tighter at these speeds (the sideways
+  acceleration is far below the tyres' grip), so slowing costs time and buys little.
+- Losing the line in turns is about half of the exits.
+- Setting up wide is worse even with a perfect line: the lane is too narrow for it to pay at this turning radius.
+
+**So:** on car day, check whether the steering byte goes beyond 0x40 / 0xC0 (more lock), and choose the driving
+direction by the car's tighter side (`docs/car_day.md`, step 5).
+
+**Adopted: the car's own model while blind** (`perception: use_motion_hint`, `Controller.motion_hint`). With no
+dashes to measure motion, the line memory used to move by the last motion measured; but in a tight turn the
+steering keeps changing after that. Now it moves by the last measured speed and the curvature of the Wheel % being
+sent (the per-side limits it learns). Full simulator, per minute driven (runs that end with the car lost are shorter):
+exits **1.93**/min (2.31 before), on the boards 2.75 (3.11); laps 1.25/min (1.39): it is about 10% slower, because the
+memory stays usable longer and the car crawls by memory (D40) for longer. Score (3 x clean laps/min - exits/run)
+2.02 (1.70).
+- Without the crawl by memory: laps 1.77/min (+27%) but exits 2.94/min (+27%): the same trade, the other way. The
+  crawl stays.
+**Decision:** on.

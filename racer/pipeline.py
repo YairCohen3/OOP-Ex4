@@ -141,7 +141,7 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
             dt = sim.frame_time - last if last is not None else 1.0 / sim.fps
             last = sim.frame_time
             t0 = time.perf_counter()
-            view = perception.process(frame, dt)
+            view = perception.process(frame, dt, hint=controller.motion_hint(dt))
             cmd = controller.step(view, max(dt, 1e-3))
             times.append(time.perf_counter() - t0)
             sources.append(view.source)
@@ -268,7 +268,7 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
             dt = dt if 0 < dt < 1.0 else 1.0 / src.fps
 
             t0 = time.perf_counter()
-            view = perception.process(frame, dt)
+            view = perception.process(frame, dt, hint=controller.motion_hint(dt))
             if driving and t_go is None:
                 t_go = ft
             run_t = (ft - t_go) if t_go is not None else 0.0

@@ -51,6 +51,15 @@ tyre slip and the gyro).
 - [ ] Full lock left, then right, at a slow constant Speed %: measure the circle's diameter on the floor (expected
       about 25-26 cm; the friend's report found the left side wider on some cars). Compare with step 4.
 
+- [ ] **More steering than 0x40 / 0xC0?** The tightest turn is what decides the exits: in the simulator a car that
+      turns 20% tighter leaves the boards 72% less often (D48). The starting point uses 0x40 / 0xC0 as full lock, but
+      the byte goes from 0x00 to 0xFF. With the car lifted, send 0x30 / 0xD0, then 0x20 / 0xE0 (manual mode, or
+      `car: steer_left` / `steer_right`) and watch the front wheels: if they turn further, measure the circle again.
+      Stop at the first value where the wheels stop turning further, or the servo strains (buzzes): keep the last
+      value before it.
+- [ ] **Which way to drive.** We choose the direction (the algorithm is the same both ways). If one side turns
+      tighter, drive the board in the direction where its sharpest turns go to that side.
+
 ## 6. First drives
 - [ ] `python run.py car`, G to go, SPACE to stop, Q to quit. Start with `control: max_speed` low (3 camera heights
       per second, about 10 cm/s), on board 1.
