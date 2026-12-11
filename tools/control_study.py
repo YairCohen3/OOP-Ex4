@@ -95,11 +95,12 @@ def summarise(results) -> dict:
 
 def score(s: dict) -> float:
     """The goal (D42): laps driven before the first exit, per minute ("clean laps per minute"),
-    times 3, plus a share of runs without any exit (an exit fails a race attempt), minus exits.
-    A clean but slow car and a fast car that leaves the track both score low."""
+    minus exits. A clean but slow car and a fast car that leaves the track both score low.
+    (The physics round was tuned with a share of runs without exit added; that also rewarded a
+    car that got stuck somewhere without leaving the track, so it was dropped afterwards.)"""
     if "clean_laps_per_min" not in s:                       # results from before this score
         return s["clean_runs"] / s["runs"] * 10 - s["exits"] / s["runs"] * 4 + s["laps_per_min"]
-    return 3 * s["clean_laps_per_min"] + 3 * s["clean_runs"] / s["runs"] - s["exits"] / s["runs"]
+    return 3 * s["clean_laps_per_min"] - s["exits"] / s["runs"]
 
 
 def params_for(cfg, **over):

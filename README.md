@@ -134,11 +134,20 @@ python tools/perception_check.py        perception against the simulator's true 
 python tools/perception_check.py --boards --ideal    the same, on the real boards, driving exactly on the line
 ```
 
-**Comparing control methods** (decision D40, report in `docs/control_study.md`):
+**The simulated car** has physics (D41): tyres with limited grip, a DC motor with a dead zone, a servo with play,
+a battery, and a 20 fps WiFi video link that loses and delays frames. `sim: car: model: kinematic` brings back the
+old simple car.
+
+**On the day the car arrives:** [docs/car_day.md](docs/car_day.md). The calibration drive measures the car's own
+numbers: `python tools/calibrate_car.py fit runs/<folder>/commands.csv` (try it on simulated cars:
+`python tools/calibrate_car.py sim`).
+
+**Comparing control methods** (decisions D40 and D43, report in `docs/control_study.md`):
 ```
 python tools/control_study.py compare     all tuned methods on unseen tracks and the boards (fast mode)
 python tools/control_study.py recovery    starting off the line: how often the car gets back
 python tools/control_study.py validate --methods "mpc/profile"    the full simulator
+python tools/control_study.py tune --study phys --methods "mpc/profile+noff"   search one method's settings
 ```
 The steering and speed methods are chosen in `config.yaml` (`control: steering`, `speed_mode`).
 

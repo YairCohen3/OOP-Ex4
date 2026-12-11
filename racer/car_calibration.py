@@ -117,21 +117,23 @@ def _delayed(t, x, d):
 
 def fit(log, schedule=SCHEDULE, wheelbase: float = 1.375) -> dict:
     t, dt, wheel, speed, moved, turned, v = _series(log)
-    seg = np.array([r.segment for r in log])
     out = {}
 
     # ---- steady speed per throttle step -> gain and dead zone
+    # (steps are found in the log itself: the same Speed % for at least a second; so any log
+    # with such steps can be fitted, also one recorded by the normal run loop)
     pts = []
-    for i, (dur, what) in enumerate(schedule):
-        if what is None or what in ("stop", "ramp") or what == 0:
-            continue
-        m_all = seg == i
-        if m_all.sum() < 4:
-            continue
-        a, b = t[m_all].min(), t[m_all].max()
-        m = m_all & (t >= a + 0.55 * (b - a)) & np.isfinite(v)
-        if m.sum() >= 3:
-            pts.append((float(np.median(speed[m_all])), float(np.median(v[m]))))
+    i = 0
+    while i < len(t):
+        j = i
+        while j + 1 < len(t) and abs(speed[j + 1] - speed[i]) < 0.5:
+            j += 1
+        if speed[i] > 0 and t[j] - t[i] >= 1.0:
+            a, b = t[i], t[j]
+            m = (t >= a + 0.55 * (b - a)) & (t <= b) & np.isfinite(v)
+            if m.sum() >= 3:
+                pts.append((float(speed[i]), float(np.median(v[m]))))
+        i = j + 1
     pts = np.array(pts) if pts else np.zeros((0, 2))
     moving = pts[pts[:, 1] > 0.3] if len(pts) else pts
     if len(moving) >= 2:

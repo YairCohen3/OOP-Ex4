@@ -141,7 +141,7 @@ def test_recorder_one_row_per_frame(tmp_path):
     rec.close()
     with open(rec.folder / "commands.csv") as f:
         rows = list(csv.reader(f))
-    assert rows[0] == ["time", "frame", "wheel", "speed"]
+    assert rows[0] == ["time", "frame", "wheel", "speed", "dt", "moved", "turned"]
     assert len(rows) == 11
     assert (rec.folder / "original.mp4").exists() and (rec.folder / "overlay.mp4").exists()
 

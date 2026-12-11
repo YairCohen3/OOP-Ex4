@@ -571,3 +571,60 @@ situations. Full report: [control_study.md](control_study.md).
   the car is read with a fit along the line, so turns that go sideways are read right.
 - **The limit now** is not the controller: the car's turning radius against the boards' tightest corners, the
   camera's view in those corners, and perception on some surfaces.
+
+### D41: The simulated car gets physics, and the video a realistic link (2026-12-11)
+The simulated car followed its wheels exactly and its speed simply approached Speed% x top speed. Now
+(`racer/sim/vehicle.py`, details in [simulator_design.md](simulator_design.md)):
+- **Dynamic single-track model**: mass and yaw inertia; tyres with a simplified Pacejka curve and a grip limit
+  (grip 0.35-0.9 per run); rear-wheel drive sharing the rear tyres' grip; load moving to the rear when accelerating.
+- **Brushed DC motor**: force falling with speed, a dead zone, partial motor braking, a battery that runs down.
+  Rolling resistance and air drag (air drag is about 1% of the rolling resistance at full speed: in the model,
+  but it does not matter at this size).
+- **Steering servo**: rate limit, lag, play, trim (pulls to one side), the car's steering gyro in half the runs.
+- **The maker's numbers**: about 29 g, top speed 3 / 2.5 / 1.7 km/h in its three modes (all three are drawn),
+  camera 1280 x 720 at **20 frames per second** (was 25).
+- **Video link**: delay jitter, 0-5% lost frames, short stalls. The loop decides only when a new frame arrives
+  and measures time by capture time; the dash odometry scales its search by the time between frames.
+- **Findings**: at the speeds that work on the boards (about 20 cm/s) the sideways acceleration stays below
+  1.5 m/s², far under the grip limit: no run slid. What the physics changed is the **throttle**: the effective
+  dead zone is 18-50% (friction adds to the motor's own), so a slow crawl stalls, and a regulator tuned for the
+  old model crept up too slowly. Fixed: the controller learns the motor's dead zone and gain while driving, sees
+  when it stands still (from the odometry, or from the whole picture not changing when no line is seen) and then
+  raises the throttle, and turns back after losing the line with enough throttle to move at full lock.
+
+### D42: Measuring our car on the first day: a calibration drive (2026-12-11)
+`racer/car_calibration.py`, `tools/calibrate_car.py`, checklist in [car_day.md](car_day.md). The car follows
+the line with its normal steering while the throttle runs a test: a slow ramp until it moves, then steps above
+that point and coasting. From the logged odometry it fits the speed per Speed %, the dead zone, the motor's time
+constants, the total delay, the tightest turn to each side and the straight-ahead Wheel %, and prints them as
+`config.yaml` settings. Every recorded run's `commands.csv` now has the odometry columns, so any drive with
+throttle steps can be fitted.
+
+Tried on simulated cars whose numbers are known (6 cars, both boards):
+
+| | Fast mode | Full simulator (real perception) |
+|---|---|---|
+| Dead zone (Speed %) | within 1.6 (median) | within 2.5 |
+| Total delay | +0.06 s | +0.09 s (includes the motor's response) |
+| Motor time constant | within 0.04 s | within 0.05 s |
+| Straight-ahead Wheel % | within 1.2 | within 0.8 |
+| Steering limit each side | 6-8% below the slow-speed geometry | 1-6% below |
+| Top speed | 6% low (an extrapolation from the steps) | 6% low |
+
+### D43: Retraining on the simulator with physics (2026-12-11)
+The control study ([control_study.md](control_study.md), round 2) was run again on the new simulator: MPC and Pure
+Pursuit steering with the speed profile (and MPC with the limits), each with and without the learned motor
+feedforward, tuned on 32 training tracks, tested on unseen tracks and the boards, then the best in the full
+simulator (24 runs x 60 s). The score is now **laps driven before the first exit, per minute** ("clean laps per
+minute"): it is the goal in one number, and neither a fast car that leaves the track nor a clean car that is too
+slow (or stuck) scores well.
+
+| Full simulator, 24 x 60 s | Clean laps/min | Lap < 60 s before any exit | Laps/min | Exits |
+|---|---|---|---|---|
+| Previous setting (D40) | 0.85 | 4/24 | 1.47 | 64 |
+| **MPC + speed profile, PI regulator (chosen)** | **1.09** | **6/24** | **1.80** | **48** |
+| MPC + speed profile + learned feedforward | 0.96 | 5/24 | 1.60 | 51 |
+
+The real boards stay the hard part: their tightest corners are sharper than the car can turn, and no board run
+finished a lap before its first exit (0.66 clean laps/min; unseen random tracks 1.52). The decisive numbers will come
+from the real car: its measured turning circle and dead zone (D42) go into the simulator, and training runs again.

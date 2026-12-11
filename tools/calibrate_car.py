@@ -9,8 +9,9 @@ test schedule (racer/car_calibration.py). From the logged motion it fits: speed 
 the dead zone, how fast the car speeds up and slows down, the total delay, the tightest turn
 to each side and the straight-ahead Wheel %. The result is printed as config.yaml settings.
 
-The log of a real drive is a CSV with the columns t, dt, wheel, speed, moved, turned (one row
-per frame; moved/turned empty where the odometry could not tell).
+The log of a real drive is a CSV with the columns t (or time), dt, wheel, speed, moved, turned,
+one row per frame (moved/turned empty where the odometry could not tell): every recorded run's
+commands.csv has them.
 """
 from __future__ import annotations
 
@@ -103,7 +104,8 @@ def main():
         with open(args.log, newline="") as f:
             for r in csv.DictReader(f):
                 num = lambda k: float(r[k]) if r.get(k) not in (None, "") else None  # noqa: E731
-                rows.append(LogRow(num("t"), num("dt"), num("wheel"), num("speed"), num("moved"), num("turned")))
+                t = num("t") if "t" in r else num("time")          # our own log, or a run's commands.csv
+                rows.append(LogRow(t, num("dt") or 0.05, num("wheel"), num("speed"), num("moved"), num("turned")))
         fitted = fit(rows, wheelbase=load_config()["control"].get("wheelbase", 1.375))
         print(json.dumps(fitted, indent=1))
         print("\nconfig.yaml settings:\n" + json.dumps(settings_from(fitted), indent=1))

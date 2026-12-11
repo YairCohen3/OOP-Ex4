@@ -26,6 +26,7 @@ class RoadView:
     moved: float | None = None            # distance the car moved since the last frame (odometry)
     turned: float | None = None           # how much it turned, radians, + = right
     n_seen: int = 0                       # center points seen in this frame; the rest is remembered
+    still: bool | None = None             # the picture did not change since the last frame: not moving
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
     edges: list[np.ndarray] = field(default_factory=list)
@@ -46,6 +47,8 @@ class Perception:
         self.min_contrast = p.get("min_contrast", 22.0)
         self.min_dashes = p.get("min_dashes", 2)
         self.max_turn_deg = p.get("max_turn_deg", 30.0)
+        self.still_level = p.get("still_level", 1.0)     # gray levels: mean change of a small copy
+        self._small = None
         # the edge-line backup is off by default: on the sample videos it was mostly wrong
         self.use_edges = p.get("use_edges", False)
         self.width_smoothing = p.get("width_smoothing", 0.1)
@@ -93,6 +96,11 @@ class Perception:
         edges = [edge_points(b, labels, self.bev) for b in blobs if b.kind == "edge" or b.maybe_edge]
 
         view = RoadView(dashes=[], edges=edges, bev=bev_img, mask=mask)
+        # is the car standing still? (the whole picture, not only the line: works without a line)
+        small = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (64, 36), interpolation=cv2.INTER_AREA)
+        if self._small is not None:
+            view.still = float(np.mean(cv2.absdiff(small, self._small))) < self.still_level
+        self._small = small
 
         # step 5: center curve from dashes
         chain = validate_chain(chain_dashes(dashes, prior=self.prior, period_hint=self.period,

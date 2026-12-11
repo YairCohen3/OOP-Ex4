@@ -1,30 +1,32 @@
-# Controller settings chosen by the control study (docs/control_study.md, D40).
+# Controller settings chosen by the control study (docs/control_study.md, D43).
 # Delete this file to use config.yaml's values.
 training:
-  source: control study (tools/control_study.py, decision D40)
-  chosen: MPC steering + speed profile + turn-back recovery
+  source: control study on the simulator with car physics (docs/control_study.md,
+    D43)
+  chosen: MPC steering + speed profile + PI speed regulator; turn back when lost
   trained: '2026-12-11'
 control:
-  accel: 81.566
-  decel_rate: 16.334
-  lat_accel: 23.211
+  accel: 181.355
+  decel_rate: 3.458
+  feedforward: false
+  lat_accel: 33.815
   lookahead_base: 2.322
   lookahead_time: 0.489
-  max_speed: 4.011
+  max_speed: 7.003
   min_speed: 1.0
-  mpc_change: 0.372
-  mpc_heading: 2.114
-  mpc_horizon: 1.078
-  mpc_switch: 0.467
+  mpc_change: 0.0
+  mpc_heading: 0.0
+  mpc_horizon: 0.802
+  mpc_switch: 0.427
   plan_time: 0.977
   react_time: 0.458
-  recovery_speed: 30.0
+  recovery_speed: 24.787
   recovery_time: 8.0
-  slow_down_gain: 4.65
-  speed_ki: 2.515
-  speed_kp: 2.452
+  slow_down_gain: 6.051
+  speed_ki: 0.5
+  speed_kp: 1.242
   speed_mode: profile
   steering: mpc
-  unknown_factor: 1.293
+  unknown_factor: 0.789
   vis_margin: 0.269
-  wheel_rate: 505.808
+  wheel_rate: 531.11

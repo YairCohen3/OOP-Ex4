@@ -71,6 +71,9 @@ class FastPerception:
             self.last_motion, self.lost_frames = (moved, turned), 0
         else:
             self.lost_frames += 1
+        if self.prev_pose is not None:     # standing still: the picture does not change
+            view.still = bool(np.hypot(pose[0] - self.prev_pose[0], pose[1] - self.prev_pose[1]) < 0.002
+                              and abs(pose[2] - self.prev_pose[2]) < 0.0005)
         self.prev_pose = pose
         view.moved, view.turned = moved, turned
         if self.use_memory:

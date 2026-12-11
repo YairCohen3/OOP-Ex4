@@ -1,4 +1,8 @@
-# Control study: how to steer, how fast, and how to get back (decision D40)
+# Control study: how to steer, how fast, and how to get back (decisions D40, D43)
+
+> **Round 2 (D43, 2026-12-11):** the whole study was run again on the simulator with car physics and a realistic
+> video link (D41). Results and the new choice: [section 8](#8-round-2-the-simulator-with-physics-d43).
+> Sections 1-7 are round 1 (kinematic car).
 
 **Question:** which way of deciding steering and speed gives the most laps without leaving the track,
 on the real boards and on any similar surface, with the real car's numbers (D36)?
@@ -180,3 +184,55 @@ because they decide all of the above.
   backward pass for braking.
 - Sampling-based MPC / MPPI on small racing cars (TU Delft thesis, 2026): fans of control sequences scored in a
   model.
+
+
+## 8. Round 2: the simulator with physics (D43)
+
+**What changed in the simulator** (D41): tyres with a grip limit, a DC motor with a dead zone and braking, a servo
+with rate, play and trim, the steering gyro, a battery running down, 20 frames per second with lost and late frames.
+
+**What changed in the method:** the score is now *clean laps per minute* (laps before the first exit, per minute
+of the run); the speed regulator's settings are searched too; each method was tried with and without a learned
+motor feedforward (the controller learns the motor's dead zone and speed per Speed % while driving and starts from
+there, the regulator only trims).
+
+**Fast mode, unseen tracks (12 board runs + 24 random tracks, 40 s):**
+
+| Method | Runs without exit | Exits | Laps/min | Clean laps/min |
+|---|---|---|---|---|
+| Previous setting (D40) | 20/36 | 22 | 1.65 | 1.30 |
+| **MPC + profile** | **33/36** | 8 | 1.82 | **1.75** |
+| MPC + profile + feedforward | 30/36 | 7 | 1.63 | 1.49 |
+| MPC + limits | 33/36 | 6 | 1.33 | 1.30 |
+| Pure Pursuit + profile | 19/36 | 24 | 2.28 | 1.89 |
+| Pure Pursuit + profile + feedforward | 28/36 | 12 | 1.39 | 1.24 |
+
+(Before the stall and recovery fixes below, "runs without exit" counted cars that got stuck somewhere and never
+left the track. After the fixes those cars keep driving, so they also leave the track more often; clean laps per
+minute, the score, hardly moved.)
+
+**Full simulator, 24 runs x 60 s (12 board runs, 12 unseen tracks of the 3 surface styles):**
+
+| Setting | Clean laps/min | Lap < 60 s before any exit | Laps/min | Exits |
+|---|---|---|---|---|
+| Previous setting (D40) | 0.85 | 4/24 | 1.47 | 64 |
+| **MPC + profile (chosen)** | **1.09** | **6/24** | **1.80** | **48** |
+| MPC + profile + feedforward | 0.96 | 5/24 | 1.60 | 51 |
+
+By surface, clean laps per minute (chosen / previous): boards 0.66 / 0.53, light 1.61 / 1.37, dark 1.31 / 0.64,
+random colors 1.65 / 1.52.
+
+**What the physics showed:**
+- **Grip is not the limit at these speeds.** The highest sideways acceleration in any run was 1.5 m/s²; the tyres
+  hold 3.5-9 m/s². No run slid. The speed in turns is limited by the video delay and what the camera sees.
+- **The throttle is.** Friction adds to the motor's own dead zone: the car needs 18-50% before it moves, more at
+  full lock. A regulator tuned for the old model crept up too slowly, the car stalled in tight corners, and a car
+  that stops on a corner cannot see the line again. Three fixes: the controller learns the dead zone while driving;
+  it sees when it stands still (odometry, or the whole picture not changing) and raises the throttle until it moves;
+  and when it turns back toward a lost line, it does so with enough throttle for full lock.
+- **The feedforward** (learned motor model) did not beat the plain regulator. It is kept as an option
+  (`feedforward: true`): with our own car's measured dead zone and speed (D42) as its starting point it may.
+
+**Chosen:** MPC steering + speed profile + PI speed regulator, turning back toward the line when it is lost
+(`trained/control.yaml`). The tuned settings drive more slowly into turns than in round 1 (max 7 camera heights/s
+= 22 cm/s; turn limit 1.1 m/s²) and keep MPC's plans short (0.8 s).

@@ -45,7 +45,7 @@ def run_video(path: str, cfg: dict, show: bool | None = None, record: bool = Tru
             speeds.append(cmd.speed)
             over = draw_overlay(frame, cam, view, cmd, debug=debug)
             if rec:
-                rec.write(t, src.index, frame, over, cmd.wheel, cmd.speed)
+                rec.write(t, src.index, frame, over, cmd.wheel, cmd.speed, dt, view.moved, view.turned)
             if show:
                 cv2.imshow("Amazing Race - overlay (q to quit)", over)
                 if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
@@ -155,7 +155,8 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
                 cv2.putText(over, status, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 4)
                 cv2.putText(over, status, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
                 if rec:
-                    rec.write(sim.t, len(times) - 1, frame, over, cmd.wheel, cmd.speed)
+                    rec.write(sim.frame_time, len(times) - 1, frame, over, cmd.wheel, cmd.speed, dt,
+                              view.moved, view.turned)
                 if show:
                     cv2.imshow("Amazing Race - simulator (q to quit)", over)
                     if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
