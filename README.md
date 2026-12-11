@@ -84,6 +84,8 @@ Only the video source and the command destination change.
    ```
    pip install -r requirements.txt
    ```
+   If Windows says `pip` is not recognized (Python was installed without "Add to PATH"), use the launcher instead,
+   here and in every command below: `py -m pip install -r requirements.txt`, `py -m pytest -q`, `py run.py ...`.
 
 ### 2. Try it on a recorded video
 Put an FPV video in the `samples/` folder (see *Sample videos* below), then run:
