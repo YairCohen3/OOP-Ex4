@@ -119,3 +119,22 @@ def test_valid_laps_void_the_laps_with_an_exit():
     assert valid_laps([20.0, 40.0, 60.0], []) == 3
     assert valid_laps([20.0, 40.0, 60.0], [25.0]) == 2      # the second lap had an exit
     assert valid_laps([20.0, 40.0], [5.0, 30.0, 50.0]) == 0  # an exit after the last lap voids nothing counted
+
+
+def test_car_day_circle_and_cars_around_ours():
+    """Car day (tools/car_day.py): steering from a measured circle; simulated cars drawn around ours."""
+    import math, sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    from car_day import steer_deg_from_circle
+    from racer.sim.simulator import CarParams, draw_car
+    deg = steer_deg_from_circle(26.0, 1.375)                 # the report's 25-26 cm circle
+    assert 17.0 < deg < 21.0
+    assert steer_deg_from_circle(22.0, 1.375) > deg          # a smaller circle: more steering
+    ours = {"max_steer_left_deg": 20.0, "max_steer_right_deg": 22.0, "max_speed": 20.0, "latency": 0.2}
+    rng = np.random.default_rng(3)
+    cars = [draw_car({"car_mode": "ours", "our_car": ours}, rng) for _ in range(20)]
+    for c in cars:
+        assert abs(math.tan(math.radians(c.max_steer_right_deg)) / math.tan(math.radians(22.0)) - 1) <= 0.031
+        assert 19.0 <= c.max_speed <= 21.0 and abs(c.latency - 0.2) <= 0.021
+    assert isinstance(draw_car({}, rng), CarParams)          # no measured car: the report's range

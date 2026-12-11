@@ -62,8 +62,9 @@ the steering limits 6-8% below the slow-speed geometry (at driving speed the car
 tyre slip and the gyro).
 
 ## 5. Circles, to check the steering limits
-- [ ] Full lock left, then right, at a slow constant Speed %: measure the circle's diameter on the floor (expected
-      about 25-26 cm; the friend's report found the left side wider on some cars). Compare with step 4.
+- [ ] Full lock left, then right, at a slow constant Speed %: measure the diameter of the circle drawn by the
+      **middle of the car** (between the axles), in cm (expected about 25-26 cm; the friend's report found the left
+      side wider on some cars). Compare with step 4.
 
 - [ ] **More steering than 0x40 / 0xC0?** The tightest turn is what decides the exits: in the simulator a car that
       turns 20% tighter leaves the boards 72% less often (D48). The starting point uses 0x40 / 0xC0 as full lock, but
@@ -71,8 +72,22 @@ tyre slip and the gyro).
       `car: steer_left` / `steer_right`) and watch the front wheels: if they turn further, measure the circle again.
       Stop at the first value where the wheels stop turning further, or the servo strains (buzzes): keep the last
       value before it.
-- [ ] **Which way to drive.** We choose the direction (the algorithm is the same both ways). If one side turns
-      tighter, drive the board in the direction where its sharpest turns go to that side.
+- [ ] **Which way to drive.** We choose the direction (the algorithm is the same both ways): step 5b tells which.
+
+## 5b. The fast loop: settings for our car (about an hour, mostly waiting)
+`tools/car_day.py` turns the measurements into settings for our car (D52):
+- [ ] `py tools/car_day.py measure --calibration runs/<calibration folder>/calibration.json --circle-left <cm> --circle-right <cm>`
+      saves `trained/our_car.yaml`. From then on the controller uses our car's numbers, and the simulator draws its
+      cars around our car (not around the report's).
+- [ ] `py tools/car_day.py boards`: for each board and direction, the sharpest turn the widest path inside the lane
+      asks for, as a share of our car's full lock, and which direction to drive each board. Above 100%: no path
+      inside the lane exists at that turn for our car.
+- [ ] `py tools/car_day.py tune`: retunes the controller for our car (fast simulator, the boards and random tracks),
+      then compares the new settings with the current ones in the full simulator on the boards, by valid laps per
+      minute, and keeps the better ones in `trained/control.yaml` (the old file stays as
+      `trained/control_before_car_day.yaml`). Takes about 15-60 minutes, depending on the laptop.
+- [ ] Back to step 6 with the kept settings. To undo everything: delete `trained/our_car.yaml` and put
+      `control_before_car_day.yaml` back as `control.yaml`.
 
 ## 6. First drives
 - [ ] `python run.py car`, G to go, SPACE to stop, Q to quit. Start with `control: max_speed` low (3 camera heights
@@ -81,7 +96,7 @@ tyre slip and the gyro).
 - [ ] Raise the speed step by step while there are no exits.
 
 ## 7. Is the simulator right?
-- [ ] Put the measured numbers into `config.yaml: sim: car:` and set `sim: randomize: false`.
+- [ ] With `trained/our_car.yaml` in place (step 5b), the simulated cars are already ours (with small errors).
 - [ ] Drive the same board in the simulator and on the real car; compare speed, lap time and where it struggles.
 - [ ] If they differ, adjust the simulated car (grip `mu`, `rolling`, `motor_brake`, `steer_play_deg`) until they
       agree, then train again (`python tools/control_study.py tune --study car ...`).

@@ -165,14 +165,14 @@ def run_fast(cfg: dict, track, seed: int = 0, duration: float = 30.0, params: di
     """
     from ..control.controller import ControlParams, Controller
     from ..pipeline import _resolve
-    from .simulator import CarParams, Effects, Simulator
+    from .simulator import CarParams, Effects, Simulator, draw_car
 
     sim_cfg = cfg.get("sim", {})
     fps = sim_cfg.get("fps")
     cam = CameraModel.load(_resolve(sim_cfg.get("camera_profile", "profiles/car_1280.yaml")))
     rng = np.random.default_rng(seed + 7)
     if randomize:
-        car, fx = CarParams.random(rng), Effects.random(rng)
+        car, fx = draw_car(sim_cfg, rng), Effects.random(rng)
         cam_err = (float(rng.normal(0, 0.5)), float(rng.normal(0, 0.5)))
     else:
         car, fx, cam_err = CarParams.from_dict(sim_cfg.get("car")), Effects(), (0.0, 0.0)

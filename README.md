@@ -167,6 +167,7 @@ python run.py car --manual        keyboard driving: check directions and trim (A
 python run.py car --calibrate     the calibration drive: prints the car's numbers for config.yaml (D42)
 python run.py car                 autonomous: G go, SPACE stop, Q quit
 python run.py car --dry-run --video runs/<folder>/original.mp4    the same loop on a video, nothing sent
+python tools/car_day.py measure|boards|tune    our car's numbers -> settings tuned for it (D52)
 ```
 The car waits, stopped, until G; it stops when the video stops for 0.5 s and on every exit. Addresses, ports and the
 packet bytes are in `config.yaml` (`car:`). The full first-day checklist: [docs/car_day.md](docs/car_day.md).

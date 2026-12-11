@@ -24,6 +24,17 @@ def load_config(path: str | Path | None = None, trained: bool = True) -> dict:
         cfg["control_source"] = str(trained_file.relative_to(ROOT))
     else:
         cfg["control_source"] = "config.yaml"
+    # our own car, as measured on car day (tools/car_day.py measure): its physical numbers win over
+    # both, and the simulator draws its cars around it instead of around the report's numbers
+    car_file = ROOT / cfg.get("our_car", "trained/our_car.yaml")
+    if car_file.exists():
+        with open(car_file, encoding="utf-8") as f:
+            oc = yaml.safe_load(f) or {}
+        cfg["control"] = {**cfg.get("control", {}), **oc.get("control", {})}
+        sim = cfg.setdefault("sim", {})
+        sim["our_car"] = oc.get("sim_car", {})
+        sim.setdefault("car_mode", "ours")
+        cfg["car_source"] = str(car_file.relative_to(ROOT))
     return cfg
 
 

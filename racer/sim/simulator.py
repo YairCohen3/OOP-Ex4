@@ -115,9 +115,42 @@ class CarParams:
                    freeze_rate=rng.uniform(0.0, 0.06), freeze_time=rng.uniform(0.15, 0.4))
 
     @classmethod
+    def around(cls, measured: dict, rng) -> "CarParams":
+        """A car like ours: the measured numbers with small errors (as measured on car day), the
+        rest (tyres, motor details, the WiFi link) drawn as in random()."""
+        c = cls.random(rng)
+        for k, v in measured.items():
+            if not hasattr(c, k) or v is None:
+                continue
+            v = float(v) if not isinstance(v, str) else v
+            if k in ("max_steer_left_deg", "max_steer_right_deg"):     # the radius within +-3%
+                v = float(np.degrees(np.arctan(np.tan(np.radians(v)) * rng.uniform(0.97, 1.03))))
+            elif k == "max_speed":
+                v *= rng.uniform(0.95, 1.05)
+            elif k == "speed_tau":
+                v *= rng.uniform(0.85, 1.15)
+            elif k == "latency":
+                v = max(0.05, v + rng.uniform(-0.02, 0.02))
+            elif k == "min_speed_pct":
+                v = max(0.0, v + rng.uniform(-2.0, 2.0))
+            elif k == "steer_trim_deg":
+                v += rng.normal(0, 0.3)
+            setattr(c, k, v)
+        return c
+
+    @classmethod
     def from_dict(cls, d: dict | None) -> "CarParams":
         names = {f.name for f in fields(cls)}
         return cls(**{k: v for k, v in (d or {}).items() if k in names})
+
+
+def draw_car(sim_cfg: dict, rng) -> "CarParams":
+    """The car for one randomized run: around our measured car once there is one (car day,
+    sim: car_mode ours), otherwise around the report's numbers."""
+    ours = sim_cfg.get("our_car")
+    if sim_cfg.get("car_mode") == "ours" and ours:
+        return CarParams.around(ours, rng)
+    return CarParams.random(rng)
 
 
 @dataclass

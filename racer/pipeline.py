@@ -103,7 +103,7 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
     """Drive the simulated car with the same perception and controller as the real car."""
     import cv2
     from .camera import CameraModel
-    from .sim.simulator import CarParams, Effects, Simulator
+    from .sim.simulator import CarParams, Effects, Simulator, draw_car
     from .sim.track import random_track
 
     sim_cfg = cfg.get("sim", {})
@@ -113,7 +113,7 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
     track = track or random_track(seed, style)
     rng = np.random.default_rng(seed + 7)
     if randomize:
-        car, fx = CarParams.random(rng), Effects.random(rng)
+        car, fx = draw_car(sim_cfg, rng), Effects.random(rng)
         cam_err = (float(rng.normal(0, 0.5)), float(rng.normal(0, 0.5)))
     else:
         car, fx, cam_err = CarParams.from_dict(sim_cfg.get("car")), Effects(), (0.0, 0.0)

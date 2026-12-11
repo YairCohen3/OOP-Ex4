@@ -154,7 +154,8 @@ def training_set(n=32):
     return [(f"rand:{s}", s) for s in range(n)]
 
 
-def tune(pool, cfg, steering, speed, rounds=5, tries=10, keep=4, duration=40.0, seed=0, log=print, extra=None):
+def tune(pool, cfg, steering, speed, rounds=5, tries=10, keep=4, duration=40.0, seed=0, log=print, extra=None,
+         runs=None):
     """Cross-entropy search of one method's settings, in fast mode, on the training tracks."""
     space = space_for(steering, speed)
     keys = list(space)
@@ -164,7 +165,7 @@ def tune(pool, cfg, steering, speed, rounds=5, tries=10, keep=4, duration=40.0, 
     mean = np.clip(np.array([float(base.get(k, (space[k][0] + space[k][1]) / 2)) for k in keys]), lo, hi)
     std = (hi - lo) * 0.25
     rng = np.random.default_rng(seed)
-    runs = training_set()
+    runs = runs or training_set()
     best, best_s, best_sum = None, -1e9, None
     history = []
     for rnd in range(rounds + 1):

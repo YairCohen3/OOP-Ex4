@@ -825,3 +825,20 @@ random boards, and on the real boards the corner exits (D49) come before any fal
 **Where the simulator work stands:** the same setting gives 0.54 and 0.63 valid laps/min on two sets of 24 runs; the
 changes tried since D48 are all inside that spread. The tightest turn (D49) decides the boards; the next real
 gain needs the real car's numbers (car day, steps 4-5).
+
+### D52: The car-day fast loop (2026-12-11)
+`tools/car_day.py` takes our car from measurements to tuned settings in one sitting:
+- `measure`: the calibration drive's numbers (D42) and the full-lock circles (more exact for the steering: the
+  circle drawn by the middle of the car gives the rear axle's radius, hence the steering angle) go into
+  `trained/our_car.yaml`. `load_config` merges it last (measured physics wins over trained settings), and the
+  simulator then draws its cars around our car (`sim: car_mode: ours`, `CarParams.around`: steering within 3%,
+  speed 5%, delay 0.02 s, dead zone 2 Speed %; tyres and the WiFi link still random).
+- `boards`: for each board and direction, the planner's widest path inside the lane, and the sharpest turn it
+  needs to each side, against our car's full lock: which direction to drive each board. With the report's car
+  (12.8 cm): board 1 as drawn needs 94% of full lock, reversed 110%; board 2 reversed 103%, as drawn 116%.
+  So the direction matters, and board 2 is beyond the report's car either way.
+- `tune`: the controller retuned for our car (cross-entropy, fast simulator, the boards both ways and 16 random
+  tracks), then checked in the full simulator on the boards (other cars) against the current settings by valid laps
+  per minute; the better one is kept, the old file backed up.
+The laptop rehearsal (car_day.md 0b) passed on the team's Windows laptop: 65 tests, a simulated drive at 17.8 ms per
+frame, the car loop on its recording at 17.2 ms per frame. It found `scipy` missing from requirements.txt (fixed).
