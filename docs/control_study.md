@@ -74,7 +74,12 @@ answer into Wheel % through the car's tightest curvature to each side, D36):
 | **MPC + profile** | 28/36 | 11 | **2.54** | 8/12 | **1.72** |
 | State feedback + limits | 26/36 | 11 | 1.23 | 7/12 | 0.82 |
 
-(Stanley and state feedback, after fixing how they read the line near the car: section 5.)
+| Stanley + limits (line fit fixed, tuned again) | 25/36 | 16 | 1.11 | 6/12 | 0.85 |
+| State feedback + limits (line fit fixed, tuned again) | 23/36 | 17 | 1.65 | 5/12 | 1.22 |
+
+Stanley and state feedback improved a lot once the line near the car was read correctly (Stanley: 2/36 runs
+without exit in the first round), but they still trail Pure Pursuit and MPC, and on the boards they never
+completed a first lap before an exit.
 
 ### 3. Full simulator, 24 runs x 60 s (12 board runs, 12 unseen tracks of all 3 surfaces)
 
@@ -128,8 +133,8 @@ last seen, at a steady crawl; it stops after 8 s without finding the line.
 - **The camera does not see the first 2 camera heights (6-7 cm) in front of the car.** Stanley reads the line at
   the front axle, and state feedback near the car: both must extend the line back to where it is not seen. The first
   version fitted x as a function of y, which fails in sharp turns that go sideways (it even gave the wrong turning
-  direction); fitting x and y each along the line fixed that (tested). Stanley and state feedback were tuned
-  again after the fix: see the addendum below.
+  direction); fitting x and y each along the line fixed that (tested). Even so, both rely on a part of the line
+  that is extrapolated, not seen, and they stayed behind (table 2b).
 - **Pure Pursuit** only needs one point L ahead, which is in view: robust, but it cuts corners and reacts late.
 - **MPC** uses the whole visible line and a model of the car with its steering lag and limits. It starts turning
   in time for the turn the car can actually make, and does not over-steer when the line bends more than the car
