@@ -675,3 +675,28 @@ times). Full simulator, 24 runs x 60 s: clean laps per minute 1.24 (was 1.09), a
 used to stand.
 
 On the real car the same rule applies, and its rolling level is learned in the first seconds of driving.
+
+### D46: Why the car leaves the boards, and "set up wide" (2026-12-11)
+**Measured** (30 exits on the two boards, both directions, 3 cars, 60 s each):
+- **100%** of exits came with the steering at full lock for most of the second before: the car was turning as hard
+  as it can. **Every** exit was on the outside of the turn.
+- In **30%** the line at that point is sharper than the car's own tightest turn (no path along the line exists).
+- In **53%** the line had not been seen for most of that second: in a tight turn the dashed line leaves the side of the
+  picture (the camera's view to the side is about 47 degrees each way), and the car goes on by memory, then blind.
+So yes, the turning radius, together with the camera's view in tight turns.
+
+**Tried: set up wide** (`control: corner_setup`, `racer/control/methods.py: corner_setup`). The car looks along the
+whole line it knows ahead (up to 8 camera heights, plus memory) for the first point sharper than 60% of its tightest
+turn, moves toward the outside of the lane over the 3 camera heights before it (up to the lane's half width minus the
+car's half width and a margin), and comes back to the line over the 3 camera heights into the turn. MPC steers along
+that path.
+- Fast mode, boards (12 x 60 s): clean laps/min 0.92 against 0.81, exits 26 against 30, slightly better.
+- **Full simulator** (24 x 60 s): clean laps/min **0.88 against 1.24**, exits 76 against 55, worse.
+- **Why:** from the outside of the lane, the dashed line is farther to the inside of the turn, so it leaves the side of
+  the picture even sooner, and the car loses its reference earlier in the turn. Fast mode sees the same geometry but
+  its perception loses the line less often than the real one.
+
+**Decision:** off by default; kept, tested (the path moves to the outside before a turn, mirrored for the other side).
+It belongs together with a second reference for tight turns: from the outside of the lane the **outer edge line** is
+close and clearly in view through the whole turn (seen in the simulator frames), so the center can be taken from it
+(half a lane inward) while the dashes are out of view.

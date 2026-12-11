@@ -187,3 +187,39 @@ def speed_profile(path, v, p, kmax_left, kmax_right):
     reason = "clear" if target >= p.max_speed - 1e-6 else ("too sharp" if (kabs > limit_k).any() and target <= p.min_speed + 1e-6
                                                          else "profile")
     return target, reason
+
+
+# ------------------------------------------------------------------ corner set-up (D46)
+def corner_setup(line: np.ndarray, band: float, k_left: float, k_right: float, share: float = 0.6,
+                 ramp: float = 3.0, release: float = 3.0, spacing: float = 0.25):
+    """The line shifted toward the outside of a sharp turn ahead ("set up wide", D46).
+
+    Looks along the whole line known ahead (what the camera sees, plus what it saw before) for
+    the first point that bends more than `share` of the car's tightest turn to that side. If there
+    is one, the path moves toward the outside of that turn by up to `band`, over the `ramp`
+    camera heights before it, and comes back to the line over `release` camera heights into it:
+    the car enters wide and turns across the lane, a larger radius than the line itself.
+    Returns (path, turn) with turn = +1 right / -1 left / 0 none.
+    """
+    pts = resample(line, spacing)
+    if len(pts) < 8 or band <= 0:
+        return line, 0
+    k = signed_curvature(pts, window=3)
+    limit = np.where(k >= 0, k_right, k_left) * share
+    sharp = np.where(np.abs(k) > limit)[0]
+    if len(sharp) == 0:
+        return line, 0
+    i0 = int(sharp[0])
+    turn = 1 if k[i0] > 0 else -1
+    s = np.arange(len(pts)) * spacing
+    s0 = s[i0]
+    # 0 far before the turn, full outside at its start, back to the line over the release
+    before = np.clip((s - (s0 - ramp)) / max(ramp, 1e-6), 0.0, 1.0)
+    after = np.clip(1.0 - (s - s0) / max(release, 1e-6), 0.0, 1.0)
+    w = np.where(s < s0, before, after)
+    w = w * w * (3 - 2 * w)                          # smooth start and end
+    d = np.gradient(pts, axis=0)
+    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+    right = np.column_stack([d[:, 1], -d[:, 0]])     # to the right of the direction of travel
+    offset = -turn * band * w                         # toward the outside of the turn
+    return pts + right * offset[:, None], turn

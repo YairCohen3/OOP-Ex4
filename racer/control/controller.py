@@ -33,7 +33,8 @@ from dataclasses import dataclass, fields
 import numpy as np
 
 from ..perception.memory import move_points
-from .methods import SamplingMPC, speed_profile, steer_feedback, steer_pursuit, steer_stanley
+from .methods import (SamplingMPC, corner_setup, speed_profile, steer_feedback, steer_pursuit,
+                      steer_stanley)
 from .planner import curvature, plan_path
 
 
@@ -48,6 +49,10 @@ class ControlParams:
     car_half_width: float = 0.47    # half the car's width (1.5 cm)
     # path in the lane (D38)
     use_planner: bool = False       # measured: no better than the center line yet (D38)
+    corner_setup: bool = False      # move to the outside of a sharp turn before it (D46)
+    setup_share: float = 0.6        # a turn is "sharp" beyond this share of the car's tightest turn
+    setup_ramp: float = 3.0         # camera heights before the turn over which to move out
+    setup_release: float = 3.0      # camera heights into the turn over which to come back
     lane_margin: float = 0.3        # keep this much more away from the edge lines
     turn_reserve: float = 0.85      # plan for at most this share of the car's tightest turn
     center_weight: float = 0.5      # how strongly the path keeps to the middle where it need not leave it
@@ -122,6 +127,7 @@ class Command:
     # explanation, for the overlay and the logs
     target: tuple | None = None
     path: np.ndarray | None = None  # planned path in the lane (camera floor coordinates)
+    setup: int = 0                  # setting up wide for a turn ahead: +1 right, -1 left (D46)
     turn_deg: float = 0.0
     limit: str = "stopped"
     speed_target: float = 0.0       # camera heights per second
@@ -323,6 +329,14 @@ class Controller:
                 band = max(0.0, lane / 2 - p.car_half_width - p.lane_margin)
                 path = plan_path(curve, band, p.turn_reserve * self.kmax["left"],
                                  p.turn_reserve * self.kmax["right"], center_weight=p.center_weight)
+            elif p.corner_setup:
+                # set up wide for a sharp turn ahead (D46): move to the outside before it
+                lane = view.road_width if (getattr(view, "road_width", None) and 2.0 < view.road_width < 6.0) \
+                    else p.default_lane_width
+                band = max(0.0, lane / 2 - p.car_half_width - p.lane_margin)
+                shifted, cmd.setup = corner_setup(curve, band, self.kmax["left"], self.kmax["right"],
+                                                  p.setup_share, p.setup_ramp, p.setup_release)
+                path = np.vstack([[0.0, 0.0], shifted])
             else:
                 path = np.vstack([[0.0, 0.0], curve])
             cmd.path = path

@@ -245,3 +245,21 @@ def test_fast_mode_runs_and_reports():
     from racer.sim.track import random_track
     r = run_fast(load_config(), random_track(3), seed=3, duration=4.0)
     assert r["time"] >= 3.9 and "exits" in r and "lap_times" in r
+
+
+def test_corner_setup_moves_to_the_outside_before_a_sharp_turn():
+    """D46: before a sharp right turn the path moves left (outside), and the same mirrored."""
+    from racer.control.methods import corner_setup
+    pts = [[0, y] for y in np.arange(1.5, 5.5, 0.1)]
+    a = np.linspace(0, np.pi / 2, 40)
+    pts += [[3 - 3 * np.cos(t), 5.5 + 3 * np.sin(t)] for t in a]
+    right = np.array(pts)
+    path, turn = corner_setup(right, 0.8, 0.25, 0.25)
+    assert turn == 1
+    x_at_turn_start = path[np.argmin(np.abs(path[:, 1] - 5.4)), 0]
+    assert x_at_turn_start < -0.6                       # well to the left of the line (x = 0)
+    mirrored, turn_l = corner_setup(right * [-1, 1], 0.8, 0.25, 0.25)
+    assert turn_l == -1 and np.allclose(mirrored * [-1, 1], path, atol=1e-6)
+    straight = np.array([[0, y] for y in np.arange(1.5, 9, 0.1)])
+    same, none = corner_setup(straight, 0.8, 0.25, 0.25)
+    assert none == 0 and np.allclose(same, straight)
