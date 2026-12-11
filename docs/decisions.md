@@ -628,3 +628,24 @@ slow (or stuck) scores well.
 The real boards stay the hard part: their tightest corners are sharper than the car can turn, and no board run
 finished a lap before its first exit (0.66 clean laps/min; unseen random tracks 1.52). The decisive numbers will come
 from the real car: its measured turning circle and dead zone (D42) go into the simulator, and training runs again.
+
+### D44: Connecting to the real car: exactly as the course's starting point (2026-12-11)
+The operator confirmed that commands go to the car exactly as in the course's starting point
+([naomital/my-car-control](https://github.com/naomital/my-car-control), `beginner_car_control.py`). So:
+- **Video:** RTSP, `rtsp://172.16.11.1/live/ch00_1`, opened with OpenCV with a 1-frame buffer. Here a reader thread
+  keeps only the newest frame, so the loop never works on a frame that waited in a queue, and the loop decides
+  only when a new frame has arrived (the stream's own timestamps when it gives them, D41).
+- **Commands:** UDP to `172.16.11.1:23458`, the same 16-byte packet (`ca 47 d5 00 00 00 00 00 66 80 80 80 00 00 80 99`):
+  byte 9 steering (0x80 straight, 0x40 / 0xC0 full lock; 0x40 is the starting point's "left"), byte 10 throttle
+  (0x80 stopped, above it forward), byte 14 the XOR of bytes 9-11. Tested: our packets equal the starting point's
+  own `build_packet` byte for byte.
+- **Heartbeat:** the current command is re-sent 20 times per second from its own thread; on exit, 10 x "stop +
+  straight" 0.05 s apart, as the starting point does.
+- **Our commands on those bytes:** Wheel 0% / 50% / 100% -> 0x40 / 0x80 / 0xC0; Speed 0-100% -> 0x80-0xFF
+  (forward only). All in `config.yaml: car:`, so a reversed steering, a trim or a lower throttle limit is one setting.
+- **Safety (FR-7):** the car starts stopped and waits for G; SPACE stops it; it stops when no new frame came for 0.5 s,
+  when processing fails, and on every exit.
+- **Run it:** `python run.py car` (autonomous), `--calibrate` (the calibration drive, D42, prints the car's numbers),
+  `--manual` (keyboard, to check directions and trim), `--dry-run --video file.mp4` (the whole loop without the car).
+  The loop was checked closed around the simulator: the calibration drive measured a simulated car's dead zone within
+  0.4 Speed % and its steering limits within 2-8%.

@@ -1,8 +1,8 @@
 """The control loop: source -> perception -> controller -> overlay -> recording.
 
-The same loop serves every mode (SRS 2.2). For now: Video mode, which shows and
-records the overlay and the required commands for a recorded FPV video
-(assignment requirement 2a).
+The same loop serves every mode (SRS 2.2): Video mode (a recorded FPV video: the overlay and the
+required commands, assignment requirement 2a), Simulation mode, and Real car mode (the car's
+video over RTSP, commands over UDP, as the course's starting point connects to it; D44).
 """
 from __future__ import annotations
 
@@ -189,3 +189,164 @@ def _resolve(path: str):
     from .config import ROOT
     p = Path(path)
     return p if p.is_absolute() or p.exists() else ROOT / p
+
+
+# ---------------------------------------------------------------- Real car mode
+CAR_KEYS = """Keys (click the video window first; English keyboard layout):
+  G          go: start driving (the car waits, stopped, until then)
+  SPACE      stop (G to go again)
+  Q / ESC    quit (stops the car first)
+ manual mode only (python run.py car --manual), to check directions and trim:
+  A / D      steer left / right    C  straight
+  W / S      more / less speed      X  stop + straight"""
+
+
+def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | None = None,
+            record: bool = True, duration: float | None = None, go: bool = False,
+            dry_run: bool = False) -> dict:
+    """Drive the real car (SRS 2.2, Real car mode; D44): the car's RTSP video in, UDP commands out,
+    exactly as the course's starting point connects to it, with our perception and controller.
+
+    mode: "auto"      drive autonomously;
+          "calibrate" the calibration drive (D42): steering on the line, the throttle test schedule;
+                      at the end the car stops and its fitted numbers are printed and saved;
+          "manual"    keyboard driving (as in the starting point), with the overlay and recording.
+    source / link: for tests (a recorded video, a dry-run link). dry_run: no packets are sent.
+    Safety (FR-7): the car starts stopped and waits for G; it stops when no new frame has come
+    for `car.video_timeout` seconds, when processing fails, and always on exit.
+    """
+    from .car import CarLink
+    from .sources import RtspSource
+
+    car_cfg = cfg.get("car", {})
+    own_source = source is None
+    src = source or RtspSource(car_cfg.get("video_url", "rtsp://172.16.11.1/live/ch00_1"))
+    link = link or CarLink(car_cfg, dry_run=dry_run)
+    link.start()
+    cam = load_profile(cfg.get("camera_profile", "auto"), *src.size)
+    perception = Perception(cam, cfg.get("perception"))
+    controller = Controller(ControlParams.from_dict(cfg.get("control")))
+    drive = None
+    if mode == "calibrate":
+        from .car_calibration import CalibrationDrive
+        drive = CalibrationDrive(controller)
+        duration = drive.duration if duration is None else min(duration, drive.duration)
+    show = cfg.get("show_window", True) if show is None else show
+    debug = cfg.get("debug_overlay", False)
+    rec = Recorder(cfg.get("recordings_folder", "runs"), src.fps, name=f"car_{mode}") if record else None
+    timeout = float(car_cfg.get("video_timeout", 0.5))
+    manual_wheel, manual_speed = 50.0, 0.0
+    step_wheel, step_speed = float(car_cfg.get("manual_wheel_step", 10)), float(car_cfg.get("manual_speed_step", 5))
+
+    driving = bool(go)
+    t_go = None
+    last_t = None
+    last_new = time.monotonic()
+    times, sources_seen = [], []
+    stopped_reason = "quit"
+    print(CAR_KEYS)
+    try:
+        while True:
+            ok, frame, t = src.read()
+            if not ok:
+                stopped_reason = "video ended"
+                break
+            is_new = getattr(src, "is_new", True)
+            now = time.monotonic()
+            if not is_new:
+                if now - last_new > timeout:             # no video: stop at once (FR-7)
+                    link.stop_car()
+                time.sleep(0.002)
+                key = cv2.waitKey(1) & 0xFF if show else 255
+                if key in (ord("q"), 27):
+                    break
+                continue
+            last_new = now
+            ft = getattr(src, "frame_time", t)
+            dt = ft - last_t if last_t is not None else 1.0 / src.fps
+            last_t = ft
+            dt = dt if 0 < dt < 1.0 else 1.0 / src.fps
+
+            t0 = time.perf_counter()
+            view = perception.process(frame, dt)
+            if driving and t_go is None:
+                t_go = ft
+            run_t = (ft - t_go) if t_go is not None else 0.0
+            if mode == "calibrate" and driving:
+                cmd = drive.step(view, dt, run_t)
+            else:
+                cmd = controller.step(view, dt)
+            times.append(time.perf_counter() - t0)
+            sources_seen.append(view.source)
+
+            if mode == "manual":
+                wheel, speed = manual_wheel, manual_speed if driving else 0.0
+            elif driving:
+                wheel, speed = cmd.wheel, cmd.speed
+            else:
+                wheel, speed = 50.0, 0.0
+                controller.reset()                       # start fresh when G is pressed
+            link.send(wheel, speed)
+
+            if rec or show:
+                cmd.wheel, cmd.speed = wheel, speed      # the overlay shows what was sent
+                over = draw_overlay(frame, cam, view, cmd, debug=debug)
+                state = {"auto": "DRIVING", "calibrate": "CALIBRATING", "manual": "MANUAL"}[mode] \
+                    if driving else "STOPPED - press G"
+                cv2.putText(over, state, (10, over.shape[0] - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 4)
+                cv2.putText(over, state, (10, over.shape[0] - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
+                            (60, 220, 60) if driving else (0, 0, 255), 2)
+                if rec:
+                    rec.write(ft, src.index, frame, over, wheel, speed, dt, view.moved, view.turned)
+                if show:
+                    cv2.imshow("Amazing Race - real car (G go, SPACE stop, Q quit)", over)
+                    key = cv2.waitKey(1) & 0xFF
+                    if key in (ord("q"), 27):
+                        break
+                    if key == ord("g"):
+                        driving = True
+                    elif key == ord(" "):
+                        driving, t_go = False, None
+                        link.stop_car()
+                    elif mode == "manual":
+                        if key == ord("a"):
+                            manual_wheel = max(0.0, manual_wheel - step_wheel)
+                        elif key == ord("d"):
+                            manual_wheel = min(100.0, manual_wheel + step_wheel)
+                        elif key == ord("c"):
+                            manual_wheel = 50.0
+                        elif key == ord("w"):
+                            manual_speed = min(100.0, manual_speed + step_speed)
+                        elif key == ord("s"):
+                            manual_speed = max(0.0, manual_speed - step_speed)
+                        elif key == ord("x"):
+                            manual_wheel, manual_speed = 50.0, 0.0
+            if duration is not None and t_go is not None and run_t >= duration:
+                stopped_reason = "time up"
+                break
+    except Exception:
+        link.stop_car()                                  # processing failed: stop first (FR-7)
+        raise
+    finally:
+        link.close()                                     # 10 x stop + straight (starting point)
+        if own_source:
+            src.close()
+        if rec:
+            rec.close()
+        if show:
+            cv2.destroyAllWindows()
+
+    out = {"mode": mode, "frames": len(sources_seen), "stopped": stopped_reason,
+           "lost_frames": getattr(src, "lost", 0), "packets_sent": link.sent,
+           "median_ms": float(np.median(np.array(times) * 1000)) if times else 0.0,
+           "no_line_pct": round(100 * sources_seen.count("none") / max(len(sources_seen), 1), 1),
+           "folder": str(rec.folder) if rec else None}
+    if mode == "calibrate" and drive is not None and drive.log:
+        import json
+        from .car_calibration import fit, settings_from
+        fitted = fit(drive.log, wheelbase=cfg.get("control", {}).get("wheelbase", 1.375))
+        out["calibration"] = fitted
+        out["settings"] = settings_from(fitted)
+        if rec:
+            (rec.folder / "calibration.json").write_text(json.dumps(out["settings"] | {"fit": fitted}, indent=1))
+    return out

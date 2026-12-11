@@ -7,6 +7,10 @@ Usage:
     python run.py sim                                  drive the simulated car on random track 0
     python run.py sim --seed 5 --style dark --fast     another track, as fast as possible
     python run.py sim --track tracks/board1.yaml       the real white board #1
+    python run.py car                                  drive the real car (G go, SPACE stop, Q quit)
+    python run.py car --calibrate                      the calibration drive: measures the car (D42)
+    python run.py car --manual                         keyboard driving, to check directions and trim
+    python run.py car --dry-run --video run.mp4        the real-car loop on a video, nothing sent
 """
 from __future__ import annotations
 
@@ -14,7 +18,7 @@ import argparse
 import sys
 
 from racer.config import load_config
-from racer.pipeline import run_sim, run_video
+from racer.pipeline import run_car, run_sim, run_video
 
 
 def main(argv=None) -> int:
@@ -40,6 +44,19 @@ def main(argv=None) -> int:
     s.add_argument("--no-record", action="store_true", help="do not save the run")
     s.add_argument("--debug", action="store_true", help="show the bird's-eye view and status text")
     s.add_argument("--keep-going", action="store_true", help="do not stop when the car leaves the track")
+
+    c = sub.add_parser("car", help="drive the real car (video over RTSP, commands over UDP, as in the "
+                                    "course's starting point)")
+    c.add_argument("--calibrate", action="store_true", help="the calibration drive: measures the car (D42)")
+    c.add_argument("--manual", action="store_true", help="keyboard driving (A/D steer, W/S speed, X stop)")
+    c.add_argument("--go", action="store_true", help="start driving at once (default: wait for G)")
+    c.add_argument("--duration", type=float, default=None, help="stop after this many seconds of driving")
+    c.add_argument("--dry-run", action="store_true", help="send nothing to the car")
+    c.add_argument("--video", default=None, help="a recorded video instead of the car's stream (with --dry-run)")
+    c.add_argument("--profile", default=None, help="camera profile file (default: auto)")
+    c.add_argument("--no-window", action="store_true", help="do not open a window")
+    c.add_argument("--no-record", action="store_true", help="do not save the run")
+    c.add_argument("--debug", action="store_true", help="show the bird's-eye view and status text")
 
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
@@ -74,6 +91,28 @@ def main(argv=None) -> int:
         print(f"Distance from the center line: mean {r['mean_offset']}, max {r['max_offset']} "
               f"(road width {r['road_width']}, camera heights)")
         print(f"No line seen in {r['no_line_pct']}% of frames.  Processing {r['median_ms']:.1f} ms per frame")
+        if r["folder"]:
+            print(f"Saved to: {r['folder']}")
+    if args.mode == "car":
+        if args.profile:
+            cfg["camera_profile"] = args.profile
+        if args.debug:
+            cfg["debug_overlay"] = True
+        source = None
+        if args.video:
+            from racer.sources import VideoFileSource
+            source = VideoFileSource(args.video)
+        mode = "calibrate" if args.calibrate else ("manual" if args.manual else "auto")
+        r = run_car(cfg, mode, source=source, show=False if args.no_window else None,
+                    record=not args.no_record, duration=args.duration, go=args.go,
+                    dry_run=args.dry_run or bool(args.video))
+        print(f"Stopped ({r['stopped']}). Frames: {r['frames']}, lost frames: {r['lost_frames']}, "
+              f"packets sent: {r['packets_sent']}, processing {r['median_ms']:.1f} ms per frame, "
+              f"no line in {r['no_line_pct']}% of frames")
+        if "settings" in r:
+            import yaml
+            print("\nThe car's numbers (copy into config.yaml):")
+            print(yaml.safe_dump(r["settings"], sort_keys=False))
         if r["folder"]:
             print(f"Saved to: {r['folder']}")
     return 0

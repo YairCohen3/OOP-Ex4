@@ -7,10 +7,20 @@ recordings_folder: runs     # each run gets its own folder here (FR-6)
 show_window: true           # show the overlay while running
 debug_overlay: false        # true: also show the bird's-eye view, rays to the dashes and status text
 
-car:                        # the real car (from the course's starting point)
+car:                        # the real car: connected exactly as in the course's starting point (D44)
   ip: 172.16.11.1
-  control_port: 23458
+  control_port: 23458         # UDP: 16-byte drive packets
   video_url: rtsp://172.16.11.1/live/ch00_1
+  send_hz: 20                 # the current command is re-sent this often (heartbeat)
+  video_timeout: 0.5          # seconds without a new frame: stop the car
+  # packet bytes (starting point: 0x80 straight / stopped, 0x40 and 0xC0 full lock, 0x8A gentle forward)
+  steer_center: 0x80          # straight; adjust if the car pulls to one side (see --calibrate)
+  steer_left: 0x40            # Wheel 0% (swap with steer_right if the car turns the wrong way)
+  steer_right: 0xC0           # Wheel 100%
+  throttle_stop: 0x80
+  throttle_full: 0xFF         # Speed 100%
+  manual_wheel_step: 10       # --manual: Wheel % per key press
+  manual_speed_step: 5        # --manual: Speed % per key press
 
 perception:
   min_contrast: 22          # minimum color difference between road and markings

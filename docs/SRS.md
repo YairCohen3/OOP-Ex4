@@ -86,6 +86,7 @@ Only the source and the command output change.
   all contrasting with the road. Colors, widths and shapes may vary.
 - A2: The mat lies on the floor indoors. It may have small waves and wrinkles, and lighting may cause glare.
 - A3: The car follows the starting point's protocol: video over RTSP, commands as UDP packets.
+  *Confirmed by the operator (2026-12-11); implemented in `racer/car/link.py` and `racer/sources` (D44).*
   The address, port and video URL may differ between cars, so they are configurable.
 - A4: The camera is fixed to the car. Its height and tilt do not change during a run.
 - A5: The car is a 1/64-scale FPV mini car with a roof WiFi camera (decision D20). The race board is not yet known. The sample videos show two video formats

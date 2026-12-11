@@ -23,15 +23,22 @@ these steps replace the guesses with our car's own.
       stretch of a board and run the floor fit (`tools/calibrate.py`, decision D24). Result: `profiles/<car>.yaml`.
 
 ## 3. Sending commands
-- [ ] How Wheel % and Speed % reach the car (the app's WiFi protocol, or a transmitter). This is still open.
-- [ ] Check the direction: Wheel 0% must be full left, 100% full right; Speed 0% must stop.
+Exactly as the course's starting point: UDP packets to 172.16.11.1:23458, video from rtsp://172.16.11.1/live/ch00_1 (D44).
+- [ ] Join the car's WiFi; open the RTSP URL in VLC first (if VLC shows nothing, it is the network, not our code).
+- [ ] `python run.py car --manual`, car lifted off the floor or in an open space: G, then A / D / W / S / X.
+- [ ] Check the directions: A (Wheel down) must turn left, W must drive forward. If the steering is reversed, swap
+      `car: steer_left` and `steer_right`; if the car drives backward, set `throttle_full` below 0x80 (e.g. 0x00).
+- [ ] Straight ahead: with Wheel 50% (C), does it drive straight? If not, adjust `car: steer_center` (or leave it to
+      the calibration drive, which measures the straight-ahead Wheel %).
 
 ## 4. The calibration drive (about 30 s)
 The car follows the line with its normal steering while the throttle runs a test schedule: a slow ramp until
 the car starts to move, then steps above that point and some coasting (`racer/car_calibration.py`).
 Every frame is logged with its odometry (any recorded run's `commands.csv` has the columns).
-- [ ] Run it on a board, with the car on the line.
-- [ ] `python tools/calibrate_car.py fit runs/<folder>/commands.csv`
+- [ ] Put the car on the line on a board, `python run.py car --calibrate`, press G. It stops by itself after about 25 s
+      and prints the car's numbers (also saved as `calibration.json` in the run's folder). It may leave the track in the
+      faster steps; that is fine for this drive.
+- [ ] Or fit any recorded drive later: `python tools/calibrate_car.py fit runs/<folder>/commands.csv`
 - [ ] Copy the printed settings into `config.yaml` (`control:` and `sim: car:`): tightest turn each way,
       straight-ahead Wheel %, total delay, top speed, dead zone, motor time constant.
 
@@ -45,7 +52,8 @@ tyre slip and the gyro).
       about 25-26 cm; the friend's report found the left side wider on some cars). Compare with step 4.
 
 ## 6. First drives
-- [ ] Start with `control: max_speed` low (3 camera heights per second, about 10 cm/s), on board 1.
+- [ ] `python run.py car`, G to go, SPACE to stop, Q to quit. Start with `control: max_speed` low (3 camera heights
+      per second, about 10 cm/s), on board 1.
 - [ ] Record every run (`runs/`): the overlay video shows what the car saw and decided.
 - [ ] Raise the speed step by step while there are no exits.
 

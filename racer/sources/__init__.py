@@ -38,28 +38,89 @@ class VideoFileSource:
 
 
 class RtspSource:
-    """The real car's camera stream (Real car mode). Time comes from the clock."""
+    """The real car's camera stream over RTSP (Real car mode), as in the course's starting point
+    (cv2.VideoCapture on rtsp://172.16.11.1/live/ch00_1, buffer of 1 frame).
 
-    def __init__(self, url: str):
+    A reader thread takes every frame as it arrives and keeps only the newest, so the control
+    loop never works on an old frame that waited in a queue. read() returns the newest frame and
+    whether it is new since the last read (`is_new`); `frame_time` is when it was taken: the
+    stream's own timestamp when it gives one, otherwise its arrival time (D41: time between
+    frames is what speed is measured over).
+    """
+
+    def __init__(self, url: str, open_timeout: float = 10.0):
+        import threading
         self.url = url
         self.cap = cv2.VideoCapture(url)
         if not self.cap.isOpened():
             raise ConnectionError(f"Cannot open the car's video stream: {url}")
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # always the newest frame
         fps = self.cap.get(cv2.CAP_PROP_FPS)
-        self.fps = fps if fps and 1 <= fps <= 120 else 25.0
+        self.fps = fps if fps and 1 <= fps <= 120 else 20.0
         self.size = (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
                      int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
         self.index = -1
         self.t0 = time.monotonic()
         self.live = True
+        self.is_new = False
+        self.frame_time = None
+        self.last_arrival = None          # monotonic time the newest frame arrived
+        self.lost = 0                     # frames the stream skipped (by its timestamps)
+        self._latest = None               # (seq, frame, frame_time, arrival)
+        self._seq_read = -1
+        self._lock = threading.Lock()
+        self._running = True
+        self._pts0 = None
+        self._thread = threading.Thread(target=self._reader, name="rtsp-reader", daemon=True)
+        self._thread.start()
+        t_end = time.monotonic() + open_timeout
+        while self._latest is None and time.monotonic() < t_end and self._running:
+            time.sleep(0.01)
+        if self._latest is None:
+            self.close()
+            raise ConnectionError(f"No video from the car's stream within {open_timeout:.0f} s: {url}")
+
+    def _reader(self):
+        seq = 0
+        while self._running:
+            ok, frame = self.cap.read()
+            now = time.monotonic()
+            if not ok:
+                self._running = False
+                break
+            pts = self.cap.get(cv2.CAP_PROP_POS_MSEC)
+            if pts and pts > 0:               # the stream's own timestamp: when it was taken
+                if self._pts0 is None:
+                    self._pts0 = (pts / 1000.0, now - self.t0)
+                t = self._pts0[1] + pts / 1000.0 - self._pts0[0]
+            else:
+                t = now - self.t0
+            with self._lock:
+                self._latest = (seq, frame, t, now)
+            seq += 1
 
     def read(self):
-        ok, frame = self.cap.read()
-        if not ok:
+        with self._lock:
+            latest = self._latest
+        if latest is None:
             return False, None, None
-        self.index += 1
-        return True, frame, time.monotonic() - self.t0
+        seq, frame, t, arrival = latest
+        self.is_new = seq != self._seq_read
+        if self.is_new:
+            if self._seq_read >= 0 and seq > self._seq_read + 1:
+                self.lost += seq - self._seq_read - 1      # frames the loop never saw
+            self._seq_read = seq
+            self.index += 1
+            self.frame_time = t
+            self.last_arrival = arrival
+        return True, frame, t
+
+    @property
+    def alive(self) -> bool:
+        return self._running
 
     def close(self):
+        self._running = False
+        if getattr(self, "_thread", None) is not None and self._thread.is_alive():
+            self._thread.join(timeout=1.0)
         self.cap.release()

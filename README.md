@@ -157,7 +157,17 @@ python tools/train.py
 ```
 It saves `trained/control.yaml`, which is then used automatically instead of the values in `config.yaml`.
 Delete that file to go back to the hand-set values.
-### 5. Real car *(coming)*
+### 5. Real car
+Connected exactly as in the course's starting point (video over RTSP, commands as UDP packets; D44). Join the car's
+WiFi, then:
+```
+python run.py car --manual        keyboard driving: check directions and trim (A/D steer, W/S speed, X stop)
+python run.py car --calibrate     the calibration drive: prints the car's numbers for config.yaml (D42)
+python run.py car                 autonomous: G go, SPACE stop, Q quit
+python run.py car --dry-run --video runs/<folder>/original.mp4    the same loop on a video, nothing sent
+```
+The car waits, stopped, until G; it stops when the video stops for 0.5 s and on every exit. Addresses, ports and the
+packet bytes are in `config.yaml` (`car:`). The full first-day checklist: [docs/car_day.md](docs/car_day.md).
 Notes for race day, from the hardware report:
 - Keep the laptop on its charger (power saving adds video delay).
 - Choose the driving direction on the board: the software works the same both ways.
