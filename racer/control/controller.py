@@ -113,6 +113,11 @@ class ControlParams:
     floor_guard: bool = True        # the floor beyond the board ahead: turn away, then stop (D54)
     floor_slow: float = 0.15        # share of floor straight ahead from which to turn away and crawl
     floor_stop: float = 0.6         # ...and at which to stop: driving off the board ends everything
+    reverse_escape: bool = False    # stopped before the board's border: back up, then drive away (D56; measured, off)
+    reverse_pct: float = 70.0       # Speed % backward (the car backs up slowly)
+    reverse_time: float = 1.5       # s backing up, at most
+    escape_out_time: float = 1.5    # s driving away at full lock, at a crawl, after backing up
+    escape_tries: int = 4           # then it stays stopped
     turn_latch: bool = False        # in a turn, only a steady seen line may steer the other way (D50: measured, worse)
     latch_frames: int = 4           # frames in a row the dashes must ask for the other way
     latch_margin: float = 5.0       # Wheel % past straight that counts as the other way
@@ -203,6 +208,9 @@ class Controller:
 
     def reset(self):
         self.other_frames = 0
+        self.escape = None                # the reverse maneuver in progress (D56)
+        self.escapes = 0
+        self.normal_time = 0.0
         self.wheel = 50.0
         self.speed = 0.0                  # Speed % sent
         self.integral = 0.0 if self.p.feedforward else self.p.start_output
@@ -298,6 +306,34 @@ class Controller:
                 self.floor = max(0.0, self.floor - p.stall_decay * dt)
         return max(speed_goal, self.floor) if v_target > 0.3 else speed_goal
 
+    def _escape(self, fl, dt, turn, cmd):
+        """The reverse maneuver (D56), once the car has stopped before the board's border: back up
+        with the wheels turned the other way (the nose swings away from the border), then drive off at
+        full lock away from it, at a crawl. If the border is close ahead again, it starts over."""
+        p, e = self.p, self.escape
+        e["t"] += dt
+        away = e["away"]
+        ahead = fl[0] if fl is not None else 0.0
+        if e["phase"] == "stop":
+            cmd.limit = "escape: stop"
+            if e["t"] > 0.4:
+                e["phase"], e["t"] = "back", 0.0
+            return self.wheel, 0.0
+        if e["phase"] == "back":
+            cmd.limit = "escape: back"
+            if e["t"] > p.reverse_time or (e["t"] > 0.6 and ahead < p.floor_slow):
+                e["phase"], e["t"] = "out", 0.0
+                self.speed = 0.0
+            return 50.0 - 50.0 * away, -p.reverse_pct
+        cmd.limit = "escape: out"                                    # driving away
+        if ahead >= p.floor_stop:                                    # the border again: start over
+            self.escape = None
+            return self.wheel, 0.0
+        if e["t"] > p.escape_out_time and ahead < p.floor_slow:
+            self.escape = None
+        crawl = max(self.moving_pct or 0.0, self.ff_zero + p.recovery_margin)
+        return 50.0 + 50.0 * away, crawl
+
     def motion_hint(self, dt: float):
         """How far the car moved and turned over the last frame, by its own model (D48): the
         speed measured last, and the curvature of the Wheel % it was given. For the line memory
@@ -305,7 +341,7 @@ class Controller:
         turn the steering goes on changing after the last measurement, and the turn it makes then
         is the one that matters. None until a speed was measured."""
         v = self.meter.value
-        if v is None or dt <= 0:
+        if v is None or dt <= 0 or self.escape is not None or self.speed < 0:
             return None
         d = v * dt
         return d, d * self._kappa_of(self.wheel)
@@ -411,7 +447,7 @@ class Controller:
             speed_goal = self._no_stall(speed_goal, v_target, v_meas, dt, getattr(view, "still", None))
             # learn the Speed % that keeps the car rolling slowly (the motor's real dead zone, with
             # the friction of this car on this board): seen while it rolls at a low, steady speed
-            if v_meas is not None and 0.5 < v_meas < 3.0:
+            if v_meas is not None and 0.5 < v_meas < 3.0 and self.escape is None:
                 self.moving_pct = self.speed if self.moving_pct is None else \
                     0.9 * self.moving_pct + 0.1 * self.speed
             # never let the throttle fall below it while the car should be moving: below it the car
@@ -490,12 +526,24 @@ class Controller:
         # Off the board the car cannot climb back: turn away from it at full lock, at a crawl; if it is
         # close and straight ahead, stop - a stopped car can still be saved, a fallen one cannot
         fl = getattr(view, "floor", None) if view is not None else None
-        if p.floor_guard and fl is not None and fl[0] > p.floor_slow:
+        if self.escape is None and has_line and getattr(view, "source", "") == "dashes":
+            self.normal_time += dt
+            if self.normal_time > 5.0:                     # driving normally again: the tries come back
+                self.escapes = 0
+        else:
+            self.normal_time = 0.0
+        if self.escape is not None:
+            wheel_goal, speed_goal = self._escape(fl, dt, getattr(view, "turn", 0) if view is not None else 0, cmd)
+        elif p.floor_guard and fl is not None and fl[0] > p.floor_slow:
             away = -1.0 if fl[2] > fl[1] else 1.0              # more floor on the right: turn left
             wheel_goal = 50.0 + 50.0 * away
             if fl[0] >= p.floor_stop:
                 speed_goal, cmd.limit = 0.0, "floor stop"
                 self.speed = 0.0
+                if p.reverse_escape and self.escapes < p.escape_tries:
+                    turn = getattr(view, "turn", 0) if view is not None else 0
+                    self.escape = {"phase": "stop", "t": 0.0, "away": float(turn) if turn else away}
+                    self.escapes += 1
             else:
                 crawl = max(self.moving_pct or 0.0, self.ff_zero) if self.moving_pct else self.ff_zero + p.recovery_margin
                 speed_goal, cmd.limit = min(speed_goal, crawl), "floor"
@@ -512,7 +560,7 @@ class Controller:
                 self.wheel = 50.0
                 self.integral = 0.0 if p.feedforward else p.start_output
         cmd.wheel = float(np.clip(round(self.wheel, 1), 0, 100))
-        cmd.speed = float(np.clip(round(self.speed, 1), 0, 100))
+        cmd.speed = float(np.clip(round(self.speed, 1), -100, 100))     # < 0: backward (D56)
         self.wheel_history.append(cmd.wheel)
         self.speed_history.append(cmd.speed)
         return cmd

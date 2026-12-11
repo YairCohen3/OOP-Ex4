@@ -147,3 +147,16 @@ def test_driving_off_the_board_ends_the_run_and_leaving_the_lane_does_not():
     lo, hi = np.asarray(tr.origin), np.asarray(tr.canvas_size) - np.asarray(tr.origin)
     assert tr.on_board(tr.center).all()                       # the road is on the board
     assert not tr.on_board(np.array([lo - 0.1])).any() and not tr.on_board(np.array([hi + 0.1])).any()
+
+
+def test_backing_up_is_slow_and_turns_the_nose_the_other_way():
+    """D56: backward at a share of the forward top speed; wheels right swing the nose left."""
+    from racer.sim.vehicle import Vehicle, VehicleParams
+    v = Vehicle(VehicleParams(reverse_share=0.35)); v.reset(0, 0, 0)
+    for _ in range(500):
+        v.step(100, -70, 0.004)
+    assert v.x < 0 and v.psi < 0                               # went back, nose to the left
+    assert abs(v.vx) < 0.4 * VehicleParams().top_speed
+    for _ in range(500):
+        v.step(50, 40, 0.004)
+    assert v.vx > 0                                            # and forward again

@@ -58,6 +58,7 @@ class CommandMap:
         self.right = int(c.get("steer_right", 0xC0))         # Wheel 100%
         self.stop = int(c.get("throttle_stop", 0x80))
         self.full = int(c.get("throttle_full", 0xFF))        # Speed 100% (0x8A = "gentle")
+        self.back = int(c.get("throttle_reverse_full", 0x00))  # Speed -100%: backward (D56; check on car day)
 
     def to_bytes(self, wheel: float, speed: float) -> tuple[int, int]:
         w = max(0.0, min(100.0, float(wheel)))
@@ -65,8 +66,11 @@ class CommandMap:
             steer = self.center + (self.right - self.center) * (w - 50.0) / 50.0
         else:
             steer = self.center + (self.left - self.center) * (50.0 - w) / 50.0
-        s = max(0.0, min(100.0, float(speed)))
-        throttle = self.stop + (self.full - self.stop) * s / 100.0
+        s = max(-100.0, min(100.0, float(speed)))
+        if s >= 0:
+            throttle = self.stop + (self.full - self.stop) * s / 100.0
+        else:                                               # backward (D56)
+            throttle = self.stop + (self.back - self.stop) * (-s) / 100.0
         return int(round(steer)), int(round(throttle))
 
 

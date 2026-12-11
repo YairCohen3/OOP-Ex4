@@ -58,6 +58,7 @@ class Perception:
         self.board_lab = None                                         # the board's color, learned on the track
         self.floor_seen = 0.0             # how often "floor" is seen beside the road while on it (D55)
         self.floor_ok = True              # the floor test is trusted on this board
+        self.floor_check = p.get("floor_check", "any")   # "any": floor on any side counts; "both": both sides
         self._floor_raw = (0.0, 0.0, 0.0)
         self.dash_surround = float(p.get("dash_surround", 0.0))      # D51
         self.use_motion_hint = bool(p.get("use_motion_hint", False))  # D48
@@ -157,11 +158,12 @@ class Perception:
                     0.98 * self.board_lab + 0.02 * np.asarray(self.road.lab, np.float32)
                 self.road.anchor, self.road.anchor_max = self.board_lab, self.floor_contrast
                 # self-check (D55): on the road, with the line seen well, real floor beside the car is
-                # rare (only where the track runs near the board's border). If "floor" is seen there most
+                # rare (only where the track runs near the board's border). If it is seen so most
                 # of the time, the board around the road is simply another color than the road (some
                 # boards are): the floor test means nothing here and is switched off, and back on if
                 # that changes
-                seen_now = 1.0 if max(self._floor_raw) > 0.3 else 0.0
+                seen_now = 1.0 if (max(self._floor_raw) if self.floor_check == "any" else
+                                   min(self._floor_raw[1], self._floor_raw[2])) > 0.3 else 0.0
                 self.floor_seen += 0.03 * (seen_now - self.floor_seen)
                 self.floor_ok = self.floor_seen < 0.5
             if len(chain) >= 4:            # a long, regular chain: learn the dash size from it

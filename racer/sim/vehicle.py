@@ -65,6 +65,7 @@ class VehicleParams:
     top_speed: float = 0.83          # m/s at Speed 100% with a full battery (the fast mode)
     accel_time: float = 0.35         # s: motor time constant m v0 / F_stall
     dead_zone: float = 0.12          # throttle share that does not move the car
+    reverse_share: float = 0.35      # backward top speed as a share of the forward one (slow, D56)
     motor_brake: float = 0.3         # braking when driven slower than it rolls (0 = coast)
     rolling: float = 0.05            # rolling resistance + drivetrain friction coefficient
     drag_area: float = 3.8e-4        # Cd x frontal area, m^2
@@ -144,6 +145,28 @@ class Vehicle:
         fz_f = m * G * lr / L - m * self.ax * p.cg_height / L
         fz_r = m * G * lf / L + m * self.ax * p.cg_height / L
         fz_f, fz_r = max(fz_f, 0.1 * m * G), max(fz_r, 0.1 * m * G)
+
+        # backward (D56): slow, so the kinematic model is enough; the motor runs the other way at
+        # reverse_share of its forward top speed, with the same dead zone and time constant
+        if speed_pct < 0 or self.vx < 0:
+            u = -speed_pct / 100.0
+            u_eff = (u - p.dead_zone) / (1.0 - p.dead_zone) if u > p.dead_zone else 0.0
+            target = -u_eff * p.reverse_share * p.top_speed
+            vx = self.vx + (target - self.vx) * min(1.0, h / max(p.accel_time, 1e-3))
+            if speed_pct >= 0 or abs(vx) < 1e-4:
+                vx = min(vx, 0.0) if speed_pct < 0 else min(0.0, vx + 3.0 * h)    # stops quickly
+            self.vx = vx
+            beta = math.atan(lr / L * math.tan(d))
+            self.vy = self.vx * math.tan(beta)
+            self.r = self.vx * math.cos(beta) * math.tan(d) / L
+            self.ax, self.ay = 0.0, self.vx * self.r
+            self.front_slide = self.rear_slide = False
+            c, s_ = math.cos(self.psi), math.sin(self.psi)
+            self.x += (self.vx * c - self.vy * s_) * h
+            self.y += (self.vx * s_ + self.vy * c) * h
+            self.psi += self.r * h
+            self.t += h
+            return
 
         # longitudinal: motor (limited by the rear tyres' grip), rolling and air resistance
         fx = self._drive_force(speed_pct)

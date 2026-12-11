@@ -11,6 +11,9 @@
         (laps with no exit in them; D49). The better one is kept in trained/control.yaml (the old file is
         kept as trained/control_before_car_day.yaml).
 
+Backing up (D56): in manual mode, S below 0 drives backward; at Speed -70% measure how far the car goes in 2 s
+and give --reverse-cm-s (cm per second).
+
 The circles: drive full lock at a slow, constant Speed % and measure the diameter of the circle drawn by the
 middle of the car (between the axles), in cm, once each way. They are more exact than the calibration drive's
 estimate of the tightest turn, so they replace it.
@@ -64,6 +67,14 @@ def measure(args) -> dict:
             control[f"max_steer_{side}_deg"] = car[f"max_steer_{side}_deg"] = deg
     if args.latency is not None:
         control["latency"] = car["latency"] = args.latency
+    if args.reverse_cm_s:                  # backing up (D56): distance in 2 s at Speed -70%, measured
+        top = float(car.get("max_speed", cfg.get("control", {}).get("ff_top_speed", 26.0)))   # camera heights / s
+        v_back = args.reverse_cm_s / CM_PER_UNIT
+        dz = float(car.get("min_speed_pct", 12.0)) / 100
+        u_eff = (0.7 - dz) / (1 - dz)
+        car["reverse_share"] = round(min(1.0, v_back / max(top * u_eff, 1e-6)), 3)
+        # back up for about 3 cm (one camera height): enough to swing away from the border
+        control["reverse_time"] = round(min(3.0, max(0.6, 1.0 / max(v_back, 1e-6) + 0.3)), 2)
     if not control and not car:
         sys.exit("Nothing measured: give --calibration and/or --circle-left / --circle-right.")
     car["wheelbase"] = wheelbase
@@ -218,6 +229,7 @@ def main():
     m.add_argument("--circle-left", type=float, help="diameter of the full-lock circle to the left, cm")
     m.add_argument("--circle-right", type=float, help="diameter of the full-lock circle to the right, cm")
     m.add_argument("--latency", type=float, help="video delay in seconds, if measured separately")
+    m.add_argument("--reverse-cm-s", type=float, help="backward speed at Speed -70 percent, cm per second (D56)")
     sub.add_parser("boards", help="can our car get round the boards; which direction to drive")
     t = sub.add_parser("tune", help="retune for our car and keep the better settings")
     t.add_argument("--rounds", type=int, default=3)

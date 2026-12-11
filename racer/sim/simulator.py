@@ -43,6 +43,7 @@ class CarParams:
     wheel_track: float = 0.84       # distance between left and right wheels
     latency: float = 0.18           # video delay, seconds
     min_speed_pct: float = 12.0     # motor dead zone, Speed %
+    reverse_share: float = 0.35     # backward top speed / forward top speed ("possible but slow", D56)
     # physics (D41), SI
     model: str = "dynamic"          # "dynamic" (tyres, motor, mass) or "kinematic" (the old model)
     mass: float = 0.034
@@ -83,6 +84,7 @@ class CarParams:
             gyro_gain=self.gyro_gain, mu=self.mu, stiffness_front=self.stiffness_front,
             stiffness_rear=self.stiffness_rear, top_speed=self.max_speed * M_PER_UNIT,
             accel_time=self.speed_tau, dead_zone=self.min_speed_pct / 100.0, motor_brake=self.motor_brake,
+            reverse_share=self.reverse_share,
             rolling=self.rolling, drag_area=self.drag_area, battery=self.battery,
             battery_drain=self.battery_drain)
 
@@ -110,6 +112,7 @@ class CarParams:
                    gyro_gain=rng.uniform(0.005, 0.03) if rng.random() < 0.5 else 0.0,
                    motor_brake=rng.uniform(0.0, 0.6), rolling=rng.uniform(0.03, 0.08),
                    drag_area=rng.uniform(2.5e-4, 5e-4), battery=rng.uniform(0.85, 1.0),
+                   reverse_share=rng.uniform(0.2, 0.5),
                    battery_drain=rng.uniform(0.003, 0.012),
                    latency_jitter=rng.uniform(0.005, 0.04), drop_rate=rng.uniform(0.0, 0.05),
                    freeze_rate=rng.uniform(0.0, 0.06), freeze_time=rng.uniform(0.15, 0.4))
@@ -308,7 +311,7 @@ class Simulator:
         return True, frame, self.t
 
     def send(self, wheel: float, speed: float):
-        self.cmd = (float(np.clip(wheel, 0, 100)), float(np.clip(speed, 0, 100)))
+        self.cmd = (float(np.clip(wheel, 0, 100)), float(np.clip(speed, -100, 100)))   # < 0: backward (D56)
 
     def advance(self, dt: float, substeps: int | None = None):
         c = self.car

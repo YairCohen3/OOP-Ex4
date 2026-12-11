@@ -918,3 +918,28 @@ seen: in the fast simulator, where the line is not lost in turns, that pays; in 
 board as often as without the guard. **Decision:** safety first, as asked: the floor guard with its self-check
 stays, with the settings as they were; the speed-tuned ones are not taken (`tools/safety_tune.py` reruns the
 tuning, e.g. for our car on car day; its result must be checked in the full simulator before use).
+
+### D56: Backing up away from the board's border (built; off by default) (2026-12-11)
+The team found that the car can drive backward, slowly (to be measured on car day). Built:
+- **Simulator:** Speed below 0 drives backward at `reverse_share` of the forward top speed (0.2-0.5 drawn per car;
+  kinematic, it is slow), same dead zone and motor time constant.
+- **Link:** Speed -100..0 maps from `throttle_stop` to `car: throttle_reverse_full` (0x00); manual mode: S below 0.
+- **Controller** (`control: reverse_escape`): when the floor guard stops the car before the border (D54): stop 0.4 s,
+  back up at Speed -70% with the wheels turned the other way (the nose swings away from the border) for up to
+  1.5 s or until the border is out of sight, then drive off at full lock, at a crawl; again if the border is close
+  ahead again, at most 4 times until 5 s of normal driving give the tries back. On board 1 it got the car back on
+  the line and driving where it used to stay stopped.
+- **Car day:** `tools/car_day.py measure --reverse-cm-s` sets the backward speed and how long to back up.
+
+Both sets, 48 x 60 s (full simulator):
+| | Laps/min | Drove off the board | On the boards: laps/min | On the boards: drove off | Lap < 60 s clean |
+|---|---|---|---|---|---|
+| No floor guard (D48) | 0.90 | 23 | 0.29 | 19 of 24 | 11 |
+| Floor guard + self-check, stop and stay (D55) | 0.79 | **6** | 0.17 | **4** | 11 |
+| ... + backing up | **0.90** | 16 | **0.42** | 13 | **13** |
+Backing up gives the laps back (on the boards the most of any setting so far) but the car falls off the board
+more often: once back on its way it meets the same tight corners again, while a car that stopped for good takes no
+more risk. Also measured: counting only "floor on both sides" in the self-check left the guard on where the board
+around the road is another color (false stops, more falls); the self-check stays as in D55.
+**Decision:** built and tested, **off by default** (safety first): the team chooses between stop-and-stay (fewest
+falls) and backing up (most laps, fewer falls than without the guard).

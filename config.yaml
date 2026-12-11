@@ -19,6 +19,7 @@ car:                        # the real car: connected exactly as in the course's
   steer_right: 0xC0           # Wheel 100%
   throttle_stop: 0x80
   throttle_full: 0xFF         # Speed 100%
+  throttle_reverse_full: 0x00 # Speed -100%: backward (D56; the car backs up only to get away from the board's border)
   manual_wheel_step: 10       # --manual: Wheel % per key press
   manual_speed_step: 5        # --manual: Speed % per key press
 

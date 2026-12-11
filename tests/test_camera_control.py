@@ -328,3 +328,21 @@ def test_floor_guard_turns_away_and_stops():
     v.floor = (0.9, 0.9, 0.9)
     cmd = c.step(v, 0.05)
     assert cmd.limit == "floor stop" and cmd.speed == 0.0
+
+
+def test_escape_backs_up_then_drives_away():
+    """D56: stopped before the board's border: stop, back up with the wheels the other way, drive off."""
+    from racer.control.controller import Controller, ControlParams
+    from racer.perception.perception import RoadView
+    c = Controller(ControlParams(reverse_escape=True))
+    c.meter.value = 2.0
+    v = RoadView(source="none")
+    v.floor, v.turn = (0.9, 0.5, 0.9), 1                       # border ahead, in a right turn
+    phases = []
+    for _ in range(60):
+        cmd = c.step(v, 0.05)
+        phases.append(cmd.limit)
+        if cmd.limit == "escape: back":
+            assert cmd.wheel < 50 and cmd.speed < 0              # wheels left, backward: nose swings right
+            v.floor = (0.1, 0.0, 0.3)                             # the border falls behind
+    assert "escape: back" in phases and "escape: out" in phases

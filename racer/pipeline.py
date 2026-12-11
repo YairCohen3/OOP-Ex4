@@ -202,7 +202,7 @@ CAR_KEYS = """Keys (click the video window first; English keyboard layout):
   Q / ESC    quit (stops the car first)
  manual mode only (python run.py car --manual), to check directions and trim:
   A / D      steer left / right    C  straight
-  W / S      more / less speed      X  stop + straight"""
+  W / S      more / less speed (S below 0: backward)      X  stop + straight"""
 
 
 def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | None = None,
@@ -322,7 +322,7 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                         elif key == ord("w"):
                             manual_speed = min(100.0, manual_speed + step_speed)
                         elif key == ord("s"):
-                            manual_speed = max(0.0, manual_speed - step_speed)
+                            manual_speed = max(-100.0, manual_speed - step_speed)   # below 0: backward (D56)
                         elif key == ord("x"):
                             manual_wheel, manual_speed = 50.0, 0.0
             if duration is not None and t_go is not None and run_t >= duration:
