@@ -895,3 +895,26 @@ car drives backward (car_day.md step 5); (2) on the random boards whose off-road
 white, road and board alike, as in the "light" style where it saw no false floor.
 **Decision:** on. Next: switch the guard off by itself on a board whose surroundings do not match the road, and
 the reverse maneuver once the real car shows it can drive backward.
+
+### D55: The floor guard checks itself; tuning for speed under the strict rules (2026-12-11)
+**Self-check** (`Perception.floor_ok`): while the line is seen well, how often "floor" shows beside the road is
+followed (a slow average). On a white board, road and board alike, real floor beside the road is rare (only where
+the track runs near the border); if it shows most of the time, the board around the road is simply another color,
+and the floor test is switched off there (and back on if that changes). The dark random board where the guard used
+to stop the car now drives; on board 1 the car still stops before the border.
+The fast simulator now has the floor guard too (the floor's share from the true board outline), so tuning sees it.
+
+**Tuning for speed** (cross-entropy, fast simulator, 48 runs, score = laps/min - 2 x falls per run - 0.1 x
+exits/min, the floor thresholds included): 1.46 -> 2.77 laps/min in fast mode with 1 fall in 48. In the full
+simulator (both sets, 48 x 60 s):
+| | Laps/min | Drove off the board | On the boards: laps/min | On the boards: drove off | Exits/min |
+|---|---|---|---|---|---|
+| No floor guard (D48) | 0.90 | 23 | 0.29 | 19 of 24 | 1.6 |
+| Floor guard (D54) | 0.42 | **2** | 0.13 | **1** | 0.5 |
+| Floor guard + self-check (now) | 0.79 | 6 | 0.17 | 4 | 1.3 |
+| ... + the speed-tuned settings | **1.04** | 22 | 0.50 | 11 | 1.7 |
+The tuned settings brake later and harder before turns and guess less carefully about the part of the line not yet
+seen: in the fast simulator, where the line is not lost in turns, that pays; in the full one the car falls off the
+board as often as without the guard. **Decision:** safety first, as asked: the floor guard with its self-check
+stays, with the settings as they were; the speed-tuned ones are not taken (`tools/safety_tune.py` reruns the
+tuning, e.g. for our car on car day; its result must be checked in the full simulator before use).

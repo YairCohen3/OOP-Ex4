@@ -47,6 +47,12 @@ class FastPerception:
         self.wrong_rate = wrong_rate
         self.use_memory = bool(p.get("use_memory", True))
         self.use_motion_hint = bool(p.get("use_motion_hint", False))
+        self.use_floor = bool(p.get("use_floor", False))
+        g = np.arange(0.0, 1.0001, 0.125)
+        self._floor_grid = {name: np.array([(x0 + (x1 - x0) * a, y0 + (y1 - y0) * b) for a in g for b in g])
+                            for name, (x0, x1, y0, y1) in
+                            {"ahead": (-0.8, 0.8, 1.0, 3.5), "left": (-2.5, -0.8, 1.0, 4.5),
+                             "right": (0.8, 2.5, 1.0, 4.5)}.items()}
         self.memory = LineMemory(rear_axle=p.get("rear_axle", 1.125), max_frames=int(p.get("memory_frames", 20)))
         self.road_width = None
         self.prev_pose = None
@@ -103,6 +109,13 @@ class FastPerception:
             first = view.center[0]
             view.visible_length = float(np.hypot(*first) + np.linalg.norm(np.diff(view.center, axis=0), axis=1).sum())
         view.road_width = self.road_width
+        if self.use_floor:                     # the floor beyond the board, from the truth (D55)
+            cx, cy, h = pose
+            f = np.array([np.cos(h), np.sin(h)])
+            r = np.array([-f[1], f[0]])
+            share = {k: float(1.0 - self.track.on_board(np.array([cx, cy]) + g[:, :1] * r + g[:, 1:] * f).mean())
+                     for k, g in self._floor_grid.items()}
+            view.floor = (share["ahead"], share["left"], share["right"])
         return view
 
     def _line(self, sim, pose, sim_cam):

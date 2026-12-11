@@ -56,6 +56,9 @@ class Perception:
         self.use_floor = bool(p.get("use_floor", False))              # D54
         self.floor_contrast = float(p.get("floor_contrast", 14.0))
         self.board_lab = None                                         # the board's color, learned on the track
+        self.floor_seen = 0.0             # how often "floor" is seen beside the road while on it (D55)
+        self.floor_ok = True              # the floor test is trusted on this board
+        self._floor_raw = (0.0, 0.0, 0.0)
         self.dash_surround = float(p.get("dash_surround", 0.0))      # D51
         self.use_motion_hint = bool(p.get("use_motion_hint", False))  # D48
         self.use_edge_guard = bool(p.get("use_edge_guard", False))    # D47
@@ -120,7 +123,9 @@ class Perception:
         if self.use_floor and self.board_lab is not None:
             lab = cv2.cvtColor(bev_img, cv2.COLOR_BGR2LAB).astype(np.float32)
             is_floor = floor_mask(lab, self.valid, self.board_lab, self.bev, self.floor_contrast)
-            view.floor = floor_ahead(is_floor, self.valid, self.bev)
+            fl = floor_ahead(is_floor, self.valid, self.bev)
+            self._floor_raw = fl
+            view.floor = fl if self.floor_ok else (0.0, 0.0, 0.0)
         # is the car standing still? (the whole picture, not only the line: works without a line)
         # Compared with the picture of about half a second ago, not the last frame: a car rolling
         # slowly on a plain board changes the picture very little from one frame to the next (D45)
@@ -151,6 +156,14 @@ class Perception:
                 self.board_lab = np.array(self.road.lab, np.float32) if self.board_lab is None else \
                     0.98 * self.board_lab + 0.02 * np.asarray(self.road.lab, np.float32)
                 self.road.anchor, self.road.anchor_max = self.board_lab, self.floor_contrast
+                # self-check (D55): on the road, with the line seen well, real floor beside the car is
+                # rare (only where the track runs near the board's border). If "floor" is seen there most
+                # of the time, the board around the road is simply another color than the road (some
+                # boards are): the floor test means nothing here and is switched off, and back on if
+                # that changes
+                seen_now = 1.0 if max(self._floor_raw) > 0.3 else 0.0
+                self.floor_seen += 0.03 * (seen_now - self.floor_seen)
+                self.floor_ok = self.floor_seen < 0.5
             if len(chain) >= 4:            # a long, regular chain: learn the dash size from it
                 a = float(np.median([d.area for d in chain]))
                 ln = float(np.median([d.length for d in chain]))

@@ -18,6 +18,8 @@ VARIANTS = {
     "H_surround90": ({"dash_surround": 0.9}, {}),
     "I_surround80": ({"dash_surround": 0.8}, {}),
     "R_current": ({}, {}),
+    "U_floorcheck": ({}, {}),
+    "T_safe_tuned": ({}, {"max_speed": 7.063, "lat_accel": 31.342, "wheel_rate": 474.291, "min_speed": 1.0, "recovery_speed": 20.564, "speed_kp": 3.085, "speed_ki": 0.5, "slow_down_gain": 4.954, "accel": 205.197, "decel_rate": 11.611, "unknown_factor": 0.5, "mpc_horizon": 0.656, "mpc_switch": 0.401, "mpc_heading": 0.0, "mpc_change": 0.208, "floor_slow": 0.233, "floor_stop": 0.698}),
     "S_floor": ({"use_floor": True}, {"floor_guard": True}),
     "B0_nofilter": ({"dash_surround": 0.0}, {}),
 }
