@@ -60,6 +60,8 @@ def test_set():
 def _job(args):
     mode, cfg, params, track_name, seed, duration, start = args
     track = get_track(track_name)
+    if params and "perception" in params:           # a candidate may change perception settings too
+        cfg = {**cfg, "perception": {**cfg.get("perception", {}), **params["perception"]}}
     if mode == "fast":
         from racer.sim.fast import run_fast
         r = run_fast(cfg, track, seed=seed, duration=duration, params=params, start=start)
@@ -83,6 +85,10 @@ def summarise(results) -> dict:
             "laps_per_min": round(float(lpm.mean()), 3),
             "laps_per_min_clean": round(float(lpm[exits == 0].mean()), 3) if (exits == 0).any() else 0.0,
             "lost": int(sum(r["lost"] for r in results)),
+            "clean_first_lap": int(sum(bool(r.get("clean_lap")) for r in results)),
+            "laps_before_first_exit": round(float(np.mean([
+                sum(1 for t in r.get("lap_times", []) if r["exit_time"] is None or t < r["exit_time"])
+                for r in results])), 2),
             "time_off": round(float(np.mean([r["time_off"] for r in results])), 2)}
 
 
@@ -224,6 +230,8 @@ def main():
     ap.add_argument("--methods", nargs="*", default=None, help="steering/speed pairs, e.g. mpc/profile")
     ap.add_argument("--rounds", type=int, default=5)
     ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--seconds", type=float, default=40.0)
+    ap.add_argument("--tag", default="validate_full")
     args = ap.parse_args()
     cfg = load_config(trained=True)       # shared settings (speed regulator...) from the trained set
     pairs = args.methods or [f"{a}/{b}" for a in STEER_SPACE for b in SPEED_SPACE if a != "stanley"]
@@ -261,19 +269,19 @@ def main():
             cands = {"current default (trained)": load_config()["control"]}
             cands.update({k: tuned[k]["params"] for k in names})
             runs = board_set() + random_set(12)
-            old = OUT / "validate_full.json"
+            old = OUT / f"{args.tag}.json"
             table = json.loads(old.read_text()) if old.exists() else {}
             for name, p in cands.items():
                 if name in table:                   # done before (a stopped validation goes on)
                     continue
                 t0 = time.time()
-                res = evaluate(pool, "full", cfg, p, runs, 40.0)
+                res = evaluate(pool, "full", cfg, p, runs, args.seconds)
                 table[name] = {"boards": summarise(res[:12]), "random": summarise(res[12:]), "all": summarise(res),
                                "runs": res}
                 table[name]["score"] = score(table[name]["all"])
                 print(f"{name:28s} all {table[name]['all']}\n{'':28s} boards {table[name]['boards']}"
                       f"\n{'':28s} random {table[name]['random']}  [{(time.time() - t0) / 60:.0f} min]", flush=True)
-                save("validate_full", table)
+                save(args.tag, table)
         elif args.what == "recovery":
             tuned = load_tuned()
             pair = args.methods[0] if args.methods else max(tuned, key=lambda k: tuned[k]["test_score"]

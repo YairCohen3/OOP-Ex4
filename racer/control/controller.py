@@ -60,12 +60,12 @@ class ControlParams:
     fb_len: float = 2.5             # feedback: settling distance (camera heights)
     fb_zeta: float = 0.8            # feedback: damping
     fb_preview: float = 2.0         # feedback: where the line's curvature is read (camera heights ahead)
-    fb_at: float = 0.5              # feedback: where offset and heading are read (camera heights ahead)
-    mpc_horizon: float = 0.8        # MPC: seconds driven in the model
-    mpc_switch: float = 0.3         # MPC: seconds of the first curvature of a plan
+    fb_at: float = 1.5              # feedback: where offset and heading are read (camera heights ahead)
+    mpc_horizon: float = 1.0        # MPC: seconds driven in the model
+    mpc_switch: float = 0.45        # MPC: seconds of the first curvature of a plan
     mpc_lag: float = 0.09           # MPC: the steering's response time in the model
-    mpc_heading: float = 1.0        # MPC: weight of ending aligned with the line
-    mpc_change: float = 0.2         # MPC: weight of changing the steering
+    mpc_heading: float = 2.0        # MPC: weight of ending aligned with the line
+    mpc_change: float = 0.4         # MPC: weight of changing the steering
     decel_rate: float = 8.0         # profile: how fast the car slows down (camera heights / s²)
     unknown_factor: float = 1.0     # profile: speed past the end of the seen line, x the tightest-turn speed
     # steering (Pure Pursuit)
@@ -96,6 +96,9 @@ class ControlParams:
     lost_timeout: float = 0.5       # seconds without a line before recovering or stopping
     recovery_time: float = 1.5      # seconds of turning back toward the line (0 = just stop)
     recovery_speed: float = 25.0    # Speed % while turning back
+    memory_crawl: bool = True       # crawl (min_speed) while only a remembered line is known (D40)
+    stall_time: float = 0.3         # seconds with no motion while wanting to move: the motor's dead zone
+    stall_step: float = 2.0         # then raise the lowest Speed % used by this much, every frame
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "ControlParams":
@@ -179,6 +182,8 @@ class Controller:
         self.last_side = 0.0
         self.meter = SpeedMeter()
         self.mpc = SamplingMPC()
+        self.floor = 0.0                  # lowest Speed % that moves the car (learned)
+        self.still_time = 0.0
         # the car's tightest curvature (1 / radius) to each side; corrected while driving
         p = self.p
         self.kmax = {"left": np.tan(np.radians(p.max_steer_left_deg)) / p.wheelbase,
@@ -222,6 +227,18 @@ class Controller:
             d = v * dt
             pts = move_points(pts, d, d * k, self.p.rear_axle)
         return pts
+
+    def _no_stall(self, speed_goal: float, v_target: float, v_meas, dt: float) -> float:
+        """Below some Speed % the motor does not turn at all (dead zone). If the car stands still
+        while it should move, raise the lowest Speed % used until it moves (learned, kept)."""
+        p = self.p
+        if v_target > 0.3 and (v_meas is None or v_meas < 0.2) and speed_goal > 0:
+            self.still_time += dt
+            if self.still_time > p.stall_time:
+                self.floor = min(self.floor + p.stall_step, 60.0)
+        else:
+            self.still_time = 0.0
+        return max(speed_goal, self.floor) if v_target > 0.3 else speed_goal
 
     def _kappa_of(self, wheel: float) -> float:
         frac = (wheel - 50.0) / 50.0
@@ -294,6 +311,8 @@ class Controller:
                 cmd.turn_deg = turn_ahead_deg(line_now, L)
             else:
                 v_target, cmd.limit, cmd.turn_deg = self._speed_target(view, line_now, L, v_meas)
+            if p.memory_crawl and getattr(view, "source", "") == "memory":
+                v_target, cmd.limit = min(v_target, p.min_speed), "memory"
             cmd.speed_target = v_target
             # regulator: from measured speed to Speed %; hold the output if speed is unknown
             if v_meas is not None:
@@ -305,13 +324,14 @@ class Controller:
                 speed_goal = float(np.clip(self.integral + k * p.speed_kp * err, 0, 100))
             else:
                 speed_goal = float(np.clip(self.integral, 0, 100))
+            speed_goal = self._no_stall(speed_goal, v_target, v_meas, dt)
             cmd.target = (float(target[0]), float(target[1]))
             side = float(curve[-1, 0]) if abs(curve[-1, 0]) > 0.2 else float(target[0])
             self.last_side = side if abs(side) > 1e-3 else (self.wheel - 50.0)
         else:
             self.lost_time += dt
             if self.lost_time < p.lost_timeout:                    # 1. short gap: keep going
-                wheel_goal, speed_goal = self.wheel, self.speed
+                wheel_goal, speed_goal = self.wheel, max(self.speed, self.floor)
                 cmd.limit = "searching"
             elif self.lost_time < p.lost_timeout + p.recovery_time:  # 2. turn back toward the line
                 side = self.last_side if self.last_side != 0 else (self.wheel - 50.0)

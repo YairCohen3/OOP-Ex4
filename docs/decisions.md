@@ -554,3 +554,20 @@ the allowed range, so that range now goes down to 2.5. Exits count more than spe
 the default (`trained/control.yaml`). The trained file now holds only the trained parameters: the car's measured
 numbers stay in `config.yaml`. Training also saves its best set after every round, so a stopped training keeps
 its result.
+
+### D40: Control study - MPC steering, speed profile, turn back when lost (2026-12-11)
+Four steering methods (Pure Pursuit, Stanley, state feedback, sampling MPC) and two speed methods (limits, speed
+profile) were each tuned on 32 training tracks and compared on unseen ones and on the real boards, in all three
+surface styles, first in a new fast simulation mode (no pictures; perception modelled from the true track with the
+camera geometry and the measured perception errors, about 80 times faster), then the best in the full simulator
+with the class pass bar measured directly. Ways of getting back to the track were compared on 480 starting
+situations. Full report: [control_study.md](control_study.md).
+
+- **Chosen:** sampling MPC steering + speed profile + turning back toward the line (8 s, Speed 30%) when no line is
+  seen or remembered. Full simulator, 24 runs x 60 s: a full lap under 60 s before any exit in 9/24 runs (current
+  setting 7/24), 0.88 laps before the first exit (0.58), 2.46 laps/min (1.32), better on every surface.
+- **Also fixed:** a stall in the motor's dead zone (the car now raises its lowest Speed % until it moves) and a car
+  stopping for good where a tight corner's line had left the picture (it now turns back toward it); the line near
+  the car is read with a fit along the line, so turns that go sideways are read right.
+- **The limit now** is not the controller: the car's turning radius against the boards' tightest corners, the
+  camera's view in those corners, and perception on some surfaces.

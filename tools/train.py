@@ -54,6 +54,9 @@ SPACE = {
     "wheel_rate": (150.0, 800.0),
     "recovery_time": (0.0, 3.0),
 }
+# kept from the current settings when saving (the methods chosen by the control study, D40)
+METHOD_KEYS = ["steering", "speed_mode", "decel_rate", "unknown_factor", "mpc_horizon", "mpc_switch",
+               "mpc_heading", "mpc_change", "recovery_time", "recovery_speed"]
 # Per run. The score of a set is the mean over N runs, so each exit costs EXIT_PENALTY / N on it.
 # With 100 and 10 runs, one exit costs 10 laps/min: more than the whole typical score, so a set
 # that never leaves the track always beats a faster set that does.
@@ -79,7 +82,8 @@ def save(best: dict, best_score: float, history: list, args, final: bool):
         f.write("# Controller parameters found by tools/train.py. Delete this file to use config.yaml's.\n")
         # only the trained parameters: the car's measured numbers (wheelbase, steering limits,
         # delay...) stay in config.yaml, so that updating them there takes effect
-        yaml.safe_dump({"training": meta, "control": {k: round(float(best[k]), 3) for k in SPACE}}, f,
+        kept = {k: best[k] for k in METHOD_KEYS if k in best}      # the chosen methods (D40)
+        yaml.safe_dump({"training": meta, "control": {**kept, **{k: round(float(best[k]), 3) for k in SPACE}}}, f,
                        sort_keys=False)
     (out / "history.json").write_text(json.dumps(history, indent=2))
 

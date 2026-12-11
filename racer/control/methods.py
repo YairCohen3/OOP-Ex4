@@ -57,25 +57,38 @@ def signed_curvature(path: np.ndarray, window: int = 3) -> np.ndarray:
 
 
 def local_fit(path: np.ndarray, at_y: float, fit_len: float = 4.0):
-    """Offset x, heading (rad, + = line heads right) and curvature of the line, at the point of
-    the car's axis `at_y` ahead of the camera, from a parabola x(y) through the near part.
-    (The camera does not see right under the car; the near line is extended to it.)"""
+    """Offset, heading and curvature of the line near the point `at_y` ahead of the camera on the
+    car's axis, from a smooth fit of the near part of the line (x and y each a parabola along the
+    line, so sharp turns that go sideways are fitted too). The camera does not see right under the
+    car, so the fit is extended back to it when needed.
+    Returns (e, psi, kappa): e > 0 when the line is to the right of that point, psi > 0 when the
+    line heads to the right of the car's heading, kappa > 0 when it bends right."""
     pts = path[1:] if len(path) > 2 and np.allclose(path[0], 0) else path
     d = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
-    near = pts[d <= fit_len]
-    if len(near) < 3:
-        near = pts[:3]
-    if len(near) < 2:
+    near = d <= fit_len
+    if near.sum() < 3:
+        near = np.arange(len(pts)) < 3
+    if near.sum() < 2:
         return 0.0, 0.0, 0.0
-    deg = 2 if len(near) >= 4 and np.ptp(near[:, 1]) > 1.0 else 1
-    if np.ptp(near[:, 1]) < 0.2:                 # line going sideways: no x(y) fit
-        return float(near[0, 0]), float(np.sign(near[-1, 0] - near[0, 0]) * np.pi / 2), 0.0
-    c = np.polyfit(near[:, 1], near[:, 0], deg)
-    x = np.polyval(c, at_y)
-    dx = np.polyval(np.polyder(c), at_y)
-    ddx = np.polyval(np.polyder(c, 2), at_y) if deg == 2 else 0.0
-    kappa = ddx / (1 + dx * dx) ** 1.5
-    return float(x), float(np.arctan(dx)), float(kappa)
+    sn, pn = d[near], pts[near]
+    deg = 2 if len(sn) >= 4 and sn[-1] > 1.0 else 1
+    cx, cy = np.polyfit(sn, pn[:, 0], deg), np.polyfit(sn, pn[:, 1], deg)
+    # the point of the fitted line nearest to the reference point (searching back to the car too)
+    ss = np.linspace(-4.0, sn[-1], 200)
+    qx, qy = np.polyval(cx, ss), np.polyval(cy, ss)
+    i = int(np.argmin((qx - 0.0) ** 2 + (qy - at_y) ** 2))
+    s0 = ss[i]
+    dx, dy = np.polyval(np.polyder(cx), s0), np.polyval(np.polyder(cy), s0)
+    ddx = np.polyval(np.polyder(cx, 2), s0) if deg == 2 else 0.0
+    ddy = np.polyval(np.polyder(cy, 2), s0) if deg == 2 else 0.0
+    norm = max(np.hypot(dx, dy), 1e-6)
+    tx, ty = dx / norm, dy / norm
+    right = np.array([ty, -tx])                        # to the right of the line's direction
+    car_side = (0.0 - qx[i]) * right[0] + (at_y - qy[i]) * right[1]
+    e = -car_side                                      # line to the right of the car: e > 0
+    psi = float(np.arctan2(tx, ty))
+    kappa = float((dy * ddx - dx * ddy) / norm ** 3)   # + = bending right (X right, Y forward)
+    return float(e), psi, kappa
 
 
 # ------------------------------------------------------------------ steering

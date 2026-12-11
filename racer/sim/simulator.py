@@ -133,6 +133,7 @@ class Simulator:
         self._off = False
         self.lost = False          # so far off that it cannot come back (ends the run)
         self.offsets = []
+        self.lap_times = []        # time each lap was completed
         self.frames = deque()
         self._render_now()
 
@@ -195,8 +196,11 @@ class Simulator:
             ds += L
         elif ds > L / 2:
             ds -= L
+        laps_before = self.laps
         self.progress += ds
         self._last_s = s[0]
+        if self.laps > laps_before:
+            self.lap_times.append(round(self.t, 2))
         self.offsets.append(float(off[0]))
         off_now = bool(np.any(self.track.outside(self.wheels())))   # outer edge of an edge line (D10)
         if off_now:
@@ -279,4 +283,8 @@ class Simulator:
             "mean_offset": round(float(off.mean()), 3),
             "max_offset": round(float(off.max()), 3),
             "road_width": round(self.track.road_width, 2),
+            "lap_times": list(self.lap_times),
+            # the class pass bar: a full lap in under 60 s before any exit
+            "clean_lap": bool(self.lap_times) and self.lap_times[0] < 60.0 and
+                         (self.exit_time is None or self.exit_time > self.lap_times[0]),
         }

@@ -197,3 +197,51 @@ def test_steering_limit_learns_a_weaker_side():
         ctrl._learn_steering(view, dt)
     assert ctrl.kmax["right"] == pytest.approx(0.7 * believed, rel=0.05)
     assert ctrl.kmax["left"] == ctrl.kmax_nominal["left"]
+
+
+# ---- methods of the control study (D40) ----
+
+def _method(name, **kw):
+    return Controller(ControlParams(steering=name, use_planner=False, latency=0.0, **kw))
+
+
+def test_every_steering_method_steers_toward_the_line():
+    for name in ("pursuit", "stanley", "feedback", "mpc"):
+        right = run(_method(name), view_with(straight(x=1.0), moved=3 * 0.04), 0.5)
+        left = run(_method(name), view_with(straight(x=-1.0), moved=3 * 0.04), 0.5)
+        assert right.wheel > 55 and left.wheel < 45, name
+
+
+def test_every_steering_method_follows_a_turn():
+    # (not Stanley: it reads the line at the front axle, where the camera cannot see, and the
+    # line extended back from where a turn starts heads the wrong way - why it did badly, D40)
+    # in the middle of a left turn of radius 4 (MPC may rightly wait while a turn is still ahead)
+    a = np.linspace(0.0, np.pi / 2, 80)
+    arc = np.column_stack([-4.0 + 4.0 * np.cos(a), -1.125 + 4.0 * np.sin(a)])
+    arc = arc[arc[:, 1] > 1.5]
+    for name in ("pursuit", "feedback", "mpc"):
+        cmd = run(_method(name), view_with(arc, moved=3 * 0.04), 0.5)
+        assert cmd.wheel < 45, name
+
+
+def test_speed_profile_slows_before_a_sharp_turn():
+    p = dict(speed_mode="profile", max_speed=6.0)
+    straight_v = run(_method("pursuit", **p), view_with(straight(), moved=3 * 0.04), 0.5).speed_target
+    turn_v = run(_method("pursuit", **p), view_with(left_turn(radius=2.0), moved=3 * 0.04), 0.5).speed_target
+    assert turn_v < straight_v
+
+
+def test_stall_guard_raises_the_throttle_when_the_car_does_not_move():
+    ctrl = Controller(ControlParams(latency=0.0))
+    first = ctrl.step(view_with(straight(), moved=0.0), 0.04).speed
+    for _ in range(50):                         # 2 s standing still while it should move
+        cmd = ctrl.step(view_with(straight(), moved=0.0), 0.04)
+    assert ctrl.floor > 0 and cmd.speed >= ctrl.floor
+
+
+def test_fast_mode_runs_and_reports():
+    from racer.config import load_config
+    from racer.sim.fast import run_fast
+    from racer.sim.track import random_track
+    r = run_fast(load_config(), random_track(3), seed=3, duration=4.0)
+    assert r["time"] >= 3.9 and "exits" in r and "lap_times" in r

@@ -1,25 +1,30 @@
-# Controller parameters found by tools/train.py. Delete this file to use config.yaml's.
+# Controller settings chosen by the control study (docs/control_study.md, D40).
+# Delete this file to use config.yaml's values.
 training:
-  trained: '2026-12-10T23:27:10'
-  score: 2.334
-  tracks: 10
-  seconds: 20.0
-  rounds: 3
-  tries: 10
-  seed: 0
-  finished: true
+  source: control study (tools/control_study.py, decision D40)
+  chosen: MPC steering + speed profile + turn-back recovery
+  trained: '2026-12-11'
 control:
+  accel: 81.566
+  decel_rate: 16.334
+  lat_accel: 23.211
   lookahead_base: 2.322
   lookahead_time: 0.489
-  max_speed: 4.0
-  min_speed: 1.504
-  react_time: 0.458
-  vis_margin: 0.269
-  lat_accel: 24.089
+  max_speed: 4.011
+  min_speed: 1.0
+  mpc_change: 0.372
+  mpc_heading: 2.114
+  mpc_horizon: 1.078
+  mpc_switch: 0.467
   plan_time: 0.977
-  speed_kp: 2.452
-  speed_ki: 2.515
-  accel: 81.566
+  react_time: 0.458
+  recovery_speed: 30.0
+  recovery_time: 8.0
   slow_down_gain: 4.65
-  wheel_rate: 502.92
-  recovery_time: 0.0
+  speed_ki: 2.515
+  speed_kp: 2.452
+  speed_mode: profile
+  steering: mpc
+  unknown_factor: 1.293
+  vis_margin: 0.269
+  wheel_rate: 505.808

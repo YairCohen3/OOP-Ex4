@@ -134,6 +134,14 @@ python tools/perception_check.py        perception against the simulator's true 
 python tools/perception_check.py --boards --ideal    the same, on the real boards, driving exactly on the line
 ```
 
+**Comparing control methods** (decision D40, report in `docs/control_study.md`):
+```
+python tools/control_study.py compare     all tuned methods on unseen tracks and the boards (fast mode)
+python tools/control_study.py recovery    starting off the line: how often the car gets back
+python tools/control_study.py validate --methods "mpc/profile"    the full simulator
+```
+The steering and speed methods are chosen in `config.yaml` (`control: steering`, `speed_mode`).
+
 **Training** (searches the controller's parameters in the simulator, about an hour on a laptop):
 ```
 python tools/train.py
