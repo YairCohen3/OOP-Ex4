@@ -1,0 +1,294 @@
+"""Compare control methods in the simulator (decision D40).
+
+    python tools/control_study.py calibrate      fast mode against the full simulator
+    python tools/control_study.py compare        all methods, fast mode, many tracks and cars
+    python tools/control_study.py tune METHOD    search one method's settings (fast mode)
+    python tools/control_study.py recovery       starting off the line: does the car come back?
+    python tools/control_study.py validate       the best candidates in the full simulator
+
+Results are written to runs/study/*.json and summarised in docs/control_study.md.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from multiprocessing import Pool
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from racer.config import load_config  # noqa: E402
+
+OUT = ROOT / "runs" / "study"
+_TRACKS = {}
+
+
+def get_track(name: str):
+    """'board1', 'board1_r' (reversed), or 'rand:SEED'."""
+    if name not in _TRACKS:
+        if name.startswith("rand:"):
+            from racer.sim.track import random_track
+            parts = name.split(":")
+            _TRACKS[name] = random_track(int(parts[1]), parts[2] if len(parts) > 2 else None)
+        else:
+            from racer.sim.real_mat import load_track
+            base = load_track(ROOT / "tracks" / f"{name.split('_')[0]}.yaml")
+            _TRACKS[name] = base.reversed() if name.endswith("_r") else base
+    return _TRACKS[name]
+
+
+def board_set(cars=(2000, 2001, 2002)):
+    return [(t, c) for t in ("board1", "board1_r", "board2", "board2_r") for c in cars]
+
+
+def random_set(n=12, first=1000):
+    """Held-out random tracks, the three surface styles in turn (light, dark with colorful
+    patches and curbs, random colors)."""
+    styles = ("light", "dark", "random")
+    return [(f"rand:{s}:{styles[i % 3]}", s) for i, s in enumerate(range(first, first + n))]
+
+
+def test_set():
+    return board_set() + random_set(24)
+
+
+def _job(args):
+    mode, cfg, params, track_name, seed, duration, start = args
+    track = get_track(track_name)
+    if mode == "fast":
+        from racer.sim.fast import run_fast
+        r = run_fast(cfg, track, seed=seed, duration=duration, params=params, start=start)
+    else:
+        from racer.pipeline import run_sim
+        r = run_sim(cfg, seed=seed, duration=duration, realtime=False, show=False, record=False,
+                    params=params, track=track)
+    r["track"], r["seed"] = track_name, seed
+    return r
+
+
+def evaluate(pool, mode, cfg, params, runs, duration, starts=None):
+    jobs = [(mode, cfg, params, t, s, duration, (starts or {}).get((t, s))) for t, s in runs]
+    return pool.map(_job, jobs)
+
+
+def summarise(results) -> dict:
+    exits = np.array([r["exits"] for r in results])
+    lpm = np.array([r["laps_per_min"] for r in results])
+    return {"runs": len(results), "exits": int(exits.sum()), "clean_runs": int((exits == 0).sum()),
+            "laps_per_min": round(float(lpm.mean()), 3),
+            "laps_per_min_clean": round(float(lpm[exits == 0].mean()), 3) if (exits == 0).any() else 0.0,
+            "lost": int(sum(r["lost"] for r in results)),
+            "time_off": round(float(np.mean([r["time_off"] for r in results])), 2)}
+
+
+def score(s: dict) -> float:
+    """Clean runs first, then laps per minute: every run with an exit costs 10 / runs, and
+    every exit 4 / runs more, against laps per minute (typically 1-4)."""
+    return s["clean_runs"] / s["runs"] * 10 - s["exits"] / s["runs"] * 4 + s["laps_per_min"]
+
+
+def params_for(cfg, **over):
+    p = dict(cfg["control"])
+    p.update(over)
+    return p
+
+
+def save(name, data):
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f"{name}.json").write_text(json.dumps(data, indent=1, default=float))
+
+
+# ------------------------------------------------------------------ methods and their settings
+COMMON = {"max_speed": (2.5, 10.0), "lat_accel": (2.0, 30.0), "wheel_rate": (150.0, 800.0),
+          "min_speed": (1.0, 3.0)}
+SPEED_SPACE = {
+    "limits": {"react_time": (0.2, 1.5), "vis_margin": (0.0, 2.5), "plan_time": (0.2, 2.0)},
+    "profile": {"decel_rate": (2.0, 40.0), "unknown_factor": (0.5, 2.0)},
+}
+STEER_SPACE = {
+    "pursuit": {"lookahead_base": (1.0, 4.0), "lookahead_time": (0.0, 0.8)},
+    "stanley": {"stanley_k": (0.2, 5.0), "stanley_soft": (0.2, 5.0)},
+    "feedback": {"fb_len": (0.8, 5.0), "fb_zeta": (0.3, 1.5), "fb_preview": (0.0, 4.0), "fb_at": (-1.0, 2.0),
+                 "lookahead_time": (0.0, 0.8)},
+    "mpc": {"mpc_horizon": (0.4, 1.5), "mpc_switch": (0.1, 0.6), "mpc_heading": (0.0, 5.0),
+            "mpc_change": (0.0, 2.0)},
+}
+
+
+def space_for(steering, speed):
+    return {**COMMON, **SPEED_SPACE[speed], **STEER_SPACE[steering]}
+
+
+def training_set(n=32):
+    """Board-like random tracks, never the test ones (seeds 0..n-1; test tracks are 1000+)."""
+    return [(f"rand:{s}", s) for s in range(n)]
+
+
+def tune(pool, cfg, steering, speed, rounds=5, tries=10, keep=4, duration=40.0, seed=0, log=print):
+    """Cross-entropy search of one method's settings, in fast mode, on the training tracks."""
+    space = space_for(steering, speed)
+    keys = list(space)
+    lo = np.array([space[k][0] for k in keys])
+    hi = np.array([space[k][1] for k in keys])
+    base = params_for(cfg, steering=steering, speed_mode=speed)
+    mean = np.clip(np.array([float(base.get(k, (space[k][0] + space[k][1]) / 2)) for k in keys]), lo, hi)
+    std = (hi - lo) * 0.25
+    rng = np.random.default_rng(seed)
+    runs = training_set()
+    best, best_s, best_sum = None, -1e9, None
+    history = []
+    for rnd in range(rounds + 1):
+        cands = [mean] if rnd == 0 else [np.clip(mean + rng.normal(0, 1, len(keys)) * std, lo, hi) for _ in range(tries)]
+        scored = []
+        for vec in cands:
+            p = {**base, **dict(zip(keys, map(float, vec)))}
+            p["min_speed"] = min(p["min_speed"], p["max_speed"])
+            s = summarise(evaluate(pool, "fast", cfg, p, runs, duration))
+            sc = score(s)
+            scored.append((sc, vec, s))
+            if sc > best_s:
+                best, best_s, best_sum = p, sc, s
+        scored.sort(key=lambda t: -t[0])
+        if rnd > 0:
+            elite = np.array([t[1] for t in scored[:keep]])
+            mean = 0.5 * mean + 0.5 * elite.mean(axis=0)
+            std = np.maximum(0.6 * std + 0.4 * elite.std(axis=0), 0.03 * (hi - lo))
+        history.append({"round": rnd, "best": scored[0][2], "score": scored[0][0]})
+        log(f"  {steering}/{speed} round {rnd}: best {scored[0][0]:.2f} {scored[0][2]}  overall {best_s:.2f}")
+    return best, best_s, best_sum, history
+
+
+# ------------------------------------------------------------------ returning to the track
+SCENARIOS = {   # offset to the right of the line (camera heights), heading turned right (degrees)
+    "drifting":       {"offset": 1.0, "heading_deg": 20},
+    "on the edge":    {"offset": 1.6, "heading_deg": 30},
+    "off, facing in": {"offset": 2.2, "heading_deg": -30},
+    "sharp angle":    {"offset": 0.0, "heading_deg": 60},
+    "off, going out": {"offset": 2.0, "heading_deg": 45},
+}
+RECOVERY = {    # what the car does when it no longer sees (or remembers) the line
+    "stop":            {"recovery_time": 0.0},
+    "turn back 1.5 s": {"recovery_time": 1.5, "recovery_speed": 25.0},
+    "turn back 4 s":   {"recovery_time": 4.0, "recovery_speed": 25.0},
+    "turn back slow":  {"recovery_time": 4.0, "recovery_speed": 15.0},
+}
+
+
+def recovery_runs(tracks=("board1", "board1_r", "board2", "board2_r", "rand:1000", "rand:1001",
+                          "rand:1002", "rand:1003"), positions=6, mirror=True):
+    """(track, seed) runs and their starting situations: every scenario at several places,
+    to the right and (mirrored) to the left of the line."""
+    runs, starts = [], {}
+    seed = 5000
+    for t in tracks:
+        n = len(get_track(t).center)
+        for i in range(positions):
+            for name, sc in SCENARIOS.items():
+                for side in ((1, -1) if mirror else (1,)):
+                    seed += 1
+                    runs.append((t, seed))
+                    starts[(t, seed)] = {"index": int(i * n / positions), "offset": side * sc["offset"],
+                                         "heading_deg": side * sc["heading_deg"], "scenario": name}
+    return runs, starts
+
+
+def recovery_study(pool, cfg, base_params, duration=10.0):
+    runs, starts = recovery_runs()
+    table = {}
+    for rname, over in RECOVERY.items():
+        for mem in (True, False):
+            c = {**cfg, "perception": {**cfg.get("perception", {}), "use_memory": mem}}
+            res = evaluate(pool, "fast", c, {**base_params, **over}, runs, duration, starts)
+            rows = {}
+            for sc in SCENARIOS:
+                rs = [r for r, (t, sd) in zip(res, runs) if starts[(t, sd)]["scenario"] == sc]
+                back = [r["back_at"] for r in rs if r.get("back_at") is not None]
+                rows[sc] = {"back": round(len(back) / len(rs), 3),
+                            "median_s": round(float(np.median(back)), 2) if back else None,
+                            "lost": round(sum(r["lost"] for r in rs) / len(rs), 3)}
+            back_all = np.mean([r.get("back_at") is not None for r in res])
+            key = f"{rname}, memory {'on' if mem else 'off'}"
+            table[key] = {"back": round(float(back_all), 3), "by_scenario": rows}
+            print(f"{key:28s} back on the track in {100 * back_all:5.1f}% of {len(res)} starts", flush=True)
+    return table
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("what", choices=["calibrate", "tune", "compare", "recovery", "validate"])
+    ap.add_argument("--methods", nargs="*", default=None, help="steering/speed pairs, e.g. mpc/profile")
+    ap.add_argument("--rounds", type=int, default=5)
+    ap.add_argument("--workers", type=int, default=2)
+    args = ap.parse_args()
+    cfg = load_config(trained=True)       # shared settings (speed regulator...) from the trained set
+    pairs = args.methods or [f"{a}/{b}" for a in STEER_SPACE for b in SPEED_SPACE if a != "stanley"]
+    with Pool(args.workers) as pool:
+        if args.what == "tune":
+            found = {}
+            for pair in pairs:
+                st, sp = pair.split("/")
+                t0 = time.time()
+                best, sc, summ, hist = tune(pool, cfg, st, sp, rounds=args.rounds,
+                                            log=lambda m: print(m, flush=True))
+                found[pair] = {"params": best, "score": sc, "train": summ, "history": hist,
+                               "minutes": round((time.time() - t0) / 60, 1)}
+                save("tuned_" + "_".join(p.replace("/", "-") for p in pairs), found)
+                print(f"{pair}: score {sc:.2f} {summ}  [{(time.time() - t0) / 60:.1f} min]", flush=True)
+        elif args.what == "compare":
+            tuned = load_tuned()
+            cands = {"current default (trained)": load_config()["control"]}
+            cands.update({k: v["params"] for k, v in tuned.items()})
+            table = {}
+            for name, p in cands.items():
+                res = evaluate(pool, "fast", cfg, p, test_set(), 40.0)
+                boards = summarise(res[:12])
+                rand = summarise(res[12:])
+                allr = summarise(res)
+                table[name] = {"boards": boards, "random": rand, "all": allr, "score": score(allr)}
+                if name in tuned:
+                    tuned[name]["test_score"] = score(allr)
+                print(f"{name:28s} all {allr}\n{'':28s} boards {boards}\n{'':28s} random {rand}", flush=True)
+            save("compare_fast", table)
+            save("tuned_with_test", tuned)
+        elif args.what == "validate":
+            tuned = load_tuned()
+            names = args.methods or []
+            cands = {"current default (trained)": load_config()["control"]}
+            cands.update({k: tuned[k]["params"] for k in names})
+            runs = board_set() + random_set(12)
+            old = OUT / "validate_full.json"
+            table = json.loads(old.read_text()) if old.exists() else {}
+            for name, p in cands.items():
+                if name in table:                   # done before (a stopped validation goes on)
+                    continue
+                t0 = time.time()
+                res = evaluate(pool, "full", cfg, p, runs, 40.0)
+                table[name] = {"boards": summarise(res[:12]), "random": summarise(res[12:]), "all": summarise(res),
+                               "runs": res}
+                table[name]["score"] = score(table[name]["all"])
+                print(f"{name:28s} all {table[name]['all']}\n{'':28s} boards {table[name]['boards']}"
+                      f"\n{'':28s} random {table[name]['random']}  [{(time.time() - t0) / 60:.0f} min]", flush=True)
+                save("validate_full", table)
+        elif args.what == "recovery":
+            tuned = load_tuned()
+            pair = args.methods[0] if args.methods else max(tuned, key=lambda k: tuned[k]["test_score"]
+                                                              if "test_score" in tuned[k] else tuned[k]["score"])
+            print(f"recovery with {pair}", flush=True)
+            table = recovery_study(pool, cfg, tuned[pair]["params"])
+            save("recovery", {"method": pair, "table": table})
+
+
+def load_tuned() -> dict:
+    found = {}
+    for f in sorted(OUT.glob("tuned_*.json")):
+        found.update(json.loads(f.read_text()))
+    return found
+
+
+if __name__ == "__main__":
+    main()

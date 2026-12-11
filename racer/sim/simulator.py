@@ -87,25 +87,30 @@ class Effects:
 class Simulator:
     def __init__(self, track: Track, cam: CameraModel, car: CarParams | None = None,
                  effects: Effects | None = None, fps: float = 25.0, seed: int = 0,
-                 camera_error: tuple = (0.0, 0.0)):
+                 camera_error: tuple = (0.0, 0.0), render: bool = True):
         """camera_error: (pitch, roll) in degrees by which the simulated camera differs from the
-        profile that perception uses: models an imperfect calibration."""
+        profile that perception uses: models an imperfect calibration.
+        render: False for the fast mode (racer/sim/fast.py): no pictures, only the camera pose and
+        tilt of every frame; a model of perception turns them into what perception would report."""
+        self.render = render
+        self.camera_error = camera_error
         self.track = track
         self.cam = cam
         self.car = car or CarParams()
         self.fx = effects if effects is not None else Effects()
         self.fps = fps
         self.rng = np.random.default_rng(seed)
-        self.board = track.image if track.image is not None else draw_board(track)
+        self.board = (track.image if track.image is not None else draw_board(track)) if render else None
         self._noise = None
         # a few slightly tilted cameras, to model wobble without re-building every frame;
         # the tilt drifts gradually between neighbours (bumps and suspension are not random jumps)
         self.renderers = []
         self._tilt = 0
-        for dp in np.linspace(-self.fx.pitch_jitter, self.fx.pitch_jitter, 5 if self.fx.pitch_jitter else 1):
+        self.tilts = list(np.linspace(-self.fx.pitch_jitter, self.fx.pitch_jitter, 5 if self.fx.pitch_jitter else 1))
+        for dp in self.tilts:
             sim_cam = replace(cam, pitch_deg=cam.pitch_deg + camera_error[0] + dp,
                               roll_deg=cam.roll_deg + camera_error[1])
-            self.renderers.append(FpvRenderer(sim_cam, background=(190, 190, 185)))
+            self.renderers.append(FpvRenderer(sim_cam, background=(190, 190, 185)) if render else sim_cam)
         self.reset()
 
     # ---------- state ----------
@@ -155,6 +160,8 @@ class Simulator:
             self.frames.popleft()
         _, frame, pose = self.frames[0]
         self.frame_pose = pose            # where the delivered frame was taken (for checking perception)
+        if not self.render:               # fast mode: no picture, the camera that would have taken it
+            self.frame_camera, frame = frame, None
         return True, frame, self.t
 
     def send(self, wheel: float, speed: float):
@@ -224,6 +231,9 @@ class Simulator:
             self._tilt = int(np.clip(self._tilt + self.rng.choice([-1, 1]), -2, 2))
         renderer = self.renderers[self._tilt + len(self.renderers) // 2]
         pose = self.camera_pose()
+        if not self.render:              # fast mode: the camera that would have taken the picture
+            self.frames.append((self.t, renderer, pose))
+            return
         img = renderer.render(self.board, PPU, pose)
         img = self._effects(img)
         self.frames.append((self.t, img, pose))

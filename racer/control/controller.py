@@ -33,6 +33,7 @@ from dataclasses import dataclass, fields
 import numpy as np
 
 from ..perception.memory import move_points
+from .methods import SamplingMPC, speed_profile, steer_feedback, steer_pursuit, steer_stanley
 from .planner import curvature, plan_path
 
 
@@ -51,6 +52,22 @@ class ControlParams:
     turn_reserve: float = 0.85      # plan for at most this share of the car's tightest turn
     center_weight: float = 0.5      # how strongly the path keeps to the middle where it need not leave it
     default_lane_width: float = 3.2 # when the lane width is not measured yet (~10 cm)
+    # methods (D40): steering "pursuit" | "stanley" | "feedback" | "mpc"; speed "limits" | "profile"
+    steering: str = "pursuit"
+    speed_mode: str = "limits"
+    stanley_k: float = 1.0          # Stanley: gain on the cross-track error
+    stanley_soft: float = 1.0       # Stanley: softening speed (camera heights / s)
+    fb_len: float = 2.5             # feedback: settling distance (camera heights)
+    fb_zeta: float = 0.8            # feedback: damping
+    fb_preview: float = 2.0         # feedback: where the line's curvature is read (camera heights ahead)
+    fb_at: float = 0.5              # feedback: where offset and heading are read (camera heights ahead)
+    mpc_horizon: float = 0.8        # MPC: seconds driven in the model
+    mpc_switch: float = 0.3         # MPC: seconds of the first curvature of a plan
+    mpc_lag: float = 0.09           # MPC: the steering's response time in the model
+    mpc_heading: float = 1.0        # MPC: weight of ending aligned with the line
+    mpc_change: float = 0.2         # MPC: weight of changing the steering
+    decel_rate: float = 8.0         # profile: how fast the car slows down (camera heights / s²)
+    unknown_factor: float = 1.0     # profile: speed past the end of the seen line, x the tightest-turn speed
     # steering (Pure Pursuit)
     lookahead_base: float = 2.0     # L when stopped (camera heights)
     lookahead_time: float = 0.35    # extra L per (camera height per second) of speed: seconds
@@ -161,6 +178,7 @@ class Controller:
         self.lost_time = 0.0
         self.last_side = 0.0
         self.meter = SpeedMeter()
+        self.mpc = SamplingMPC()
         # the car's tightest curvature (1 / radius) to each side; corrected while driving
         p = self.p
         self.kmax = {"left": np.tan(np.radians(p.max_steer_left_deg)) / p.wheelbase,
@@ -204,6 +222,10 @@ class Controller:
             d = v * dt
             pts = move_points(pts, d, d * k, self.p.rear_axle)
         return pts
+
+    def _kappa_of(self, wheel: float) -> float:
+        frac = (wheel - 50.0) / 50.0
+        return frac * self.kmax["right" if frac >= 0 else "left"]
 
     def _wheel_for(self, kappa: float) -> float:
         side = "right" if kappa >= 0 else "left"
@@ -250,16 +272,28 @@ class Controller:
             path = self._predict(path, v_meas, dt)
             L = p.lookahead_base + p.lookahead_time * (v_meas or 0.0)
             target = point_at_distance(path, L)
-            # Pure Pursuit, measured from the rear axle: the curvature that reaches the target
-            tx, ty = float(target[0]), float(target[1]) + p.rear_axle
-            ld = max(np.hypot(tx, ty), 1e-3)
-            kappa = 2 * np.sin(np.arctan2(tx, ty)) / ld
+            kappa = None
+            if p.steering == "stanley":
+                kappa = steer_stanley(path, v_meas, p)
+            elif p.steering == "feedback":
+                kappa = steer_feedback(path, v_meas, p)
+            elif p.steering == "mpc":
+                kappa = self.mpc(path, v_meas, p, self.kmax["left"], self.kmax["right"], self._kappa_of(self.wheel))
+            if kappa is None:
+                # Pure Pursuit, measured from the rear axle: the curvature that reaches the target
+                kappa = steer_pursuit(path, v_meas, p, target)
             wheel_goal = self._wheel_for(kappa)
 
             # speed from the center line itself, not the planned path: the path is planned on what
             # is in view, and a turn often turns out longer than it looked - so slow down for the
             # line as it is drawn (measured in closed loop: planning speed on the path left the track)
-            v_target, cmd.limit, cmd.turn_deg = self._speed_target(view, self._predict(curve, v_meas, dt), L, v_meas)
+            line_now = self._predict(curve, v_meas, dt)
+            if p.speed_mode == "profile":
+                v_target, cmd.limit = speed_profile(np.vstack([[0.0, 0.0], line_now]), v_meas, p,
+                                                    self.kmax["left"], self.kmax["right"])
+                cmd.turn_deg = turn_ahead_deg(line_now, L)
+            else:
+                v_target, cmd.limit, cmd.turn_deg = self._speed_target(view, line_now, L, v_meas)
             cmd.speed_target = v_target
             # regulator: from measured speed to Speed %; hold the output if speed is unknown
             if v_meas is not None:

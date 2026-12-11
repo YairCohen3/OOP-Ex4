@@ -1,0 +1,197 @@
+"""Fast simulation mode: driving without pictures, for comparing many control methods.
+
+A run in the full simulator renders every camera frame and runs the real perception on it:
+about 1.5 s of computer time per second driven. Comparing control methods over hundreds of
+runs needs something much faster, so this mode skips the pictures and models what perception
+would report, from the true track, with the errors measured on the real perception:
+
+- Geometry, exactly: the line is seen through the real camera model. Each dash is projected
+  into the picture by the simulated camera (with its tilt error and wobble) and back onto the
+  floor by the camera profile perception uses, so tilt errors distort it just as in the full
+  simulator (far points move most). Only what is inside the picture, above the skipped LED
+  rows and within the perception range, is seen; dashes are the points used, smoothed like
+  the real line.
+- Measured imperfections (tools/perception_check.py on the real boards): noise on each dash
+  position, growing with distance; the found line ending early in some frames (on average
+  about 2/3 of the line in view is found); now and then a frame without a line, or with a
+  wrong dash chained on so the far part bends off.
+- Odometry from the true motion, with noise; the same line memory (D39) as the real perception.
+
+The control methods are then compared here, and the best ones checked in the full simulator.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from ..camera import CameraModel
+from ..perception.centerline import smooth_curve
+from ..perception.memory import LineMemory
+from ..perception.perception import RoadView
+
+
+class FastPerception:
+    def __init__(self, cam: CameraModel, track, params: dict | None = None, seed: int = 0,
+                 miss_rate: float = 0.03, short_rate: float = 0.5, noise: float = 0.03,
+                 odo_noise: float = 0.05, wrong_rate: float = 0.05):
+        p = params or {}
+        self.cam = cam
+        self.track = track
+        self.rng = np.random.default_rng(seed + 99)
+        self.max_range = float(p.get("max_range", 8.0))
+        self.bottom = cam.height * (1.0 - p.get("ignore_bottom", 0.1))
+        self.period = float(track.dash_len + track.gap_len)
+        self.miss_rate, self.short_rate, self.noise, self.odo_noise = miss_rate, short_rate, noise, odo_noise
+        self.wrong_rate = wrong_rate
+        self.use_memory = bool(p.get("use_memory", True))
+        self.memory = LineMemory(rear_axle=p.get("rear_axle", 1.125), max_frames=int(p.get("memory_frames", 20)))
+        self.road_width = None
+        self.prev_pose = None
+        self.last_motion = None
+        self.lost_frames = 0
+
+    def process(self, sim) -> RoadView:
+        """What perception would report for the frame the simulator just delivered (sim.read())."""
+        pose, sim_cam = sim.frame_pose, sim.frame_camera
+        view = RoadView()
+        seen = self._line(sim, pose, sim_cam)
+        if seen is not None:
+            view.center, view.source, view.confidence = seen, "dashes", 1.0
+            w = self.track.road_width * (1 + self.rng.normal(0, 0.05))
+            self.road_width = w if self.road_width is None else 0.9 * self.road_width + 0.1 * w
+        view.n_seen = len(seen) if seen is not None else 0
+        # odometry: the true motion between the two frames, with noise (needs dashes in view)
+        moved = turned = None
+        if self.prev_pose is not None and seen is not None and self.rng.random() > 0.05:
+            moved, turned = self._motion(self.prev_pose, pose)
+            moved *= 1 + self.rng.normal(0, self.odo_noise)
+            turned += self.rng.normal(0, 0.004)
+            self.last_motion, self.lost_frames = (moved, turned), 0
+        else:
+            self.lost_frames += 1
+        self.prev_pose = pose
+        view.moved, view.turned = moved, turned
+        if self.use_memory:
+            if moved is not None:
+                motion = (moved, turned)
+            elif self.last_motion is not None and self.lost_frames <= self.memory.max_frames:
+                motion = self.last_motion
+            else:
+                motion = None
+            line, n_seen = self.memory.update(seen, motion)
+            if seen is None and line is not None:
+                view.center, view.source = line, "memory"
+                view.confidence = 0.2 + 0.4 * self.memory.certainty()
+            elif line is not None:
+                view.center = line
+            view.n_seen = n_seen
+        if view.center is not None and len(view.center) >= 2:
+            first = view.center[0]
+            view.visible_length = float(np.hypot(*first) + np.linalg.norm(np.diff(view.center, axis=0), axis=1).sum())
+        view.road_width = self.road_width
+        return view
+
+    def _line(self, sim, pose, sim_cam):
+        if self.rng.random() < self.miss_rate:
+            return None
+        truth = sim.true_center(pose, max_dist=self.max_range + 4)
+        # dash centers along the line: one every period (the phase moves with the car)
+        seg = np.linalg.norm(np.diff(truth, axis=0), axis=1)
+        s = np.concatenate([[0.0], np.cumsum(seg)])
+        idx, _, s_car = self.track.locate(np.array(pose[:2])[None])
+        phase = (-s_car[0]) % self.period
+        ds = np.arange(phase, s[-1], self.period)
+        if len(ds) < 2:
+            return None
+        pts = np.column_stack([np.interp(ds, s, truth[:, 0]), np.interp(ds, s, truth[:, 1])])
+        # through the real camera (with its errors) into the picture...
+        u, v, ok = sim_cam.ground_to_image(pts[:, 0], pts[:, 1])
+        inside = ok & (u >= 0) & (u < self.cam.width) & (v >= 0) & (v < self.bottom)
+        # ...and back to the floor with the camera profile perception uses
+        X, Y, ok2 = self.cam.image_to_ground(np.where(inside, u, self.cam.cx), np.where(inside, v, self.cam.height - 1))
+        seen = inside & ok2 & (Y <= self.max_range) & (Y >= self.cam.bev.y_near)
+        # the chain starts at the first dash in view and stops at the first gap
+        if not seen.any():
+            return None
+        first = int(np.argmax(seen))
+        last = first + (int(np.argmin(seen[first:])) if not seen[first:].all() else len(seen) - first)
+        pts = np.column_stack([X[first:last], Y[first:last]])
+        if len(pts) >= 3 and self.rng.random() < self.short_rate:      # the chain ended early
+            keep = max(2, int(np.ceil(len(pts) * self.rng.uniform(0.4, 1.0))))
+            pts = pts[:keep]
+        if len(pts) < 2:
+            return None
+        if len(pts) >= 4 and self.rng.random() < self.wrong_rate:
+            # a wrong dash chained on: the far part bends off (measured: 5-12% of frames wrong, far)
+            j = int(self.rng.integers(len(pts) // 2, len(pts) - 1))
+            a = np.radians(self.rng.uniform(15, 40)) * self.rng.choice([-1, 1])
+            rel = pts[j:] - pts[j]
+            c, s_ = np.cos(a), np.sin(a)
+            pts[j:] = pts[j] + rel @ np.array([[c, s_], [-s_, c]])
+        d = np.hypot(pts[:, 0], pts[:, 1])
+        pts = pts + self.rng.normal(0, 1, pts.shape) * (self.noise * (1 + d / 3))[:, None]
+        return smooth_curve(pts)
+
+    @staticmethod
+    def _motion(a, b):
+        """Forward distance and turn (+ right) from camera pose a to b, about the rear axle."""
+        (xa, ya, ha), (xb, yb, hb) = a, b
+        d = np.hypot(xb - xa, yb - ya)
+        dth = (hb - ha + np.pi) % (2 * np.pi) - np.pi
+        return float(d), float(dth)
+
+
+def run_fast(cfg: dict, track, seed: int = 0, duration: float = 30.0, params: dict | None = None,
+             start: dict | None = None, perception_params: dict | None = None, randomize: bool = True) -> dict:
+    """One run in fast mode. Same controller, car and camera errors as run_sim; no pictures.
+
+    start: optional starting situation, e.g. {"index": 120, "offset": 1.2, "heading_deg": 30}
+           (offset to the right of the line in camera heights, heading turned to the right),
+           for testing how the car returns to the track.
+    """
+    from ..control.controller import ControlParams, Controller
+    from ..pipeline import _resolve
+    from .simulator import CarParams, Effects, Simulator
+
+    sim_cfg = cfg.get("sim", {})
+    fps = float(sim_cfg.get("fps", 25))
+    cam = CameraModel.load(_resolve(sim_cfg.get("camera_profile", "profiles/car_1280.yaml")))
+    rng = np.random.default_rng(seed + 7)
+    if randomize:
+        car, fx = CarParams.random(rng), Effects.random(rng)
+        cam_err = (float(rng.normal(0, 0.5)), float(rng.normal(0, 0.5)))
+    else:
+        car, fx, cam_err = CarParams.from_dict(sim_cfg.get("car")), Effects(), (0.0, 0.0)
+    sim = Simulator(track, cam, car, fx, fps=fps, seed=seed, camera_error=cam_err, render=False)
+    if start:
+        sim.reset(int(start.get("index", 0)) % len(track.center), float(start.get("offset", 0.0)))
+        sim.heading += np.radians(start.get("heading_deg", 0.0))
+        sim.frames.clear()
+        sim._render_now()
+    per = FastPerception(cam, track, {**cfg.get("perception", {}), **(perception_params or {})}, seed=seed)
+    ctrl = Controller(ControlParams.from_dict(params if params is not None else cfg.get("control")))
+    dt = 1.0 / fps
+    back_at = None                      # for start scenarios: when the car was back on the track
+    while sim.t < duration:
+        sim.read()
+        view = per.process(sim)
+        cmd = ctrl.step(view, dt)
+        sim.send(cmd.wheel, cmd.speed)
+        sim.advance(dt)
+        if start and back_at is None and not sim._off and _on_line(sim):
+            back_at = sim.t
+        if sim.lost:
+            break
+    out = sim.summary()
+    out["track"] = track.name
+    if start:
+        out["back_at"] = None if back_at is None else round(back_at, 2)
+    return out
+
+
+def _on_line(sim) -> bool:
+    """Back on the track: all wheels inside, near the line, heading along it."""
+    cx, cy, h = sim.camera_pose()
+    idx, off, _ = sim.track.locate(np.array([[cx, cy]]))
+    t = sim.track.tangent[idx[0]]
+    dh = abs((np.arctan2(t[1], t[0]) - h + np.pi) % (2 * np.pi) - np.pi)
+    return abs(off[0]) < 0.5 and dh < np.radians(20)
