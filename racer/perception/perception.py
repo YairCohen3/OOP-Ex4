@@ -75,7 +75,7 @@ class Perception:
         self.dash_area = None
         self.dash_len = None
 
-    def process(self, frame: np.ndarray) -> RoadView:
+    def process(self, frame: np.ndarray, dt: float | None = None) -> RoadView:
         if frame.shape[1] != self.cam.width or frame.shape[0] != self.cam.height:
             frame = cv2.resize(frame, (self.cam.width, self.cam.height))
         # steps 1-2: crop + undistort + bird's-eye view, in one lookup
@@ -138,7 +138,7 @@ class Perception:
         # and only near ones: with a camera this low, a small tilt (bumps, wobble) moves far dashes a lot
         whole = [d for d in chain if d.cy - d.length / 2 > self.bev.y_near + 0.15 and d.cy < 5.0]
         pts_now = np.array([[d.cx, d.cy] for d in whole]) if len(whole) >= 2 else None
-        view.moved, view.turned = self.odometry.update(pts_now)
+        view.moved, view.turned = self.odometry.update(pts_now, dt)
 
         # step 5b: steady over time (no sudden jumps to other markings)
         view.center, view.confidence = self.tracker.update(view.center, view.confidence,

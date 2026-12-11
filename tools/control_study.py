@@ -83,6 +83,7 @@ def summarise(results) -> dict:
     lpm = np.array([r["laps_per_min"] for r in results])
     return {"runs": len(results), "exits": int(exits.sum()), "clean_runs": int((exits == 0).sum()),
             "laps_per_min": round(float(lpm.mean()), 3),
+            "clean_laps_per_min": round(float(np.mean([r.get("clean_laps_per_min", 0.0) for r in results])), 3),
             "laps_per_min_clean": round(float(lpm[exits == 0].mean()), 3) if (exits == 0).any() else 0.0,
             "lost": int(sum(r["lost"] for r in results)),
             "clean_first_lap": int(sum(bool(r.get("clean_lap")) for r in results)),
@@ -93,9 +94,12 @@ def summarise(results) -> dict:
 
 
 def score(s: dict) -> float:
-    """Clean runs first, then laps per minute: every run with an exit costs 10 / runs, and
-    every exit 4 / runs more, against laps per minute (typically 1-4)."""
-    return s["clean_runs"] / s["runs"] * 10 - s["exits"] / s["runs"] * 4 + s["laps_per_min"]
+    """The goal (D42): laps driven before the first exit, per minute ("clean laps per minute"),
+    times 3, plus a share of runs without any exit (an exit fails a race attempt), minus exits.
+    A clean but slow car and a fast car that leaves the track both score low."""
+    if "clean_laps_per_min" not in s:                       # results from before this score
+        return s["clean_runs"] / s["runs"] * 10 - s["exits"] / s["runs"] * 4 + s["laps_per_min"]
+    return 3 * s["clean_laps_per_min"] + 3 * s["clean_runs"] / s["runs"] - s["exits"] / s["runs"]
 
 
 def params_for(cfg, **over):
@@ -110,8 +114,10 @@ def save(name, data):
 
 
 # ------------------------------------------------------------------ methods and their settings
-COMMON = {"max_speed": (2.5, 10.0), "lat_accel": (2.0, 30.0), "wheel_rate": (150.0, 800.0),
-          "min_speed": (1.0, 3.0)}
+COMMON = {"max_speed": (2.5, 14.0), "lat_accel": (2.0, 40.0), "wheel_rate": (150.0, 800.0),
+          "min_speed": (1.0, 4.0), "recovery_speed": (15.0, 50.0),
+          # the speed regulator (the motor is no longer a simple lag, D41)
+          "speed_kp": (0.5, 8.0), "speed_ki": (0.5, 10.0), "slow_down_gain": (1.0, 8.0), "accel": (20.0, 300.0)}
 SPEED_SPACE = {
     "limits": {"react_time": (0.2, 1.5), "vis_margin": (0.0, 2.5), "plan_time": (0.2, 2.0)},
     "profile": {"decel_rate": (2.0, 40.0), "unknown_factor": (0.5, 2.0)},
@@ -130,18 +136,30 @@ def space_for(steering, speed):
     return {**COMMON, **SPEED_SPACE[speed], **STEER_SPACE[steering]}
 
 
+def parse_pair(pair: str):
+    """'mpc/profile' or 'mpc/profile+ff' (learned motor feedforward) / '+noff'."""
+    name, _, flag = pair.partition("+")
+    steering, speed = name.split("/")
+    extra = {}
+    if flag == "ff":
+        extra["feedforward"] = True
+    elif flag == "noff":
+        extra["feedforward"] = False
+    return steering, speed, extra
+
+
 def training_set(n=32):
     """Board-like random tracks, never the test ones (seeds 0..n-1; test tracks are 1000+)."""
     return [(f"rand:{s}", s) for s in range(n)]
 
 
-def tune(pool, cfg, steering, speed, rounds=5, tries=10, keep=4, duration=40.0, seed=0, log=print):
+def tune(pool, cfg, steering, speed, rounds=5, tries=10, keep=4, duration=40.0, seed=0, log=print, extra=None):
     """Cross-entropy search of one method's settings, in fast mode, on the training tracks."""
     space = space_for(steering, speed)
     keys = list(space)
     lo = np.array([space[k][0] for k in keys])
     hi = np.array([space[k][1] for k in keys])
-    base = params_for(cfg, steering=steering, speed_mode=speed)
+    base = params_for(cfg, steering=steering, speed_mode=speed, **(extra or {}))
     mean = np.clip(np.array([float(base.get(k, (space[k][0] + space[k][1]) / 2)) for k in keys]), lo, hi)
     std = (hi - lo) * 0.25
     rng = np.random.default_rng(seed)
@@ -231,7 +249,8 @@ def main():
     ap.add_argument("--rounds", type=int, default=5)
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--seconds", type=float, default=40.0)
-    ap.add_argument("--tag", default="validate_full")
+    ap.add_argument("--tag", default="validate_full", help="file name of the validation results")
+    ap.add_argument("--study", default="", help="study round prefix, e.g. phys (the simulator with physics, D41)")
     args = ap.parse_args()
     cfg = load_config(trained=True)       # shared settings (speed regulator...) from the trained set
     pairs = args.methods or [f"{a}/{b}" for a in STEER_SPACE for b in SPEED_SPACE if a != "stanley"]
@@ -239,16 +258,16 @@ def main():
         if args.what == "tune":
             found = {}
             for pair in pairs:
-                st, sp = pair.split("/")
+                st, sp, extra = parse_pair(pair)
                 t0 = time.time()
-                best, sc, summ, hist = tune(pool, cfg, st, sp, rounds=args.rounds,
+                best, sc, summ, hist = tune(pool, cfg, st, sp, rounds=args.rounds, extra=extra,
                                             log=lambda m: print(m, flush=True))
                 found[pair] = {"params": best, "score": sc, "train": summ, "history": hist,
                                "minutes": round((time.time() - t0) / 60, 1)}
-                save("tuned_" + "_".join(p.replace("/", "-") for p in pairs), found)
+                save((args.study + "_" if args.study else "") + "tuned_" + "_".join(p.replace("/", "-").replace("+", "_") for p in pairs), found)
                 print(f"{pair}: score {sc:.2f} {summ}  [{(time.time() - t0) / 60:.1f} min]", flush=True)
         elif args.what == "compare":
-            tuned = load_tuned()
+            tuned = load_tuned(args.study or None)
             cands = {"current default (trained)": load_config()["control"]}
             cands.update({k: v["params"] for k, v in tuned.items()})
             table = {}
@@ -261,10 +280,9 @@ def main():
                 if name in tuned:
                     tuned[name]["test_score"] = score(allr)
                 print(f"{name:28s} all {allr}\n{'':28s} boards {boards}\n{'':28s} random {rand}", flush=True)
-            save("compare_fast", table)
-            save("tuned_with_test", tuned)
+            save((args.study + "_" if args.study else "") + "compare_fast", table)
         elif args.what == "validate":
-            tuned = load_tuned()
+            tuned = load_tuned(args.study or None)
             names = args.methods or []
             cands = {"current default (trained)": load_config()["control"]}
             cands.update({k: tuned[k]["params"] for k in names})
@@ -283,7 +301,7 @@ def main():
                       f"\n{'':28s} random {table[name]['random']}  [{(time.time() - t0) / 60:.0f} min]", flush=True)
                 save(args.tag, table)
         elif args.what == "recovery":
-            tuned = load_tuned()
+            tuned = load_tuned(args.study or None)
             pair = args.methods[0] if args.methods else max(tuned, key=lambda k: tuned[k]["test_score"]
                                                               if "test_score" in tuned[k] else tuned[k]["score"])
             print(f"recovery with {pair}", flush=True)
@@ -291,9 +309,11 @@ def main():
             save("recovery", {"method": pair, "table": table})
 
 
-def load_tuned() -> dict:
+def load_tuned(tag: str | None = None) -> dict:
+    """Tuned settings; with tag (e.g. 'phys'), only those of that study round."""
     found = {}
-    for f in sorted(OUT.glob("tuned_*.json")):
+    pattern = f"{tag}_tuned_*.json" if tag else "tuned_*.json"     # (tuned_* never matches phys_tuned_*)
+    for f in sorted(OUT.glob(pattern)):
         found.update(json.loads(f.read_text()))
     return found
 

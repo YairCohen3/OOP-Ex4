@@ -3,7 +3,8 @@
 **Assignment task 4** · 2026-12-09 · Builds on [D7](decisions.md#d7-build-our-own-simulator-2026-12-09)
 and the [simulation review](simulation_review.md)
 
-> **Status (2026-12-10):** built. Random tracks, camera rendering, car model, latency, image effects,
+> **Status (2026-12-11):** built, with car physics and a realistic video link (D41).
+> **Earlier status (2026-12-10):** built. Random tracks, camera rendering, car model, latency, image effects,
 > ground truth and both run modes work (`python run.py sim`). "Real mat" mode works for board #1
 > (`python run.py sim --track tracks/board1.yaml`, decision D31).
 
@@ -50,17 +51,36 @@ lines up with a real frame of the same kind of view. The car's known size serves
 Each is randomized per run.
 
 ### 3. Car
-A **kinematic bicycle model**: position, heading and speed, updated every time step.
-- **Wheel %** sets the steering angle: 50% is straight, and 0% and 100% are full left and full right.
-- **Speed %** sets a target speed. The actual speed approaches it gradually (acceleration limit).
+*(Since 2026-12-11, decision D41: a dynamic model; `racer/sim/vehicle.py`. The old kinematic model is
+still there: `model: kinematic`.)*
 
-The parameters are the wheelbase, maximum steering angle, maximum speed and acceleration.
-Until the real car is calibrated (FR-13.2), each run draws them at random from a plausible range,
-so the controller becomes robust to the unknown values.
+A **dynamic single-track ("bicycle") model** in SI units, stepped every 4 ms:
+- **Steering servo:** Wheel % -> angle, with a maximum per side (0% full left, 100% full right), a limited
+  rate and a short lag, play in the linkage, a trim error (the car pulls to one side), and optionally the
+  car's steering gyro (counter-steers against the yaw rate).
+- **Motor:** a brushed DC motor driven by PWM: force falls linearly with speed (back-EMF); below a dead zone
+  it does not turn; driven slower than the car rolls, it brakes partly. The battery runs down over the run.
+- **Resistance:** rolling and drivetrain friction, and air drag (negligible at this size: about 1% of the
+  rolling resistance at full speed, kept for completeness).
+- **Tyres:** lateral force from the slip angle (simplified Pacejka), saturating at the grip limit mu x load.
+  Too fast into a turn: the car runs wide (understeer); full throttle in a turn on a slippery board: the rear
+  slides (rear-wheel drive; the drive force and the side force share the rear tyres' grip). Load moves to the
+  rear when accelerating.
+- **Body:** mass and yaw inertia; lateral speed and yaw rate integrated with a linearly implicit Euler step
+  (stable with the stiff forces of a 34 g car); below a few cm/s it blends into the kinematic model.
 
-### 4. Latency
-Frames reach the controller late, by a configurable delay, and commands reach the car late too.
-Until the real delay is measured, it is drawn at random from a range per run.
+Values (`CarParams`, drawn per run around the measured and published numbers): wheelbase 4.2-4.6 cm,
+tightest turning radius 11.5-14.7 cm with up to 16% left/right difference, 30-40 g, top speed in one of the
+car's three modes (1.7, 2.5 or 3 km/h, +-10%), motor time constant 0.2-0.5 s, dead zone 5-20%, grip 0.35-0.9,
+servo 250-600 deg/s with 0-1.5 degrees of play and +-2.5 degrees of trim, gyro in half the runs.
+Checks (tests/test_vehicle.py): top speed, dead zone, the slow full-lock circle equals the kinematic one,
+faster turns run wider, low grip + full throttle slides, the car stops when left alone.
+
+### 4. Latency and the video link
+The car's camera sends 1280 x 720 at **20 frames per second** over WiFi. Every frame arrives after the
+car's delay (0.15-0.23 s) plus a random extra (mean 5-40 ms); 0-5% of frames never arrive, and now and then
+the stream stalls for 0.15-0.4 s. The control loop decides only when a new frame arrives (like the real
+loop), and measures time between frames by their capture time (the stream's timestamps), not their arrival.
 
 ### 5. Ground truth
 The simulator always knows the car's exact position, so it:
@@ -90,4 +110,4 @@ The perception and control code cannot tell whether it is driving the simulator 
 
 ## Out of scope for the simulator
 - 3D objects above the floor (people, furniture). Perception crops above the road.
-- Skidding, collisions and complex physics. A simple slip factor may be added if the real car needs it.
+- Collisions, bumps of the mat (only as camera wobble), body roll, wheel spin dynamics.

@@ -19,29 +19,72 @@ from .render import FpvRenderer
 from .track import PPU, Track, draw_board
 
 
+M_PER_UNIT = 0.032          # one camera height in metres (D36)
+
+
 @dataclass
 class CarParams:
-    """The car, in camera heights (1 = 3.2 cm) and seconds.
+    """The car, in camera heights (1 = 3.2 cm) and seconds, plus its physics in SI (D41).
 
-    Nominal values from the hardware report on our car model (D36): wheelbase 4.4 cm,
-    camera 3.6 cm ahead of the rear axle, axles 2.6-2.8 cm wide, tightest turning radius
-    about 13 cm (19 degrees of steering), video delay 0.17-0.20 s. Left and right may differ.
-    Until our own car is calibrated (FR-13.2), each run draws values around these.
+    Nominal values from the hardware report on our car model (D36) and the maker's data:
+    wheelbase 4.4 cm, camera 3.6 cm ahead of the rear axle, axles 2.6-2.8 cm wide, tightest
+    turning radius about 13 cm (19 degrees of steering), about 29 g, top speed 3 km/h in the
+    fast mode (2.5 and 1.7 km/h in the others), video 1280 x 720 at 20 frames per second over
+    WiFi, delay 0.17-0.20 s. Left and right may differ. Until our own car is calibrated (FR-13.2),
+    each run draws values around these.
     """
     wheelbase: float = 1.375
     max_steer_left_deg: float = 19.0   # at Wheel 0%
     max_steer_right_deg: float = 19.0  # at Wheel 100%
-    max_speed: float = 10.0         # camera heights per second at Speed 100%
-    speed_tau: float = 0.25         # seconds to get most of the way to a new speed
-    steer_tau: float = 0.08         # steering servo delay, seconds
+    max_speed: float = 26.0         # camera heights per second at Speed 100% (0.83 m/s)
+    speed_tau: float = 0.35         # motor time constant, seconds
+    steer_tau: float = 0.04         # steering servo lag, seconds
     camera_ahead: float = 1.125     # camera position ahead of the rear axle
     wheel_track: float = 0.84       # distance between left and right wheels
     latency: float = 0.18           # video delay, seconds
-    min_speed_pct: float = 12.0     # below this Speed % the car does not move (motor dead zone)
+    min_speed_pct: float = 12.0     # motor dead zone, Speed %
+    # physics (D41), SI
+    model: str = "dynamic"          # "dynamic" (tyres, motor, mass) or "kinematic" (the old model)
+    mass: float = 0.034
+    yaw_inertia: float = 1.6e-5
+    cg_share_rear: float = 0.5      # where the centre of mass is: 0 = on the rear axle, 1 = front
+    mu: float = 0.7
+    stiffness_front: float = 9.0
+    stiffness_rear: float = 10.0
+    steer_rate_dps: float = 400.0
+    steer_play_deg: float = 0.5
+    steer_trim_deg: float = 0.0
+    gyro_gain: float = 0.0
+    motor_brake: float = 0.3
+    rolling: float = 0.05
+    drag_area: float = 3.8e-4
+    battery: float = 1.0
+    battery_drain: float = 0.006
+    # the video link (WiFi): delay varies, frames get lost, sometimes the stream stalls
+    fps: float = 20.0
+    latency_jitter: float = 0.02    # s, mean of the extra delay of a frame
+    drop_rate: float = 0.02         # share of frames that never arrive
+    freeze_rate: float = 0.03       # stalls per second
+    freeze_time: float = 0.25       # s, length of a stall
 
     def turn_radius(self, side: str) -> float:
         deg = self.max_steer_left_deg if side == "left" else self.max_steer_right_deg
         return self.wheelbase / np.tan(np.radians(deg))
+
+    def vehicle(self):
+        """The physics model's parameters, in SI."""
+        from .vehicle import VehicleParams
+        L = self.wheelbase * M_PER_UNIT
+        return VehicleParams(
+            mass=self.mass, yaw_inertia=self.yaw_inertia, wheelbase=L,
+            cg_to_rear=self.cg_share_rear * L, max_steer_left_deg=self.max_steer_left_deg,
+            max_steer_right_deg=self.max_steer_right_deg, steer_rate_dps=self.steer_rate_dps,
+            steer_tau=self.steer_tau, steer_play_deg=self.steer_play_deg, steer_trim_deg=self.steer_trim_deg,
+            gyro_gain=self.gyro_gain, mu=self.mu, stiffness_front=self.stiffness_front,
+            stiffness_rear=self.stiffness_rear, top_speed=self.max_speed * M_PER_UNIT,
+            accel_time=self.speed_tau, dead_zone=self.min_speed_pct / 100.0, motor_brake=self.motor_brake,
+            rolling=self.rolling, drag_area=self.drag_area, battery=self.battery,
+            battery_drain=self.battery_drain)
 
     @classmethod
     def random(cls, rng) -> "CarParams":
@@ -49,13 +92,27 @@ class CarParams:
         radius = rng.uniform(3.6, 4.6)               # ~11.5-14.7 cm, around the measured 13 cm
         skew = float(np.exp(rng.uniform(-0.15, 0.15)))  # one side up to ~16% wider than the other
         left, right = radius * skew, radius / skew
+        mass = rng.uniform(0.030, 0.040)
+        front = rng.uniform(6.0, 12.0)
         return cls(wheelbase=wheelbase,
                    max_steer_left_deg=float(np.degrees(np.arctan(wheelbase / left))),
                    max_steer_right_deg=float(np.degrees(np.arctan(wheelbase / right))),
-                   max_speed=rng.uniform(6, 14), speed_tau=rng.uniform(0.15, 0.4),
-                   steer_tau=rng.uniform(0.04, 0.12), camera_ahead=rng.uniform(1.05, 1.2),
-                   wheel_track=rng.uniform(0.78, 0.9), latency=rng.uniform(0.15, 0.23),
-                   min_speed_pct=rng.uniform(5, 20))
+                   # any of the 3 speed modes: 1.7, 2.5 or 3 km/h at full throttle, +-10%
+                   max_speed=float(rng.choice([14.8, 21.7, 26.0]) * rng.uniform(0.9, 1.1)),
+                   speed_tau=rng.uniform(0.2, 0.5), steer_tau=rng.uniform(0.02, 0.08),
+                   camera_ahead=rng.uniform(1.05, 1.2), wheel_track=rng.uniform(0.78, 0.9),
+                   latency=rng.uniform(0.15, 0.23), min_speed_pct=rng.uniform(5, 20),
+                   mass=mass, yaw_inertia=mass * (0.068 ** 2 + 0.032 ** 2) / 12 * rng.uniform(0.8, 1.2),
+                   cg_share_rear=rng.uniform(0.4, 0.6), mu=rng.uniform(0.35, 0.9),
+                   stiffness_front=front, stiffness_rear=front * rng.uniform(1.0, 1.3),
+                   steer_rate_dps=rng.uniform(250, 600), steer_play_deg=rng.uniform(0.0, 1.5),
+                   steer_trim_deg=float(np.clip(rng.normal(0, 1.0), -2.5, 2.5)),
+                   gyro_gain=rng.uniform(0.005, 0.03) if rng.random() < 0.5 else 0.0,
+                   motor_brake=rng.uniform(0.0, 0.6), rolling=rng.uniform(0.03, 0.08),
+                   drag_area=rng.uniform(2.5e-4, 5e-4), battery=rng.uniform(0.85, 1.0),
+                   battery_drain=rng.uniform(0.003, 0.012),
+                   latency_jitter=rng.uniform(0.005, 0.04), drop_rate=rng.uniform(0.0, 0.05),
+                   freeze_rate=rng.uniform(0.0, 0.06), freeze_time=rng.uniform(0.15, 0.4))
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "CarParams":
@@ -86,7 +143,7 @@ class Effects:
 
 class Simulator:
     def __init__(self, track: Track, cam: CameraModel, car: CarParams | None = None,
-                 effects: Effects | None = None, fps: float = 25.0, seed: int = 0,
+                 effects: Effects | None = None, fps: float | None = None, seed: int = 0,
                  camera_error: tuple = (0.0, 0.0), render: bool = True):
         """camera_error: (pitch, roll) in degrees by which the simulated camera differs from the
         profile that perception uses: models an imperfect calibration.
@@ -98,8 +155,9 @@ class Simulator:
         self.cam = cam
         self.car = car or CarParams()
         self.fx = effects if effects is not None else Effects()
-        self.fps = fps
+        self.fps = float(fps or self.car.fps)
         self.rng = np.random.default_rng(seed)
+        self.link_rng = np.random.default_rng(seed + 31)     # the video link's own randomness
         self.board = (track.image if track.image is not None else draw_board(track)) if render else None
         self._noise = None
         # a few slightly tilted cameras, to model wobble without re-building every frame;
@@ -122,7 +180,18 @@ class Simulator:
         self.heading = h
         self.v = 0.0
         self.steer = 0.0
+        self.vehicle = None
+        if self.car.model == "dynamic":
+            from .vehicle import Vehicle
+            self.vehicle = Vehicle(self.car.vehicle())
+            self.vehicle.set_rear_axle(self.x * M_PER_UNIT, self.y * M_PER_UNIT, h)
         self.cmd = (50.0, 0.0)
+        self.slide_time = 0.0      # seconds with a tyre past its grip limit
+        self.max_lat_acc = 0.0     # m/s^2
+        self._next_capture = 0.0
+        self._freeze_until = -1.0
+        self._delivered = None     # capture time of the last frame delivered
+        self.frame_is_new = False
         self.t = 0.0
         self.progress = 0.0
         self._last_s = self.track.locate(np.array([[x, y]]))[2][0]
@@ -134,7 +203,16 @@ class Simulator:
         self.lost = False          # so far off that it cannot come back (ends the run)
         self.offsets = []
         self.lap_times = []        # time each lap was completed
+        self.progress_at_exit = None
         self.frames = deque()
+        self._render_now()
+
+    def turn(self, angle: float):
+        """Turn the car in place by `angle` radians about its rear axle (for start scenarios)."""
+        self.heading += angle
+        if self.vehicle is not None:
+            self.vehicle.set_rear_axle(self.x * M_PER_UNIT, self.y * M_PER_UNIT, self.heading)
+        self.frames.clear()
         self._render_now()
 
     @property
@@ -156,11 +234,29 @@ class Simulator:
 
     # ---------- interface: like the real car ----------
     def read(self):
-        """The newest frame that has 'arrived', i.e. was taken `latency` seconds ago."""
-        while len(self.frames) > 1 and self.frames[1][0] <= self.t - self.car.latency:
-            self.frames.popleft()
-        _, frame, pose = self.frames[0]
+        """The newest frame that has arrived over the video link (taken `latency` + a variable
+        extra delay ago; some frames never arrive, and now and then the stream stalls).
+        If nothing new has arrived since the last read, the same frame again: frame_is_new
+        tells (the real camera reader also only hands over new frames)."""
+        newest = None                     # the newest frame that has arrived
+        for i, f in enumerate(self.frames):
+            if f[3] <= self.t:
+                newest = i
+        if newest is not None:
+            for _ in range(newest):           # older ones are of no use any more
+                self.frames.popleft()
+            t_cap, frame, pose, _ = self.frames[0]
+            if self._delivered is not None and t_cap < self._delivered:   # arrived out of order
+                t_cap, frame, pose = self._last_frame
+        elif self._delivered is not None:
+            t_cap, frame, pose = self._last_frame
+        else:                                 # nothing has arrived yet: the first frame
+            t_cap, frame, pose, _ = self.frames[0]
+        self.frame_is_new = t_cap != self._delivered
+        self._delivered = t_cap
+        self._last_frame = (t_cap, frame, pose)
         self.frame_pose = pose            # where the delivered frame was taken (for checking perception)
+        self.frame_time = t_cap
         if not self.render:               # fast mode: no picture, the camera that would have taken it
             self.frame_camera, frame = frame, None
         return True, frame, self.t
@@ -168,23 +264,37 @@ class Simulator:
     def send(self, wheel: float, speed: float):
         self.cmd = (float(np.clip(wheel, 0, 100)), float(np.clip(speed, 0, 100)))
 
-    def advance(self, dt: float, substeps: int = 4):
+    def advance(self, dt: float, substeps: int | None = None):
         c = self.car
         wheel, speed = self.cmd
-        side_max = c.max_steer_right_deg if wheel >= 50.0 else c.max_steer_left_deg
-        target_steer = np.radians(side_max) * (wheel - 50.0) / 50.0
-        target_v = 0.0 if speed < c.min_speed_pct else c.max_speed * speed / 100.0
-        h = dt / substeps
-        for _ in range(substeps):
-            self.steer += (target_steer - self.steer) * min(1.0, h / max(c.steer_tau, 1e-3))
-            self.v += (target_v - self.v) * min(1.0, h / max(c.speed_tau, 1e-3))
-            self.x += self.v * np.cos(self.heading) * h
-            self.y += self.v * np.sin(self.heading) * h
-            self.heading += self.v / c.wheelbase * np.tan(self.steer) * h
+        if self.vehicle is not None:               # the dynamic model (D41)
+            n = substeps or max(1, int(np.ceil(dt / 0.004)))
+            veh = self.vehicle
+            for _ in range(n):
+                veh.step(wheel, speed, dt / n)
+                if veh.front_slide or veh.rear_slide:
+                    self.slide_time += dt / n
+            xr, yr = veh.rear_axle()
+            self.x, self.y, self.heading = xr / M_PER_UNIT, yr / M_PER_UNIT, veh.psi
+            self.v, self.steer = veh.vx / M_PER_UNIT, veh.delta
+            self.max_lat_acc = max(self.max_lat_acc, abs(veh.ay))
+        else:                                      # the kinematic model (before D41)
+            side_max = c.max_steer_right_deg if wheel >= 50.0 else c.max_steer_left_deg
+            target_steer = np.radians(side_max) * (wheel - 50.0) / 50.0
+            target_v = 0.0 if speed < c.min_speed_pct else c.max_speed * speed / 100.0
+            n = substeps or 4
+            h = dt / n
+            for _ in range(n):
+                self.steer += (target_steer - self.steer) * min(1.0, h / max(c.steer_tau, 1e-3))
+                self.v += (target_v - self.v) * min(1.0, h / max(c.speed_tau, 1e-3))
+                self.x += self.v * np.cos(self.heading) * h
+                self.y += self.v * np.sin(self.heading) * h
+                self.heading += self.v / c.wheelbase * np.tan(self.steer) * h
         self.t += dt
         self._dt = dt
         self._truth()
-        self._render_now()
+        if self.t + 1e-9 >= self._next_capture:   # the camera takes pictures at its own rate
+            self._render_now()
 
     # ---------- truth ----------
     def _truth(self):
@@ -209,6 +319,7 @@ class Simulator:
                 self.exits += 1
                 if not self.exited:
                     self.exited, self.exit_time = True, self.t
+                    self.progress_at_exit = self.progress
         self._off = off_now
         if abs(off[0]) > 1.5 * self.track.road_width:    # far from the road: it will not come back
             self.lost = True
@@ -230,17 +341,34 @@ class Simulator:
         return np.column_stack([rel @ r, rel @ f])
 
     # ---------- rendering ----------
+    def _arrival(self) -> float:
+        """When the frame taken now arrives at the laptop (inf: lost on the way)."""
+        c = self.car
+        r = self.link_rng
+        if r.random() < c.freeze_rate / self.fps:       # the stream stalls for a moment
+            self._freeze_until = self.t + c.latency + c.freeze_time
+        if r.random() < c.drop_rate:
+            return np.inf
+        arrival = self.t + c.latency + r.exponential(c.latency_jitter) if c.latency_jitter > 0 else \
+            self.t + c.latency
+        return max(arrival, self._freeze_until)
+
     def _render_now(self):
+        # on a fixed schedule (from the previous capture), not from whenever this ran
+        self._next_capture = max(self._next_capture + 1.0 / self.fps, self.t + 0.5 / self.fps)
         if len(self.renderers) > 1 and self.rng.random() < 0.3:
             self._tilt = int(np.clip(self._tilt + self.rng.choice([-1, 1]), -2, 2))
         renderer = self.renderers[self._tilt + len(self.renderers) // 2]
         pose = self.camera_pose()
+        arrival = self._arrival() if self.frames else self.t + self.car.latency
         if not self.render:              # fast mode: the camera that would have taken the picture
-            self.frames.append((self.t, renderer, pose))
+            self.frames.append((self.t, renderer, pose, arrival))
+            return
+        if arrival == np.inf:            # lost on the way: no need to draw it
             return
         img = renderer.render(self.board, PPU, pose)
         img = self._effects(img)
-        self.frames.append((self.t, img, pose))
+        self.frames.append((self.t, img, pose, arrival))
 
     def _effects(self, img):
         fx = self.fx
@@ -284,6 +412,11 @@ class Simulator:
             "max_offset": round(float(off.max()), 3),
             "road_width": round(self.track.road_width, 2),
             "lap_times": list(self.lap_times),
+            # laps driven before the first exit, per minute of the run: the goal in one number
+            "clean_laps_per_min": round(float(max(self.progress if self.progress_at_exit is None
+                                                  else self.progress_at_exit, 0) / self.track.length / minutes), 3),
+            "slide_time": round(self.slide_time, 2),
+            "max_lat_acc": round(self.max_lat_acc, 2),
             # the class pass bar: a full lap in under 60 s before any exit
             "clean_lap": bool(self.lap_times) and self.lap_times[0] < 60.0 and
                          (self.exit_time is None or self.exit_time > self.lap_times[0]),

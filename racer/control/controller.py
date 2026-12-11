@@ -97,8 +97,13 @@ class ControlParams:
     recovery_time: float = 1.5      # seconds of turning back toward the line (0 = just stop)
     recovery_speed: float = 25.0    # Speed % while turning back
     memory_crawl: bool = True       # crawl (min_speed) while only a remembered line is known (D40)
-    stall_time: float = 0.3         # seconds with no motion while wanting to move: the motor's dead zone
-    stall_step: float = 2.0         # then raise the lowest Speed % used by this much, every frame
+    feedforward: bool = True        # Speed % from a learned model of the motor, the regulator only trims (D41)
+    ff_top_speed: float = 26.0      # first guess: camera heights / s at Speed 100% (0.83 m/s, fast mode)
+    ff_dead_zone: float = 12.0      # first guess: Speed % below which the car does not move
+    ff_learn: float = 0.03          # how fast the motor model follows what is measured
+    stall_time: float = 0.8         # seconds with no motion while wanting to move: the motor's dead zone
+    stall_step: float = 1.0         # then raise the lowest Speed % used by this much, every frame
+    stall_decay: float = 1.0        # Speed % per second the lowest Speed % comes down while moving
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "ControlParams":
@@ -177,12 +182,16 @@ class Controller:
     def reset(self):
         self.wheel = 50.0
         self.speed = 0.0                  # Speed % sent
-        self.integral = self.p.start_output
+        self.integral = 0.0 if self.p.feedforward else self.p.start_output
         self.lost_time = 0.0
         self.last_side = 0.0
         self.meter = SpeedMeter()
         self.mpc = SamplingMPC()
         self.floor = 0.0                  # lowest Speed % that moves the car (learned)
+        # motor model: steady speed = gain x (Speed % - dead zone); both learned while driving
+        self.ff_gain = self.p.ff_top_speed / (100.0 - self.p.ff_dead_zone)
+        self.ff_zero = self.p.ff_dead_zone
+        self.speed_history = deque(maxlen=12)
         self.still_time = 0.0
         # the car's tightest curvature (1 / radius) to each side; corrected while driving
         p = self.p
@@ -228,6 +237,22 @@ class Controller:
             pts = move_points(pts, d, d * k, self.p.rear_axle)
         return pts
 
+    def _feedforward(self, v_target: float, v_meas) -> float:
+        """Speed % expected to hold v_target, from the motor model; learn the model from steady
+        driving (the same Speed % for a while, and a measured speed)."""
+        p = self.p
+        hist = self.speed_history
+        if v_meas is not None and v_meas > 0.5 and len(hist) == hist.maxlen and np.ptp(hist) < 4.0:
+            u = float(np.mean(hist))
+            if u > self.ff_zero + 2:
+                gain_now = v_meas / (u - self.ff_zero)
+                self.ff_gain += p.ff_learn * (np.clip(gain_now, 0.3 * self.ff_gain, 3 * self.ff_gain) - self.ff_gain)
+                zero_now = u - v_meas / self.ff_gain
+                self.ff_zero += 0.5 * p.ff_learn * (np.clip(zero_now, 0.0, 40.0) - self.ff_zero)
+        if v_target <= 0:
+            return 0.0
+        return float(np.clip(self.ff_zero + v_target / max(self.ff_gain, 1e-3), 0.0, 100.0))
+
     def _no_stall(self, speed_goal: float, v_target: float, v_meas, dt: float) -> float:
         """Below some Speed % the motor does not turn at all (dead zone). If the car stands still
         while it should move, raise the lowest Speed % used until it moves (learned, kept)."""
@@ -238,6 +263,8 @@ class Controller:
                 self.floor = min(self.floor + p.stall_step, 60.0)
         else:
             self.still_time = 0.0
+            if v_meas is not None and v_meas > 0.5:
+                self.floor = max(0.0, self.floor - p.stall_decay * dt)
         return max(speed_goal, self.floor) if v_target > 0.3 else speed_goal
 
     def _kappa_of(self, wheel: float) -> float:
@@ -315,15 +342,18 @@ class Controller:
                 v_target, cmd.limit = min(v_target, p.min_speed), "memory"
             cmd.speed_target = v_target
             # regulator: from measured speed to Speed %; hold the output if speed is unknown
+            base = self._feedforward(v_target, v_meas) if p.feedforward else 0.0
             if v_meas is not None:
                 err = v_target - v_meas
                 k = p.slow_down_gain if err < 0 else 1.0       # too fast: cut the throttle hard
-                out = self.integral + k * p.speed_kp * err
+                out = base + self.integral + k * p.speed_kp * err
                 if 0.0 < out < 100.0 or (out >= 100.0 and err < 0) or (out <= 0.0 and err > 0):
                     self.integral += k * p.speed_ki * err * dt   # no wind-up at the limits
-                speed_goal = float(np.clip(self.integral + k * p.speed_kp * err, 0, 100))
+                if p.feedforward:                                # the trim stays a trim
+                    self.integral = float(np.clip(self.integral, -25.0, 25.0))
+                speed_goal = float(np.clip(base + self.integral + k * p.speed_kp * err, 0, 100))
             else:
-                speed_goal = float(np.clip(self.integral, 0, 100))
+                speed_goal = float(np.clip(base + self.integral, 0, 100))
             speed_goal = self._no_stall(speed_goal, v_target, v_meas, dt)
             cmd.target = (float(target[0]), float(target[1]))
             side = float(curve[-1, 0]) if abs(curve[-1, 0]) > 0.2 else float(target[0])
@@ -352,8 +382,9 @@ class Controller:
             self.speed = 0.0
             if not enabled:
                 self.wheel = 50.0
-                self.integral = p.start_output
+                self.integral = 0.0 if p.feedforward else p.start_output
         cmd.wheel = float(np.clip(round(self.wheel, 1), 0, 100))
         cmd.speed = float(np.clip(round(self.speed, 1), 0, 100))
         self.wheel_history.append(cmd.wheel)
+        self.speed_history.append(cmd.speed)
         return cmd

@@ -29,6 +29,9 @@ from ..perception.memory import LineMemory
 from ..perception.perception import RoadView
 
 
+TICK = 0.01        # s: the loop checks for a new frame this often (physics runs finer inside)
+
+
 class FastPerception:
     def __init__(self, cam: CameraModel, track, params: dict | None = None, seed: int = 0,
                  miss_rate: float = 0.03, short_rate: float = 0.5, noise: float = 0.03,
@@ -153,7 +156,7 @@ def run_fast(cfg: dict, track, seed: int = 0, duration: float = 30.0, params: di
     from .simulator import CarParams, Effects, Simulator
 
     sim_cfg = cfg.get("sim", {})
-    fps = float(sim_cfg.get("fps", 25))
+    fps = sim_cfg.get("fps")
     cam = CameraModel.load(_resolve(sim_cfg.get("camera_profile", "profiles/car_1280.yaml")))
     rng = np.random.default_rng(seed + 7)
     if randomize:
@@ -164,19 +167,23 @@ def run_fast(cfg: dict, track, seed: int = 0, duration: float = 30.0, params: di
     sim = Simulator(track, cam, car, fx, fps=fps, seed=seed, camera_error=cam_err, render=False)
     if start:
         sim.reset(int(start.get("index", 0)) % len(track.center), float(start.get("offset", 0.0)))
-        sim.heading += np.radians(start.get("heading_deg", 0.0))
-        sim.frames.clear()
-        sim._render_now()
+        sim.turn(np.radians(start.get("heading_deg", 0.0)))
     per = FastPerception(cam, track, {**cfg.get("perception", {}), **(perception_params or {})}, seed=seed)
     ctrl = Controller(ControlParams.from_dict(params if params is not None else cfg.get("control")))
-    dt = 1.0 / fps
+    tick = TICK
+    last = None
     back_at = None                      # for start scenarios: when the car was back on the track
     while sim.t < duration:
         sim.read()
-        view = per.process(sim)
-        cmd = ctrl.step(view, dt)
-        sim.send(cmd.wheel, cmd.speed)
-        sim.advance(dt)
+        if sim.frame_is_new:            # like the real loop: decide when a new frame arrives
+            # time between the frames' capture (the stream's own timestamps), not their arrival:
+            # arrival times jitter with the WiFi, and speed is measured over this interval
+            dt = sim.frame_time - last if last is not None else 1.0 / sim.fps
+            last = sim.frame_time
+            view = per.process(sim)
+            cmd = ctrl.step(view, max(dt, 1e-3))
+            sim.send(cmd.wheel, cmd.speed)
+        sim.advance(tick)
         if start and back_at is None and not sim._off and _on_line(sim):
             back_at = sim.t
         if sim.lost:

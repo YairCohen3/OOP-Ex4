@@ -108,7 +108,7 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
 
     sim_cfg = cfg.get("sim", {})
     randomize = sim_cfg.get("randomize", True) if randomize is None else randomize
-    fps = float(sim_cfg.get("fps", 25))
+    fps = sim_cfg.get("fps")
     cam = CameraModel.load(_resolve(sim_cfg.get("camera_profile", "profiles/car_1280.yaml")))
     track = track or random_track(seed, style)
     rng = np.random.default_rng(seed + 7)
@@ -122,17 +122,27 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
     controller = Controller(ControlParams.from_dict(params if params is not None else cfg.get("control")))
     show = cfg.get("show_window", True) if show is None else show
     debug = cfg.get("debug_overlay", False)
-    rec = Recorder(cfg.get("recordings_folder", "runs"), fps, name=f"sim_{track.name}") if record else None
+    rec = Recorder(cfg.get("recordings_folder", "runs"), sim.fps, name=f"sim_{track.name}") if record else None
 
-    dt = 1.0 / fps
+    tick = 0.01                    # the loop checks for a new frame this often; physics runs finer
+    last = None
     times, sources = [], []
     wall0 = time.perf_counter()
     try:
         while sim.t < duration:
             ok, frame, t = sim.read()
+            if not sim.frame_is_new:   # like the real loop: decide only when a new frame arrives
+                sim.advance(tick)
+                if sim.lost:
+                    break
+                continue
+            # time between the frames' capture (the stream's own timestamps), not their arrival:
+            # arrival times jitter with the WiFi, and speed is measured over this interval
+            dt = sim.frame_time - last if last is not None else 1.0 / sim.fps
+            last = sim.frame_time
             t0 = time.perf_counter()
-            view = perception.process(frame)
-            cmd = controller.step(view, dt)
+            view = perception.process(frame, dt)
+            cmd = controller.step(view, max(dt, 1e-3))
             times.append(time.perf_counter() - t0)
             sources.append(view.source)
             sim.send(cmd.wheel, cmd.speed)
@@ -150,7 +160,7 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
                     cv2.imshow("Amazing Race - simulator (q to quit)", over)
                     if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
                         break
-            sim.advance(dt)
+            sim.advance(tick)
             if sim.lost or (sim.exited and stop_on_exit):
                 break
             if realtime:
