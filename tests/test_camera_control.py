@@ -292,3 +292,23 @@ def test_motion_hint_follows_the_wheel():
     assert abs(d - 0.2) < 1e-9 and th > 0               # full right: turning right
     c.wheel = 0.0
     assert c.motion_hint(0.05)[1] < 0
+
+
+def test_road_around_tells_a_dash_from_a_piece_of_the_border():
+    """A dash has road all round it; a mark at the board's border does not (D51)."""
+    import cv2
+    from racer.perception.markings import find_blobs, road_around
+    from racer.camera import BevSpec
+    bev = BevSpec()
+    w, h = int(2 * bev.x_half * bev.px_per_unit), int((bev.y_far - bev.y_near) * bev.px_per_unit)
+    mask = np.zeros((h, w), np.uint8)
+    valid = np.ones((h, w), bool)
+    cv2.rectangle(mask, (w // 2 - 2, 20), (w // 2 + 2, 35), 1, -1)        # a dash in the middle of the road
+    mask[:, :12] = 1                                                     # the floor beyond the board's border
+    cv2.rectangle(mask, (14, 50), (18, 65), 1, -1)                       # a mark right next to it
+    blobs, labels = find_blobs(mask, bev)
+    by_x = sorted(blobs, key=lambda b: b.cx)
+    dash = min(blobs, key=lambda b: abs(b.cx))
+    mark = [b for b in by_x if b.area < 5 and b.cx < dash.cx][0]
+    assert road_around(dash, labels, mask, valid) > 0.95
+    assert road_around(mark, labels, mask, valid) < 0.9

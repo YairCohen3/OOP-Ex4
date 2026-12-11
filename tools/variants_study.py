@@ -15,6 +15,9 @@ VARIANTS = {
     "E_nohint_nocrawl": ({"use_motion_hint": False}, {"memory_crawl": False}),
     "F_latch4": ({}, {"turn_latch": True, "latch_frames": 4}),
     "G_latch12": ({}, {"turn_latch": True, "latch_frames": 12}),
+    "H_surround90": ({"dash_surround": 0.9}, {}),
+    "I_surround80": ({"dash_surround": 0.8}, {}),
+    "B0_nofilter": ({"dash_surround": 0.0}, {}),
 }
 
 def metrics(res, seconds=60):

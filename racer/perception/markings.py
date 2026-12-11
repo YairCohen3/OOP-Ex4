@@ -24,6 +24,7 @@ class Blob:
     label: int          # id in the label image
     kind: str = "other"  # "dash", "edge" or "other"
     maybe_edge: bool = False
+    box: tuple = (0, 0, 0, 0)  # bounding box in the bird's-eye image: left, top, width, height (pixels)
 
 
 class RoadColor:
@@ -111,8 +112,27 @@ def find_blobs(mask: np.ndarray, bev) -> tuple[list[Blob], np.ndarray]:
         X, Y = bev.to_floor(c[0], c[1])
         blobs.append(Blob(cx=float(X), cy=float(Y), area=area_px / ppu ** 2,
                           length=length / ppu, thickness=thick / ppu,
-                          angle=float(np.arctan2(fx_dir, fy_dir)), label=i))
+                          angle=float(np.arctan2(fx_dir, fy_dir)), label=i, box=(int(x0), int(y0), int(w), int(h))))
     return blobs, labels
+
+
+def road_around(blob: Blob, labels: np.ndarray, mask: np.ndarray, valid: np.ndarray, ring_px: int = 5) -> float:
+    """Share of the ring around a blob (ring_px wide, inside the picture) that is road surface (D51).
+
+    A dash is a mark painted on the road: road all round it. A piece of the board's border (the floor
+    beyond it is not road color), a mark on the floor beyond the board, or a fragment of a big dark
+    area has other markings or no road on some side. 1.0 when the ring is out of the picture."""
+    x0, y0, w, h = blob.box
+    H, W = labels.shape
+    a, b = max(x0 - ring_px, 0), max(y0 - ring_px, 0)
+    c, d = min(x0 + w + ring_px, W), min(y0 + h + ring_px, H)
+    me = (labels[b:d, a:c] == blob.label).astype(np.uint8)
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * ring_px + 1, 2 * ring_px + 1))
+    ring = (cv2.dilate(me, k) > 0) & (me == 0) & valid[b:d, a:c]
+    n = int(ring.sum())
+    if n < 10:
+        return 1.0
+    return float((mask[b:d, a:c][ring] == 0).sum()) / n
 
 
 def classify(blobs: list[Blob], max_dash_area: float = 2.0, max_dash_length: float = 2.5,

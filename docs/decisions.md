@@ -805,3 +805,23 @@ Worse: steering against the turn is often right (after cutting the inside, or wh
 border line is seen steadily for half a second, so the latch lets it through anyway.
 **Decision:** off; kept. The cause to remove is the false line itself: dashes must lie on the board, between its
 edge lines, not on its border or beyond it.
+
+### D51: Only dashes with road all round them (tried; off) (2026-12-11)
+`perception: dash_surround`, `racer/perception/markings.py: road_around`: the share of a ring around a dash candidate
+(0.4 camera heights wide) that is road color. Measured on every candidate in three simulated drives: true dashes
+have 1.0 (on dark, colorful random boards 99.5% are above 0.9); the false ones on board 1 are below 0.9 in 76% of
+frames (the board's border and the marks beside it), on board 2 in about half.
+
+Full simulator, both sets (48 runs x 60 s), against no filter:
+| | Valid laps/min | Exits/min | Laps/min | Lost (of 48) | Lap < 60 s clean |
+|---|---|---|---|---|---|
+| No filter (D48) | **0.58** | 1.85 | **1.06** | 14 | **11** |
+| Threshold 0.9 | 0.50 | 1.81 | 0.94 | **11** | 10 |
+| Threshold 0.8 | 0.54 | 1.83 | 0.98 | 16 | 10 |
+Fewer cars lost at 0.9, but no gain in valid laps: the filter also drops true dashes now and then on the colorful
+random boards, and on the real boards the corner exits (D49) come before any false line.
+**Decision:** off; kept and tested, to try on the real boards' footage on car day.
+
+**Where the simulator work stands:** the same setting gives 0.54 and 0.63 valid laps/min on two sets of 24 runs; the
+changes tried since D48 are all inside that spread. The tightest turn (D49) decides the boards; the next real
+gain needs the real car's numbers (car day, steps 4-5).

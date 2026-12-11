@@ -11,7 +11,7 @@ from .memory import LineMemory
 from .outer_edge import center_from_outer_edge, edge_ahead, turn_of
 from .centerline import (center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve,
                          validate_chain)
-from .markings import Blob, RoadColor, classify, find_blobs, markings_mask
+from .markings import Blob, RoadColor, classify, find_blobs, markings_mask, road_around
 from .odometry import DashOdometry
 
 
@@ -52,6 +52,7 @@ class Perception:
         self.min_dashes = p.get("min_dashes", 2)
         self.max_turn_deg = p.get("max_turn_deg", 30.0)
         self.use_outer_edge = bool(p.get("use_outer_edge", False))    # D47
+        self.dash_surround = float(p.get("dash_surround", 0.0))      # D51
         self.use_motion_hint = bool(p.get("use_motion_hint", False))  # D48
         self.use_edge_guard = bool(p.get("use_edge_guard", False))    # D47
         self.guard_width = float(p.get("guard_width", 0.6))
@@ -107,6 +108,8 @@ class Perception:
         if self.dash_area is not None:   # only blobs the size of this track's dashes
             dashes = [b for b in dashes if self.dash_area / 3 <= b.area <= self.dash_area * 3
                       and b.length <= 2.0 * self.dash_len]
+        if self.dash_surround > 0:       # a dash has road all round it, not the board's border (D51)
+            dashes = [b for b in dashes if road_around(b, labels, mask, self.valid) >= self.dash_surround]
         edges = [edge_points(b, labels, self.bev) for b in blobs if b.kind == "edge" or b.maybe_edge]
 
         view = RoadView(dashes=[], edges=edges, bev=bev_img, mask=mask)
