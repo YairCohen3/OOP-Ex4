@@ -862,3 +862,36 @@ Per board and direction (6 runs each, all versions alike): board 1 as drawn and 
 (13-30 exits in 6 runs); board 2 gives the few valid laps. On board 1 as drawn the widest path needs 94% of the
 report car's lock (D52): possible only with a near-perfect line through every corner, and the line is lost in the
 corners (D48: the true line would halve the exits).
+
+### D54: Safety first: only driving off the board ends a run; the floor guard (2026-12-11)
+**New rules (the team's):** safety over speed. Leaving the lane is forgiven if the car comes back to the road; the
+laps go on counting. Driving off the board ends the run: the board is thicker than the car's clearance, so the car
+cannot climb back (the board's border is a wall). In the simulator (`Track.on_board`, `Simulator._truth`): a wheel
+beyond the board's border ends the run (`fell_off`); the old rule (far from the road ends it) is gone; progress
+counts only near the road, so a car that comes back further on gets no credit for what it skipped. `run.py sim`
+no longer stops at the first exit (`--stop-on-exit` to get that back); the minimap draws the board's border in red.
+The board picture is unchanged: the edge lines are the "curbs", and perception must see what the real camera sees.
+
+**The current settings under these rules** (both sets, 48 runs x 60 s): 0.90 laps/min, **23 of 48 runs drove off
+the board, 19 of the 24 on the real boards**, 1.6 exits/min. The falls come 0.2-1.0 s after an exit in a tight
+corner: on the real boards the outer edge line runs close to the board's border there, so an exit there is
+almost a fall. Setting up on the inside of a turn (`control: setup_side: -1`) was worse in fast mode; driving
+slower gave a few fewer falls and fewer laps.
+
+**Floor guard** (`perception: use_floor`, `racer/perception/markings.py: floor_mask, floor_ahead`; `control:
+floor_guard`): the board's own color is learned while the line is seen well; the floor beyond the border is a
+large area of another color (Lab distance over 14, not a dark marking). The share of floor straight ahead (and to
+each side) is reported; the controller turns away from it at a crawl above 0.15, and stops above 0.6. On board 1
+it saw the floor 1.2 s before the fall and never elsewhere; the car stopped 2.9 camera heights (9 cm) from the
+border. The road color no longer drifts onto the floor once the board's color is known.
+| Both sets, 48 x 60 s | Laps/min | Drove off the board | On the boards: laps/min | On the boards: drove off |
+|---|---|---|---|---|
+| Before (D48) | **0.90** | 23 | **0.29** | 19 of 24 |
+| Floor guard | 0.42 | **2** | 0.13 | **1 of 24** |
+Safety as asked, at a price in laps: (1) a car that stops before the border stays there: it cannot turn in
+place and does not drive backward (D14); whether to add a short reverse maneuver is decided on car day, if the
+car drives backward (car_day.md step 5); (2) on the random boards whose off-road surface differs from the road
+(dark and colorful styles) the guard sees floor where there is board, and stops the car. The real boards are
+white, road and board alike, as in the "light" style where it saw no false floor.
+**Decision:** on. Next: switch the guard off by itself on a board whose surroundings do not match the road, and
+the reverse maneuver once the real car shows it can drive backward.

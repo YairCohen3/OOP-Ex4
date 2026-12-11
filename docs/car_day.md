@@ -74,6 +74,13 @@ tyre slip and the gyro).
       value before it.
 - [ ] **Which way to drive.** We choose the direction (the algorithm is the same both ways): step 5b tells which.
 
+- [ ] **Does the car drive backward?** (decide on car day whether to use it, D54) With the car lifted, manual
+      mode: send throttle bytes below 0x80 (0x70, 0x60): do the wheels turn backward? If yes, a short reverse
+      maneuver can save the car when it stops before the board's border (today it stops and stays there).
+- [ ] **The floor beyond the board:** put the car facing the board's border, about 10 cm from it, run
+      `py run.py car --dry-run --debug` with the car's video: the overlay must report floor ahead (D54). If the
+      floor is close in color to the board, lower `perception: floor_contrast` until it does.
+
 ## 5b. The fast loop: settings for our car (about an hour, mostly waiting)
 `tools/car_day.py` turns the measurements into settings for our car (D52):
 - [ ] `py tools/car_day.py measure --calibration runs/<calibration folder>/calibration.json --circle-left <cm> --circle-right <cm>`

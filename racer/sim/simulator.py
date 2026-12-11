@@ -241,6 +241,8 @@ class Simulator:
         self.exited = False        # left the track at least once
         self.exit_time = None      # first time
         self.exit_times = []       # every exit's time
+        self.fell_off = False      # drove off the board (ends the run, D54)
+        self.fell_time = None
         self.exits = 0             # how many times it left the track
         self.time_off = 0.0        # seconds with a wheel outside the track
         self._off = False
@@ -351,7 +353,11 @@ class Simulator:
         elif ds > L / 2:
             ds -= L
         laps_before = self.laps
-        self.progress += ds
+        # progress only while driving along the road: off it, the nearest point of the track can jump
+        # to another part of the board, and a car that comes back further on gets no credit for the
+        # part it skipped (D54)
+        if abs(off[0]) <= self.track.road_width and abs(ds) <= 0.5:
+            self.progress += ds
         self._last_s = s[0]
         if self.laps > laps_before:
             self.lap_times.append(round(self.t, 2))
@@ -366,8 +372,12 @@ class Simulator:
                     self.exited, self.exit_time = True, self.t
                     self.progress_at_exit = self.progress
         self._off = off_now
-        if abs(off[0]) > 1.5 * self.track.road_width:    # far from the road: it will not come back
-            self.lost = True
+        # over the board's border: the board is thicker than the car's clearance, so a car that
+        # drives off it cannot climb back - the run ends. Leaving the lane but staying on the board
+        # does not end it: the car may come back to the road and go on (D54)
+        if not bool(np.all(self.track.on_board(self.wheels()))):
+            self.lost = self.fell_off = True
+            self.fell_time = round(self.t, 2)
 
     def true_center(self, pose=None, max_dist: float = 14.0) -> np.ndarray:
         """The real center line ahead, in the camera's floor coordinates (X right, Y forward).
@@ -454,6 +464,8 @@ class Simulator:
             "lost": self.lost,
             "exit_time": None if self.exit_time is None else round(self.exit_time, 2),
             "exit_times": list(self.exit_times),
+            "fell_off": self.fell_off,
+            "fell_time": self.fell_time,
             # laps with no exit in them (an exit voids its lap), per minute of the run (D49)
             "valid_laps_per_min": round(valid_laps(self.lap_times, self.exit_times) / minutes, 3),
             "mean_offset": round(float(off.mean()), 3),

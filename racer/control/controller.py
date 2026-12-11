@@ -53,6 +53,7 @@ class ControlParams:
     setup_share: float = 0.6        # a turn is "sharp" beyond this share of the car's tightest turn
     setup_ramp: float = 3.0         # camera heights before the turn over which to move out
     setup_release: float = 3.0      # camera heights into the turn over which to come back
+    setup_side: float = 1.0         # +1 set up on the outside; negative: on the inside (D54)
     lane_margin: float = 0.3        # keep this much more away from the edge lines
     turn_reserve: float = 0.85      # plan for at most this share of the car's tightest turn
     center_weight: float = 0.5      # how strongly the path keeps to the middle where it need not leave it
@@ -109,6 +110,9 @@ class ControlParams:
     guard_far: float = 4.0          # from this distance (camera heights) the guard starts...
     guard_near: float = 1.5         # ...and at this one it holds full lock
     guard_speed: bool = False       # and slows down to min_speed while it holds more than half
+    floor_guard: bool = True        # the floor beyond the board ahead: turn away, then stop (D54)
+    floor_slow: float = 0.15        # share of floor straight ahead from which to turn away and crawl
+    floor_stop: float = 0.6         # ...and at which to stop: driving off the board ends everything
     turn_latch: bool = False        # in a turn, only a steady seen line may steer the other way (D50: measured, worse)
     latch_frames: int = 4           # frames in a row the dashes must ask for the other way
     latch_margin: float = 5.0       # Wheel % past straight that counts as the other way
@@ -356,7 +360,8 @@ class Controller:
                     else p.default_lane_width
                 band = max(0.0, lane / 2 - p.car_half_width - p.lane_margin)
                 shifted, cmd.setup = corner_setup(curve, band, self.kmax["left"], self.kmax["right"],
-                                                  p.setup_share, p.setup_ramp, p.setup_release)
+                                                  p.setup_share, p.setup_ramp, p.setup_release,
+                                                  side=p.setup_side)
                 path = np.vstack([[0.0, 0.0], shifted])
             else:
                 path = np.vstack([[0.0, 0.0], curve])
@@ -480,6 +485,20 @@ class Controller:
                 if p.guard_speed and u > 0.5 and v_meas is not None and v_meas > p.min_speed:
                     speed_goal = min(speed_goal, max(self.moving_pct or 0.0, self.ff_zero) )
                 cmd.limit = "edge guard"
+
+        # floor guard (D54): the floor beyond the board's border ahead (its color, seen in the picture).
+        # Off the board the car cannot climb back: turn away from it at full lock, at a crawl; if it is
+        # close and straight ahead, stop - a stopped car can still be saved, a fallen one cannot
+        fl = getattr(view, "floor", None) if view is not None else None
+        if p.floor_guard and fl is not None and fl[0] > p.floor_slow:
+            away = -1.0 if fl[2] > fl[1] else 1.0              # more floor on the right: turn left
+            wheel_goal = 50.0 + 50.0 * away
+            if fl[0] >= p.floor_stop:
+                speed_goal, cmd.limit = 0.0, "floor stop"
+                self.speed = 0.0
+            else:
+                crawl = max(self.moving_pct or 0.0, self.ff_zero) if self.moving_pct else self.ff_zero + p.recovery_margin
+                speed_goal, cmd.limit = min(speed_goal, crawl), "floor"
 
         if not enabled:
             speed_goal, cmd.limit = 0.0, "stopped"

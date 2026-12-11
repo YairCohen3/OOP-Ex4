@@ -312,3 +312,19 @@ def test_road_around_tells_a_dash_from_a_piece_of_the_border():
     mark = [b for b in by_x if b.area < 5 and b.cx < dash.cx][0]
     assert road_around(dash, labels, mask, valid) > 0.95
     assert road_around(mark, labels, mask, valid) < 0.9
+
+
+def test_floor_guard_turns_away_and_stops():
+    """D54: floor beyond the board ahead: crawl and turn away; close and straight ahead: stop."""
+    from racer.control.controller import Controller
+    from racer.perception.perception import RoadView
+    c = Controller()
+    c.meter.value = 3.0
+    line = np.c_[np.zeros(10), np.linspace(1, 6, 10)]
+    v = RoadView(center=line, confidence=1.0, source="dashes")
+    v.floor = (0.3, 0.1, 0.8)                                 # some ahead, mostly on the right
+    cmd = c.step(v, 0.05)
+    assert cmd.limit == "floor" and cmd.wheel < 50            # turning left, away from it
+    v.floor = (0.9, 0.9, 0.9)
+    cmd = c.step(v, 0.05)
+    assert cmd.limit == "floor stop" and cmd.speed == 0.0

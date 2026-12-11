@@ -85,9 +85,13 @@ def minimap(sim, size: int = 220) -> np.ndarray:
     import cv2
     tr = sim.track
     c = tr.center
-    lo, hi = c.min(axis=0) - tr.road_width, c.max(axis=0) + tr.road_width
+    b_lo = np.asarray(tr.origin, float)                    # the board: its border is a "wall" (D54)
+    b_hi = np.asarray(tr.canvas_size, float) - b_lo
+    lo = np.minimum(c.min(axis=0) - tr.road_width, b_lo - 0.5)
+    hi = np.maximum(c.max(axis=0) + tr.road_width, b_hi + 0.5)
     k = size / float(np.max(hi - lo))
     img = np.full((int((hi - lo)[1] * k) + 1, int((hi - lo)[0] * k) + 1, 3), 30, np.uint8)
+    cv2.rectangle(img, tuple(((b_lo - lo) * k).astype(int)), tuple(((b_hi - lo) * k).astype(int)), (0, 0, 200), 2)
     pts = ((c - lo) * k).astype(np.int32)
     cv2.polylines(img, [pts], True, (90, 90, 90), max(1, int(tr.road_width * k)))
     cv2.polylines(img, [pts], True, (0, 200, 255), 1)

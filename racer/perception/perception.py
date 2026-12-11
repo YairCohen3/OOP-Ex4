@@ -11,7 +11,7 @@ from .memory import LineMemory
 from .outer_edge import center_from_outer_edge, edge_ahead, turn_of
 from .centerline import (center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve,
                          validate_chain)
-from .markings import Blob, RoadColor, classify, find_blobs, markings_mask, road_around
+from .markings import Blob, RoadColor, classify, find_blobs, floor_ahead, floor_mask, markings_mask, road_around
 from .odometry import DashOdometry
 
 
@@ -31,6 +31,7 @@ class RoadView:
     edge_ahead: float | None = None       # distance to an edge line straight ahead (D47)
     edge_way: int = 0                     # the way to turn to stay off it: +1 right, -1 left
     turn: int = 0                         # the turn the car is in, from the line seen last: +1 right (D50)
+    floor: tuple = (0.0, 0.0, 0.0)        # share of floor beyond the board: ahead, left, right (D54)
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
     edges: list[np.ndarray] = field(default_factory=list)
@@ -52,6 +53,9 @@ class Perception:
         self.min_dashes = p.get("min_dashes", 2)
         self.max_turn_deg = p.get("max_turn_deg", 30.0)
         self.use_outer_edge = bool(p.get("use_outer_edge", False))    # D47
+        self.use_floor = bool(p.get("use_floor", False))              # D54
+        self.floor_contrast = float(p.get("floor_contrast", 14.0))
+        self.board_lab = None                                         # the board's color, learned on the track
         self.dash_surround = float(p.get("dash_surround", 0.0))      # D51
         self.use_motion_hint = bool(p.get("use_motion_hint", False))  # D48
         self.use_edge_guard = bool(p.get("use_edge_guard", False))    # D47
@@ -113,6 +117,10 @@ class Perception:
         edges = [edge_points(b, labels, self.bev) for b in blobs if b.kind == "edge" or b.maybe_edge]
 
         view = RoadView(dashes=[], edges=edges, bev=bev_img, mask=mask)
+        if self.use_floor and self.board_lab is not None:
+            lab = cv2.cvtColor(bev_img, cv2.COLOR_BGR2LAB).astype(np.float32)
+            is_floor = floor_mask(lab, self.valid, self.board_lab, self.bev, self.floor_contrast)
+            view.floor = floor_ahead(is_floor, self.valid, self.bev)
         # is the car standing still? (the whole picture, not only the line: works without a line)
         # Compared with the picture of about half a second ago, not the last frame: a car rolling
         # slowly on a plain board changes the picture very little from one frame to the next (D45)
@@ -136,6 +144,13 @@ class Perception:
             steps = np.linalg.norm(np.diff(pts, axis=0), axis=1)
             self.period = float(np.median(steps))
             view.confidence = min(1.0, 0.4 + 0.15 * len(chain))
+            # the board's own color, learned while the line is seen well (the car is on the road):
+            # the floor beyond the border is told from it, and the road color may not drift onto
+            # the floor when the car looks at it (D54)
+            if self.use_floor and len(chain) >= 4 and self.road.lab is not None:
+                self.board_lab = np.array(self.road.lab, np.float32) if self.board_lab is None else \
+                    0.98 * self.board_lab + 0.02 * np.asarray(self.road.lab, np.float32)
+                self.road.anchor, self.road.anchor_max = self.board_lab, self.floor_contrast
             if len(chain) >= 4:            # a long, regular chain: learn the dash size from it
                 a = float(np.median([d.area for d in chain]))
                 ln = float(np.median([d.length for d in chain]))

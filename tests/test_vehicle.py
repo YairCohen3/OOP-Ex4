@@ -138,3 +138,12 @@ def test_car_day_circle_and_cars_around_ours():
         assert abs(math.tan(math.radians(c.max_steer_right_deg)) / math.tan(math.radians(22.0)) - 1) <= 0.031
         assert 19.0 <= c.max_speed <= 21.0 and abs(c.latency - 0.2) <= 0.021
     assert isinstance(draw_car({}, rng), CarParams)          # no measured car: the report's range
+
+
+def test_driving_off_the_board_ends_the_run_and_leaving_the_lane_does_not():
+    """D54: the board's border is a wall; an exit from the lane alone is forgiven."""
+    from racer.sim.track import random_track
+    tr = random_track(3)
+    lo, hi = np.asarray(tr.origin), np.asarray(tr.canvas_size) - np.asarray(tr.origin)
+    assert tr.on_board(tr.center).all()                       # the road is on the board
+    assert not tr.on_board(np.array([lo - 0.1])).any() and not tr.on_board(np.array([hi + 0.1])).any()

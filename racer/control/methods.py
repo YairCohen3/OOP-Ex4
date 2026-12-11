@@ -191,7 +191,7 @@ def speed_profile(path, v, p, kmax_left, kmax_right):
 
 # ------------------------------------------------------------------ corner set-up (D46)
 def corner_setup(line: np.ndarray, band: float, k_left: float, k_right: float, share: float = 0.6,
-                 ramp: float = 3.0, release: float = 3.0, spacing: float = 0.25):
+                 ramp: float = 3.0, release: float = 3.0, spacing: float = 0.25, side: float = 1.0):
     """The line shifted toward the outside of a sharp turn ahead ("set up wide", D46).
 
     Looks along the whole line known ahead (what the camera sees, plus what it saw before) for
@@ -199,6 +199,9 @@ def corner_setup(line: np.ndarray, band: float, k_left: float, k_right: float, s
     is one, the path moves toward the outside of that turn by up to `band`, over the `ramp`
     camera heights before it, and comes back to the line over `release` camera heights into it:
     the car enters wide and turns across the lane, a larger radius than the line itself.
+    side: +1 toward the outside (as above); negative toward the inside instead (D54: a turn
+    sharper than the car can follow takes it wide whatever it does, so starting from the inside
+    leaves the most room before the outer edge - and the board's border close behind it).
     Returns (path, turn) with turn = +1 right / -1 left / 0 none.
     """
     pts = resample(line, spacing)
@@ -221,5 +224,5 @@ def corner_setup(line: np.ndarray, band: float, k_left: float, k_right: float, s
     d = np.gradient(pts, axis=0)
     d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
     right = np.column_stack([d[:, 1], -d[:, 0]])     # to the right of the direction of travel
-    offset = -turn * band * w                         # toward the outside of the turn
+    offset = -turn * band * w * side                  # toward the outside of the turn (side > 0)
     return pts + right * offset[:, None], turn

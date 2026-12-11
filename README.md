@@ -124,7 +124,8 @@ imperfections, because the real car is not calibrated yet. Runs are saved in `ru
 **The real boards:** `python run.py sim --track tracks/board1.yaml` (or `board2.yaml`), at their true size.
 They were made from photos: `python tools/make_real_track.py photo.jpg --corners x1 y1 x2 y2 x3 y3 x4 y4 --size 70 100`
 (the board's 4 corners in the photo, clockwise from top left, and its size in cm).
-A run counts every exit and goes on (the car tries to come back); it stops only if the car is far from the track.
+A run counts every exit from the lane and goes on (the car tries to come back); it ends only if the car drives off
+the board itself: the board is thicker than the car's clearance, so it could not climb back (D54).
 
 The simulated car and camera are the ones of the hardware report (D36): 4.4 cm wheelbase, about 13 cm tightest
 turning radius, camera 3.2 cm high. Their values are in `config.yaml` (`sim: car:` and `control:`).

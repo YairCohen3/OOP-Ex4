@@ -62,6 +62,14 @@ class Track:
         idx, off, _ = self.locate(pts)
         return (off > self.half_right[idx]) | (-off > self.half_left[idx])
 
+    def on_board(self, pts: np.ndarray) -> np.ndarray:
+        """For floor points: True where the point is on the board (not beyond its border, on the
+        floor around it). The board fills the canvas but for the floor margin, `origin` wide (D54)."""
+        pts = np.atleast_2d(pts)
+        lo = np.asarray(self.origin, float)
+        hi = np.asarray(self.canvas_size, float) - lo
+        return np.all((pts >= lo) & (pts <= hi), axis=1)
+
     def reversed(self) -> "Track":
         """The same track driven the other way round."""
         t = Track(center=self.center[::-1].copy(), road_width=self.road_width, line_width=self.line_width,

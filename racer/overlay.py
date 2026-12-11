@@ -93,6 +93,9 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
             status += f"  [{cmd.limit}]"
             if getattr(cmd, "speed_measured", None) is not None:
                 status += f"  speed {cmd.speed_measured:.1f}/{cmd.speed_target:.1f}"
+        fl = getattr(view, "floor", None)
+        if fl is not None and fl[0] > 0.05:                  # the floor beyond the board, ahead (D54)
+            status += f"  FLOOR {fl[0]:.2f}"
         _text(out, status, (int(10 * scale), int(25 * scale)), 0.55 * scale, WHITE, 1)
         if extra:
             _text(out, extra, (int(10 * scale), int(50 * scale)), 0.55 * scale, WHITE, 1)

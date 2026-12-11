@@ -34,6 +34,8 @@ class RoadColor:
         self.patch = patch      # x_min, x_max, y_min, y_max in floor units
         self.adapt = adapt      # how fast the remembered color follows new samples
         self.lab = None
+        self.anchor = None      # the board's own color, learned on the track (D54); None = not known
+        self.anchor_max = 14.0  # a sample farther than this from it is not the board (the floor beyond)
 
     def update(self, bev_lab: np.ndarray, bev, valid: np.ndarray) -> np.ndarray:
         x0, x1, y0, y1 = self.patch
@@ -46,6 +48,8 @@ class RoadColor:
         if len(patch) < 20:
             return self.lab
         sample = np.median(patch, axis=0)
+        if self.anchor is not None and np.linalg.norm(sample - self.anchor) > self.anchor_max:
+            return self.lab     # the car looks at the floor beyond the board: not the road's color
         if self.lab is None:
             self.lab = sample
         else:
@@ -164,3 +168,42 @@ def classify(blobs: list[Blob], max_dash_area: float = 2.0, max_dash_length: flo
         for b in blobs:
             if b.kind == "dash" and b.area < relative_min * typical:
                 b.kind = "edge" if b.maybe_edge else "other"
+
+
+def floor_mask(bev_lab: np.ndarray, valid: np.ndarray, board_lab, bev, contrast: float = 14.0,
+               dark: float = 50.0, big_area: float = 2.0) -> np.ndarray:
+    """Pixels of the floor beyond the board (D54): a color clearly other than the board's own
+    (learned on the track), not a dark marking, in a large area (markings are thin lines and small
+    dashes; the floor beyond the border is one large area)."""
+    d = np.linalg.norm(bev_lab - np.asarray(board_lab, np.float32), axis=2)
+    m = ((d > contrast) & (bev_lab[..., 0] > board_lab[0] - dark) & valid).astype(np.uint8)
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    min_px = big_area * bev.px_per_unit ** 2
+    keep = np.zeros(n, bool)
+    keep[1:] = stats[1:, cv2.CC_STAT_AREA] >= min_px
+    return keep[labels]
+
+
+def floor_ahead(is_floor: np.ndarray, valid: np.ndarray, bev, ahead=(0.8, 2.5),
+                side=(2.5, 3.5)) -> tuple[float, float, float]:
+    """The share of floor (beyond the board) straight ahead of the car: in a strip +-ahead[0] wide,
+    up to ahead[1] beyond the nearest visible floor; and the same to the left and to the right
+    (within side[0] sideways, side[1] ahead), to know which way is away from it (D54).
+    Returns (ahead, left, right), each 0..1."""
+    H, W = is_floor.shape
+
+    def share(x0, x1, y0, y1):
+        c0, r1 = bev.to_px(x0, y0)
+        c1, r0 = bev.to_px(x1, y1)
+        r0, r1 = int(max(r0, 0)), int(min(r1, H))
+        c0, c1 = int(max(c0, 0)), int(min(c1, W))
+        if r1 <= r0 or c1 <= c0:
+            return 0.0
+        ok = valid[r0:r1, c0:c1]
+        n = int(ok.sum())
+        return float(is_floor[r0:r1, c0:c1][ok].sum()) / n if n > 20 else 0.0
+
+    y0 = bev.y_near
+    return (share(-ahead[0], ahead[0], y0, y0 + ahead[1]),
+            share(-side[0], -ahead[0], y0, y0 + side[1]), share(ahead[0], side[0], y0, y0 + side[1]))
