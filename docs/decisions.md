@@ -842,3 +842,23 @@ gain needs the real car's numbers (car day, steps 4-5).
   per minute; the better one is kept, the old file backed up.
 The laptop rehearsal (car_day.md 0b) passed on the team's Windows laptop: 65 tests, a simulated drive at 17.8 ms per
 frame, the car loop on its recording at 17.2 ms per frame. It found `scipy` missing from requirements.txt (fixed).
+
+### D53: Did the results get worse? Every version since the realistic simulator, on the same runs (2026-12-11)
+The full simulator has not changed its behavior since D43 (only results were added to its summary), so each
+version of the code since then was run from git as it was, on the same 48 runs (both sets of D49, 24 x 60 s
+each, same cars and tracks), and measured the same way (per run of 60 s):
+| Version | Valid laps | Laps | Exits | Lost (of 48) | Lap < 60 s clean (of 48) | Boards: valid laps | Boards: exits |
+|---|---|---|---|---|---|---|---|
+| D43 (retrained for the physics) | 0.58 | 0.98 | 2.15 | **9** | 12 | 0.17 | 3.00 |
+| D45 (stop-then-jump fixed) | 0.60 | **1.17** | 2.54 | 13 | **13** | 0.17 | 3.33 |
+| D47 (edge guard) | **0.62** | 1.12 | 2.17 | 14 | 12 | 0.17 | 2.58 |
+| D48 (own model while blind, now) | 0.58 | 1.06 | **1.85** | 14 | 11 | 0.08 | 2.25 |
+No version is better than another beyond the spread of these runs: valid laps 0.58-0.62 (two laps in 48 minutes),
+every one 11-13 clean first laps of 48. Exits went down (2.15 -> 1.85 per run); runs that end lost went up at D45
+(the car no longer stops when it loses the line, so after a bad exit it sometimes drives on, off the board).
+**Results did not get worse; the drop people remember is the change of simulator (D41) and of measure (D49).**
+
+Per board and direction (6 runs each, all versions alike): board 1 as drawn and reversed give laps but no valid lap
+(13-30 exits in 6 runs); board 2 gives the few valid laps. On board 1 as drawn the widest path needs 94% of the
+report car's lock (D52): possible only with a near-perfect line through every corner, and the line is lost in the
+corners (D48: the true line would halve the exits).
