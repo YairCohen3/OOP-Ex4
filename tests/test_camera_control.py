@@ -263,3 +263,19 @@ def test_corner_setup_moves_to_the_outside_before_a_sharp_turn():
     straight = np.array([[0, y] for y in np.arange(1.5, 9, 0.1)])
     same, none = corner_setup(straight, 0.8, 0.25, 0.25)
     assert none == 0 and np.allclose(same, straight)
+
+
+def test_edge_ahead_way():
+    """An edge line straight ahead: the way to turn is the way it runs (D47)."""
+    from racer.perception.outer_edge import edge_ahead
+    s = np.linspace(-4, 4, 200)
+    up_right = np.c_[s * 0.84, 3.0 + s * 0.55]          # crosses the car's way at 3 h, runs up-right
+    dist, way = edge_ahead([up_right])
+    assert way == 1 and 2.5 < dist < 3.5
+    up_left = np.c_[-s * 0.84, 3.0 + s * 0.55]
+    assert edge_ahead([up_left])[1] == -1
+    across = np.c_[s, np.full_like(s, 3.0)]              # straight across: only the turn decides
+    assert edge_ahead([across]) == (None, 0)
+    assert edge_ahead([across], turn=-1)[1] == -1
+    beside = np.c_[np.full_like(s, 1.5), 4.0 + s]       # a lane edge beside the car: not ahead
+    assert edge_ahead([beside]) == (None, 0)

@@ -700,3 +700,31 @@ that path.
 It belongs together with a second reference for tight turns: from the outside of the lane the **outer edge line** is
 close and clearly in view through the whole turn (seen in the simulator frames), so the center can be taken from it
 (half a lane inward) while the dashes are out of view.
+
+### D47: The outer edge line in tight turns, and the edge guard (2026-12-11)
+**Tried first: the center line from the outer edge** (`perception: use_outer_edge`,
+`racer/perception/outer_edge.py: center_from_outer_edge`). While the car is in a turn (known from the line seen just
+before it: it bends, or heads far to one side) and the dashes are out of view, the center is built from the edge line
+on the outside of the turn, half a lane inward.
+- It switches on where intended, but in a tight turn the part of the outer edge in view is the part **after** the apex,
+  running across the picture. Moved half a lane inward it gives a straight piece of line ahead and to the side; the
+  controller aims at its near end and steers the wrong way (traced on board 1: full lock right needed, the wheel went
+  full left). The part of the edge beside the car, which would give the curve, is out of view to the side, as the
+  dashes are.
+- The lane width that perception measures in turns is also too large (about 4 camera heights against 3).
+**Decision:** off; kept and tested.
+
+**Adopted: the edge guard** (`perception: use_edge_guard`, `racer/perception/outer_edge.py: edge_ahead`,
+`control: edge_guard`). Every exit (D46) was on the outside of a turn, toward an edge line the car was pointing at.
+Perception reports the nearest edge line straight ahead of the car (within 0.6 camera heights of its line of travel,
+up to 6) and which way it runs there. If it runs the way the turn goes, the controller steers at least that way: from
+nothing at 4 camera heights to full lock at 1.5. It overrides only a softer or opposite command; it does not slow down
+and does nothing while recovering (off the road, the edges around the car mean nothing).
+- Without the "same way as the turn" rule, and with slowing down, it was worse (full simulator, 24 x 60 s: clean
+  laps/min 1.17 against 1.24, clean runs 4 against 8): an edge seen at a slant in the wrong place turned the car the
+  wrong way, and the slow car crawled in circles.
+- With the rule, no slowing: clean laps/min **1.26** (1.24), exits **50** (55; on the boards 30 against 34), boards
+  clean laps/min 0.79 (0.74); score 3 x clean laps/min - exits/run **1.70** (1.42). Laps under 60 s before any exit
+  6/24 (7/24), time off the road per run 7.1 s (6.3 s). A small gain, mostly fewer exits.
+**Decision:** on. The real fix for the wide exits in the sharpest turns is a car that can turn tighter (or slower
+entry); on the real boards, the camera's mount and angle decide how much of the turn stays in view: check on car day.

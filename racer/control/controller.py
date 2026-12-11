@@ -105,6 +105,10 @@ class ControlParams:
     keep_rolling_margin: float = 3.0  # Speed % below the learned rolling level still allowed
     boost_step: float = 0.5         # recovery, car standing still: add this much Speed % per frame ...
     boost_max: float = 30.0         # ... up to this much; and halve it as soon as the car moves
+    edge_guard: bool = True         # an edge line straight ahead: steer to run along it (D47)
+    guard_far: float = 4.0          # from this distance (camera heights) the guard starts...
+    guard_near: float = 1.5         # ...and at this one it holds full lock
+    guard_speed: bool = False       # and slows down to min_speed while it holds more than half
     memory_crawl: bool = True       # crawl (min_speed) while only a remembered line is known (D40)
     feedforward: bool = True        # Speed % from a learned model of the motor, the regulator only trims (D41)
     ff_top_speed: float = 26.0      # first guess: camera heights / s at Speed 100% (0.83 m/s, fast mode)
@@ -427,6 +431,21 @@ class Controller:
             else:                                                   # 3. give up: stop
                 wheel_goal, speed_goal = self.wheel, 0.0
                 cmd.limit = "lost"
+
+        # edge guard (D47): an edge line straight ahead, near, is about to be crossed whatever the
+        # line says (the exits are to the outside of a turn, at full lock or worse, toward it):
+        # turn at least as hard as its distance asks, the way it runs. Not while recovering:
+        # then the car is off the road and the edges around it are of no use
+        way = getattr(view, "edge_way", 0) if view is not None else 0
+        dist = getattr(view, "edge_ahead", None) if view is not None else None
+        if p.edge_guard and way != 0 and dist is not None and cmd.limit not in ("recovering", "lost"):
+            u = float(np.clip((p.guard_far - dist) / max(p.guard_far - p.guard_near, 1e-3), 0.0, 1.0))
+            if u > 0:
+                need = 50.0 + 50.0 * u * way
+                wheel_goal = max(wheel_goal, need) if way > 0 else min(wheel_goal, need)
+                if p.guard_speed and u > 0.5 and v_meas is not None and v_meas > p.min_speed:
+                    speed_goal = min(speed_goal, max(self.moving_pct or 0.0, self.ff_zero) )
+                cmd.limit = "edge guard"
 
         if not enabled:
             speed_goal, cmd.limit = 0.0, "stopped"

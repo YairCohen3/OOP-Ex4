@@ -8,6 +8,7 @@ import numpy as np
 
 from ..camera import CameraModel
 from .memory import LineMemory
+from .outer_edge import center_from_outer_edge, edge_ahead, turn_of
 from .centerline import (center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve,
                          validate_chain)
 from .markings import Blob, RoadColor, classify, find_blobs, markings_mask
@@ -27,6 +28,8 @@ class RoadView:
     turned: float | None = None           # how much it turned, radians, + = right
     n_seen: int = 0                       # center points seen in this frame; the rest is remembered
     still: bool | None = None             # the picture did not change since the last frame: not moving
+    edge_ahead: float | None = None       # distance to an edge line straight ahead (D47)
+    edge_way: int = 0                     # the way to turn to stay off it: +1 right, -1 left
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
     edges: list[np.ndarray] = field(default_factory=list)
@@ -47,6 +50,12 @@ class Perception:
         self.min_contrast = p.get("min_contrast", 22.0)
         self.min_dashes = p.get("min_dashes", 2)
         self.max_turn_deg = p.get("max_turn_deg", 30.0)
+        self.use_outer_edge = bool(p.get("use_outer_edge", False))    # D47
+        self.use_edge_guard = bool(p.get("use_edge_guard", False))    # D47
+        self.guard_width = float(p.get("guard_width", 0.6))
+        self.guard_agree = bool(p.get("guard_agree", True))
+        self.turn = 0                     # direction of the turn the car is in or entering (+1 right)
+        self.turn_frames = 0
         self.still_level = p.get("still_level", 1.0)     # gray levels: mean change of a small copy
         self.still_window = p.get("still_window", 0.5)   # seconds: compared with the picture this long ago
         from collections import deque
@@ -181,6 +190,31 @@ class Perception:
             elif line is not None:
                 view.center = line
             view.n_seen = n_seen
+
+        # step 5d: in a tight turn without dashes, the outer edge line (D47)
+        if self.use_outer_edge or self.use_edge_guard:
+            if seen is not None:
+                t = turn_of(view.center)                 # the line known ahead (seen + remembered)
+                if t != 0:
+                    self.turn, self.turn_frames = t, 0
+                else:
+                    self.turn_frames += 1
+                    if self.turn_frames > 10:            # straight for a while: no turn
+                        self.turn = 0
+            elif self.turn != 0 and self.use_outer_edge:
+                half = (self.road_width or 3.0) / 2
+                remembered = view.center if view.source == "memory" else None
+                line2, how = center_from_outer_edge(edges, self.turn, half, remembered)
+                if line2 is not None:
+                    view.center, view.source = line2, "outer edge"
+                    view.n_seen = 0
+                    view.confidence = 0.6
+                    if self.use_memory:                  # the memory follows the edge's evidence
+                        self.memory.curve, self.memory.unseen = line2, max(self.memory.unseen - 1, 0)
+
+        if self.use_edge_guard:
+            view.edge_ahead, view.edge_way = edge_ahead(edges, self.guard_width, turn=self.turn,
+                                                         agree=self.guard_agree)
 
         if seen is not None and len(seen) >= 2:
             self.prior = seen

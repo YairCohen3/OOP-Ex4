@@ -50,6 +50,12 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
         img_pts = _to_image(cam, rest, out.shape)
         if img_pts is not None and len(img_pts) >= 2:
             cv2.polylines(out, [img_pts.astype(np.int32)], False, ORANGE, max(1, thick - 1), cv2.LINE_AA)
+    if view is not None and view.source == "outer edge" and view.center is not None and len(view.center) >= 2:
+        # center line taken from the outer edge in a tight turn (D47): cyan, thin
+        img_pts = _to_image(cam, view.center[view.center[:, 1] > 0.5] if (view.center[:, 1] > 0.5).sum() >= 2
+                            else view.center, out.shape)
+        if img_pts is not None and len(img_pts) >= 2:
+            cv2.polylines(out, [img_pts.astype(np.int32)], False, (255, 220, 0), max(1, thick - 1), cv2.LINE_AA)
     if view is not None and view.source == "edges" and view.center is not None and len(view.center) >= 2:
         img_pts = _to_image(cam, view.center, out.shape)   # backup line (edges), if enabled
         if img_pts is not None and len(img_pts) >= 2:

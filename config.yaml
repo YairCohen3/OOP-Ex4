@@ -34,6 +34,8 @@ perception:
   use_memory: true          # remember the line seen before (D39): turns that left the picture
   memory_frames: 20         # frames a line not seen again is still used
   rear_axle: 1.125          # camera to rear axle (camera heights), for the car's own motion
+  use_outer_edge: false     # in a tight turn without dashes: the center from the outer edge line (D47, measured: off)
+  use_edge_guard: true      # report an edge line straight ahead, for the controller's edge guard (D47)
 
 trained_control: trained/control.yaml   # if this file exists (made by tools/train.py), it replaces "control" below
 
