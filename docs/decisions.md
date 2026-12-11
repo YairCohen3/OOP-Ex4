@@ -755,3 +755,34 @@ memory stays usable longer and the car crawls by memory (D40) for longer. Score 
 - Without the crawl by memory: laps 1.77/min (+27%) but exits 2.94/min (+27%): the same trade, the other way. The
   crawl stays.
 **Decision:** on.
+
+### D49: Judged by valid laps per minute; the boards are limited by the turning radius (2026-12-11)
+**The goal, as the team set it:** laps per minute of driving, where a lap with an exit does not count (an exit is a
+disqualification). The simulator now reports every exit's time and `valid_laps_per_min`; `tools/variants_study.py`
+compares settings by valid laps per scheduled minute (a car lost early drives no more laps), then exits per minute.
+
+Full simulator, 24 x 60 s (12 on the two boards, both directions, 3 cars; 12 random tracks):
+| Setting | Valid laps/min | On the boards | Exits/min | Laps/min | Lost |
+|---|---|---|---|---|---|
+| A: edge guard only (D47) | 0.71 | 0.17 | 2.08 | 1.25 | 5 |
+| B: + own model while blind (D48), crawl by memory | 0.63 | 0.00 | **1.67** | 1.08 | 6 |
+| C: B without the crawl | **0.79** | 0.25 | 2.63 | 1.58 | 5 |
+| D: B, crawl only below confidence 0.4 | **0.79** | 0.25 | 2.46 | 1.46 | 8 |
+| E: A without the crawl | 0.71 | 0.17 | 2.71 | 1.50 | 5 |
+On other cars and tracks (independent set, 24 x 60 s): B and C both **0.54** valid laps/min; exits 2.04 against
+3.13 per minute. The differences in valid laps are a few laps over 24 minutes: noise. **Decision: B stays** (the
+same valid laps, a third fewer exits). `control: crawl_below` is kept (default 1.0 = always crawl).
+
+**Why the boards give almost no valid laps:** the boards' tightest turns are sharper than the simulated car can
+drive. Along the center line they go down to a radius of 1.3-1.8 camera heights (4-6 cm); using the whole lane, the
+widest path through them has a radius of 13.5 cm on board 1 and 11 cm on board 2, and the simulated cars turn
+11.5-14.7 cm (the report's 13 cm). Measured:
+- The true line whenever no dashes are seen: 6 laps on the boards in 12 minutes, 2/12 first laps clean.
+- The true line and the lane planner (the widest path through the lane): worse, 28 exits, no clean first lap.
+- A car that turns 20% tighter: 8 exits on the boards, 6/12 first laps clean (D48).
+No controller gets the simulated car round board 2 inside the lane. What decides the boards is the real car's
+tightest turn: car day, step 5 (and whether the steering byte gives more lock than 0x40 / 0xC0).
+
+**Also seen:** in 7 of 12 board runs (independent set) the car ends "lost" (more than 1.5 road widths off the line,
+the run ends): after an exit in a tight turn it does not find its way back. On a real board that ends the attempt,
+so it costs the most laps of anything the software still controls.

@@ -110,6 +110,7 @@ class ControlParams:
     guard_near: float = 1.5         # ...and at this one it holds full lock
     guard_speed: bool = False       # and slows down to min_speed while it holds more than half
     memory_crawl: bool = True       # crawl (min_speed) while only a remembered line is known (D40)
+    crawl_below: float = 1.0        # ...and only while its confidence is below this (1: always; D49)
     feedforward: bool = True        # Speed % from a learned model of the motor, the regulator only trims (D41)
     ff_top_speed: float = 26.0      # first guess: camera heights / s at Speed 100% (0.83 m/s, fast mode)
     ff_dead_zone: float = 12.0      # first guess: Speed % below which the car does not move
@@ -381,7 +382,7 @@ class Controller:
                 cmd.turn_deg = turn_ahead_deg(line_now, L)
             else:
                 v_target, cmd.limit, cmd.turn_deg = self._speed_target(view, line_now, L, v_meas)
-            if p.memory_crawl and getattr(view, "source", "") == "memory":
+            if p.memory_crawl and getattr(view, "source", "") == "memory" and view.confidence < p.crawl_below:
                 v_target, cmd.limit = min(v_target, p.min_speed), "memory"
             cmd.speed_target = v_target
             # regulator: from measured speed to Speed %; hold the output if speed is unknown

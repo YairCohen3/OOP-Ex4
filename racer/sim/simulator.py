@@ -141,6 +141,16 @@ class Effects:
         return cls(blur=0, noise=0, gain=1, motion_blur=0, pitch_jitter=0, led_glow=0)
 
 
+def valid_laps(lap_times, exit_times) -> int:
+    """Laps with no exit between their start and their end (the first lap starts at 0)."""
+    n, start = 0, 0.0
+    for end in lap_times:
+        if not any(start <= e <= end for e in exit_times):
+            n += 1
+        start = end
+    return n
+
+
 class Simulator:
     def __init__(self, track: Track, cam: CameraModel, car: CarParams | None = None,
                  effects: Effects | None = None, fps: float | None = None, seed: int = 0,
@@ -197,6 +207,7 @@ class Simulator:
         self._last_s = self.track.locate(np.array([[x, y]]))[2][0]
         self.exited = False        # left the track at least once
         self.exit_time = None      # first time
+        self.exit_times = []       # every exit's time
         self.exits = 0             # how many times it left the track
         self.time_off = 0.0        # seconds with a wheel outside the track
         self._off = False
@@ -317,6 +328,7 @@ class Simulator:
             self.time_off += self._dt
             if not self._off:                  # a new exit
                 self.exits += 1
+                self.exit_times.append(round(self.t, 2))
                 if not self.exited:
                     self.exited, self.exit_time = True, self.t
                     self.progress_at_exit = self.progress
@@ -408,6 +420,9 @@ class Simulator:
             "time_off": round(self.time_off, 2),
             "lost": self.lost,
             "exit_time": None if self.exit_time is None else round(self.exit_time, 2),
+            "exit_times": list(self.exit_times),
+            # laps with no exit in them (an exit voids its lap), per minute of the run (D49)
+            "valid_laps_per_min": round(valid_laps(self.lap_times, self.exit_times) / minutes, 3),
             "mean_offset": round(float(off.mean()), 3),
             "max_offset": round(float(off.max()), 3),
             "road_width": round(self.track.road_width, 2),

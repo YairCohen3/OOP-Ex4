@@ -112,3 +112,10 @@ def test_car_calibration_recovers_known_numbers():
     assert abs(f["speed_gain"] - gain) / gain < 0.05
     assert abs(f["delay"] - delay) <= 0.06
     assert abs(f["kmax_right"] - k_r) / k_r < 0.08 and abs(f["kmax_left"] - k_l) / k_l < 0.08
+
+
+def test_valid_laps_void_the_laps_with_an_exit():
+    from racer.sim.simulator import valid_laps
+    assert valid_laps([20.0, 40.0, 60.0], []) == 3
+    assert valid_laps([20.0, 40.0, 60.0], [25.0]) == 2      # the second lap had an exit
+    assert valid_laps([20.0, 40.0], [5.0, 30.0, 50.0]) == 0  # an exit after the last lap voids nothing counted
