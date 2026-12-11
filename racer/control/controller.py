@@ -97,6 +97,9 @@ class ControlParams:
     recovery_time: float = 1.5      # seconds of turning back toward the line (0 = just stop)
     recovery_speed: float = 25.0    # Speed % while turning back
     recovery_margin: float = 8.0    # ... at least this much above the learned dead zone
+    keep_rolling_margin: float = 3.0  # Speed % below the learned rolling level still allowed
+    boost_step: float = 0.5         # recovery, car standing still: add this much Speed % per frame ...
+    boost_max: float = 30.0         # ... up to this much; and halve it as soon as the car moves
     memory_crawl: bool = True       # crawl (min_speed) while only a remembered line is known (D40)
     feedforward: bool = True        # Speed % from a learned model of the motor, the regulator only trims (D41)
     ff_top_speed: float = 26.0      # first guess: camera heights / s at Speed 100% (0.83 m/s, fast mode)
@@ -191,6 +194,7 @@ class Controller:
         self.floor = 0.0                  # lowest Speed % that moves the car (learned)
         self.rec_boost = 0.0              # extra Speed % while recovering, if the car stands still
         self.rec_still = 0.0
+        self.moving_pct = None            # Speed % that keeps the car rolling slowly (learned, D45)
         # motor model: steady speed = gain x (Speed % - dead zone); both learned while driving
         self.ff_gain = self.p.ff_top_speed / (100.0 - self.p.ff_dead_zone)
         self.ff_zero = self.p.ff_dead_zone
@@ -365,27 +369,44 @@ class Controller:
             else:
                 speed_goal = float(np.clip(base + self.integral, 0, 100))
             speed_goal = self._no_stall(speed_goal, v_target, v_meas, dt, getattr(view, "still", None))
+            # learn the Speed % that keeps the car rolling slowly (the motor's real dead zone, with
+            # the friction of this car on this board): seen while it rolls at a low, steady speed
+            if v_meas is not None and 0.5 < v_meas < 3.0:
+                self.moving_pct = self.speed if self.moving_pct is None else \
+                    0.9 * self.moving_pct + 0.1 * self.speed
+            # never let the throttle fall below it while the car should be moving: below it the car
+            # stops, and from a standstill it only starts again at more throttle, with a jump (D45)
+            if self.moving_pct is not None and v_target > 0.3:
+                speed_goal = max(speed_goal, self.moving_pct - p.keep_rolling_margin)
             cmd.target = (float(target[0]), float(target[1]))
             side = float(curve[-1, 0]) if abs(curve[-1, 0]) > 0.2 else float(target[0])
             self.last_side = side if abs(side) > 1e-3 else (self.wheel - 50.0)
         else:
             self.lost_time += dt
             if self.lost_time < p.lost_timeout:                    # 1. short gap: keep going
-                wheel_goal, speed_goal = self.wheel, max(self.speed, self.floor)
+                wheel_goal, speed_goal = self.wheel, max(self.speed, self.floor,
+                                                         (self.moving_pct or 0.0) - p.keep_rolling_margin)
                 cmd.limit = "searching"
             elif self.lost_time < p.lost_timeout + p.recovery_time:  # 2. turn back toward the line
                 side = self.last_side if self.last_side != 0 else (self.wheel - 50.0)
                 wheel_goal = 100.0 if side > 0 else 0.0
                 # enough to move: above the motor's dead zone as learned while driving (D41)
                 speed_goal = max(p.recovery_speed, self.ff_zero + p.recovery_margin)
-                # turning at full lock needs more throttle: if the picture stands still, add some
-                # (kept only for this recovery, so normal driving is not affected)
+                # what kept the car rolling keeps it rolling now: a car that stops here, stops for
+                # good (it cannot see the line from where it stands), and starts again with a jump
+                if self.moving_pct is not None:
+                    speed_goal = max(speed_goal, self.moving_pct)
+                # if the picture still stands still, add a little at a time, never much; and as soon
+                # as the car moves, take half of it back: a stuck car breaks free at more throttle than
+                # it needs to keep moving, and the video shows the motion a moment late (D45)
                 still = getattr(view, "still", None) if view is not None else None
                 if still:
                     self.rec_still += dt
                     if self.rec_still > p.stall_time:
-                        self.rec_boost = min(self.rec_boost + p.stall_step, 50.0)
+                        self.rec_boost = min(self.rec_boost + p.boost_step, p.boost_max)
                 else:
+                    if self.rec_still > p.stall_time and self.rec_boost > 0:
+                        self.rec_boost *= 0.5
                     self.rec_still = 0.0
                 speed_goal = min(speed_goal + self.rec_boost, 100.0)
                 cmd.limit = "recovering"

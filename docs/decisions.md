@@ -649,3 +649,29 @@ The operator confirmed that commands go to the car exactly as in the course's st
   `--manual` (keyboard, to check directions and trim), `--dry-run --video file.mp4` (the whole loop without the car).
   The loop was checked closed around the simulator: the calibration drive measured a simulated car's dead zone within
   0.4 Speed % and its steering limits within 2-8%.
+
+### D45: No more "stop, then jump" (2026-12-11)
+**Seen in the simulator video on board 1:** in a tight corner the car came to a complete stop, then shot off at high
+throttle and left the track.
+
+**Why** (from the run's log): when the line left the picture, the car crawled on the remembered line and the speed
+regulator cut the throttle below the point where this car keeps rolling (its real dead zone, 45-50% with its friction,
+much higher than the 12% first guess). It stopped. The "standing still" check (D41) compared each frame with the last
+one; on a plain board a car rolling slowly changes the picture very little from one frame to the next, so it kept
+reporting "still" even after the car moved, and kept raising the throttle: 36% -> 67% in about 2 s. The car broke free
+at far more throttle than it needed and shot off.
+
+**Fix**, with the algorithm otherwise unchanged:
+- The controller learns the Speed % that keeps the car rolling slowly (seen while it rolls at a low, steady speed)
+  and never lets the throttle fall below it while the car should move; recovery turns start from it too. A car that
+  never stops never needs a jump to start again.
+- "Standing still" now compares the picture with the one of half a second ago, not the last frame.
+- If it does stand still in a recovery, the throttle is raised slowly (0.5% per frame), at most 30%, and halved as
+  soon as it moves.
+
+**Result** (the same board-1 run): no throttle rise of more than 9% in 2 s after the start (before: 40% jumps, many
+times). Full simulator, 24 runs x 60 s: clean laps per minute 1.24 (was 1.09), a lap under 60 s before any exit in 7/24
+(was 6/24), laps before the first exit 0.71 (was 0.54). Total exits 55 (was 48): the car now keeps driving where it
+used to stand.
+
+On the real car the same rule applies, and its rolling level is learned in the first seconds of driving.

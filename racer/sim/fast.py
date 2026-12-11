@@ -49,6 +49,8 @@ class FastPerception:
         self.memory = LineMemory(rear_axle=p.get("rear_axle", 1.125), max_frames=int(p.get("memory_frames", 20)))
         self.road_width = None
         self.prev_pose = None
+        from collections import deque
+        self.poses = deque()
         self.last_motion = None
         self.lost_frames = 0
 
@@ -71,9 +73,13 @@ class FastPerception:
             self.last_motion, self.lost_frames = (moved, turned), 0
         else:
             self.lost_frames += 1
-        if self.prev_pose is not None:     # standing still: the picture does not change
-            view.still = bool(np.hypot(pose[0] - self.prev_pose[0], pose[1] - self.prev_pose[1]) < 0.002
-                              and abs(pose[2] - self.prev_pose[2]) < 0.0005)
+        # standing still: the picture has not changed in about half a second (as Perception, D45)
+        self.poses.append((sim.frame_time, pose))
+        while len(self.poses) > 2 and sim.frame_time - self.poses[1][0] >= 0.5:
+            self.poses.popleft()
+        t_old, old = self.poses[0]
+        if sim.frame_time - t_old >= 0.4:
+            view.still = bool(np.hypot(pose[0] - old[0], pose[1] - old[1]) < 0.01 and abs(pose[2] - old[2]) < 0.003)
         self.prev_pose = pose
         view.moved, view.turned = moved, turned
         if self.use_memory:

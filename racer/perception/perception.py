@@ -48,7 +48,10 @@ class Perception:
         self.min_dashes = p.get("min_dashes", 2)
         self.max_turn_deg = p.get("max_turn_deg", 30.0)
         self.still_level = p.get("still_level", 1.0)     # gray levels: mean change of a small copy
-        self._small = None
+        self.still_window = p.get("still_window", 0.5)   # seconds: compared with the picture this long ago
+        from collections import deque
+        self._smalls = deque()
+        self._clock = 0.0
         # the edge-line backup is off by default: on the sample videos it was mostly wrong
         self.use_edges = p.get("use_edges", False)
         self.width_smoothing = p.get("width_smoothing", 0.1)
@@ -97,10 +100,16 @@ class Perception:
 
         view = RoadView(dashes=[], edges=edges, bev=bev_img, mask=mask)
         # is the car standing still? (the whole picture, not only the line: works without a line)
+        # Compared with the picture of about half a second ago, not the last frame: a car rolling
+        # slowly on a plain board changes the picture very little from one frame to the next (D45)
         small = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (64, 36), interpolation=cv2.INTER_AREA)
-        if self._small is not None:
-            view.still = float(np.mean(cv2.absdiff(small, self._small))) < self.still_level
-        self._small = small
+        self._smalls.append((self._clock, small))
+        self._clock += dt if dt else 0.05
+        while len(self._smalls) > 2 and self._clock - self._smalls[1][0] >= self.still_window:
+            self._smalls.popleft()
+        t_old, old = self._smalls[0]
+        if self._clock - t_old >= self.still_window * 0.8:
+            view.still = float(np.mean(cv2.absdiff(small, old))) < self.still_level
 
         # step 5: center curve from dashes
         chain = validate_chain(chain_dashes(dashes, prior=self.prior, period_hint=self.period,
