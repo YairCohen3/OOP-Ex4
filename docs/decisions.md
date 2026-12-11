@@ -786,3 +786,22 @@ tightest turn: car day, step 5 (and whether the steering byte gives more lock th
 **Also seen:** in 7 of 12 board runs (independent set) the car ends "lost" (more than 1.5 road widths off the line,
 the run ends): after an exit in a tight turn it does not find its way back. On a real board that ends the attempt,
 so it costs the most laps of anything the software still controls.
+
+### D50: Why the car gets lost after an exit on the boards; a turn latch (tried, worse) (2026-12-11)
+**Traced** (two board runs that ended lost, `board1_r` car 2000 and `board2` car 2001): both exits are in a corner
+next to the board's border. Full lock into the turn is not enough (D49), and then a **false line** takes over: the
+straight border of the board (white board against the floor) and dark printed marks on the board are chained as
+dashes, the controller follows them to the outside, and the car drives off the board. The dash-like texture of the
+floor beyond the border does the same once the car is off.
+
+**Tried: a turn latch** (`control: turn_latch`): in a turn (known from the line seen before), steer the other way only
+when dashes are seen asking for it several frames in a row. Full simulator, 24 x 60 s:
+| | Valid laps/min | Exits/min | Laps/min | Lost |
+|---|---|---|---|---|
+| Without (D48) | **0.63** | **1.67** | 1.08 | 6 |
+| Latch, 4 frames | 0.42 | 2.29 | 1.04 | 6 |
+| Latch, 12 frames | 0.33 | 3.25 | 0.88 | 8 |
+Worse: steering against the turn is often right (after cutting the inside, or where an S-bend starts), and the false
+border line is seen steadily for half a second, so the latch lets it through anyway.
+**Decision:** off; kept. The cause to remove is the false line itself: dashes must lie on the board, between its
+edge lines, not on its border or beyond it.

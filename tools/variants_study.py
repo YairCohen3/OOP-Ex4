@@ -13,6 +13,8 @@ VARIANTS = {
     "C_hint_nocrawl": ({}, {"memory_crawl": False}),
     "D_hint_smartcrawl": ({}, {"crawl_below": 0.4}),
     "E_nohint_nocrawl": ({"use_motion_hint": False}, {"memory_crawl": False}),
+    "F_latch4": ({}, {"turn_latch": True, "latch_frames": 4}),
+    "G_latch12": ({}, {"turn_latch": True, "latch_frames": 12}),
 }
 
 def metrics(res, seconds=60):

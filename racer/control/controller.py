@@ -109,6 +109,9 @@ class ControlParams:
     guard_far: float = 4.0          # from this distance (camera heights) the guard starts...
     guard_near: float = 1.5         # ...and at this one it holds full lock
     guard_speed: bool = False       # and slows down to min_speed while it holds more than half
+    turn_latch: bool = False        # in a turn, only a steady seen line may steer the other way (D50: measured, worse)
+    latch_frames: int = 4           # frames in a row the dashes must ask for the other way
+    latch_margin: float = 5.0       # Wheel % past straight that counts as the other way
     memory_crawl: bool = True       # crawl (min_speed) while only a remembered line is known (D40)
     crawl_below: float = 1.0        # ...and only while its confidence is below this (1: always; D49)
     feedforward: bool = True        # Speed % from a learned model of the motor, the regulator only trims (D41)
@@ -195,6 +198,7 @@ class Controller:
         self.reset()
 
     def reset(self):
+        self.other_frames = 0
         self.wheel = 50.0
         self.speed = 0.0                  # Speed % sent
         self.integral = 0.0 if self.p.feedforward else self.p.start_output
@@ -444,6 +448,23 @@ class Controller:
             else:                                                   # 3. give up: stop
                 wheel_goal, speed_goal = self.wheel, 0.0
                 cmd.limit = "lost"
+
+        # turn latch (D50): in a tight turn the line leaves the picture, and what takes its place for a
+        # moment (a drifting memory, a dash-like pattern on the floor beyond the board) often asks to
+        # steer the other way: the car then leaves the turn on the outside and does not come back.
+        # In a turn, steer the other way only when dashes are seen asking for it a few frames in a row
+        turn = getattr(view, "turn", 0) if view is not None else 0
+        if p.turn_latch and turn != 0 and cmd.limit not in ("recovering", "lost"):
+            other_way = (wheel_goal - 50.0) * turn < -p.latch_margin
+            if other_way and getattr(view, "source", "") == "dashes":
+                self.other_frames += 1
+            elif not other_way:
+                self.other_frames = 0
+            if other_way and self.other_frames < p.latch_frames:
+                wheel_goal = self.wheel if (self.wheel - 50.0) * turn > 0 else 50.0
+                cmd.limit = "turn latch"
+        else:
+            self.other_frames = 0
 
         # edge guard (D47): an edge line straight ahead, near, is about to be crossed whatever the
         # line says (the exits are to the outside of a turn, at full lock or worse, toward it):

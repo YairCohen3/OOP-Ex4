@@ -30,6 +30,7 @@ class RoadView:
     still: bool | None = None             # the picture did not change since the last frame: not moving
     edge_ahead: float | None = None       # distance to an edge line straight ahead (D47)
     edge_way: int = 0                     # the way to turn to stay off it: +1 right, -1 left
+    turn: int = 0                         # the turn the car is in, from the line seen last: +1 right (D50)
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
     edges: list[np.ndarray] = field(default_factory=list)
@@ -215,6 +216,7 @@ class Perception:
                     if self.use_memory:                  # the memory follows the edge's evidence
                         self.memory.curve, self.memory.unseen = line2, max(self.memory.unseen - 1, 0)
 
+        view.turn = self.turn
         if self.use_edge_guard:
             view.edge_ahead, view.edge_way = edge_ahead(edges, self.guard_width, turn=self.turn,
                                                          agree=self.guard_agree)

@@ -86,8 +86,10 @@ def main(argv=None) -> int:
                     realtime=not args.fast, show=False if args.no_window else None,
                     record=not args.no_record, stop_on_exit=not args.keep_going)
         print(f"Track: {r['track']} ({r['style']})   time: {r['time']} s")
-        print(f"Laps: {r['laps']}   laps per minute: {r['laps_per_min']}")
-        print("Left the track: " + (f"YES, at {r['exit_time']} s" if r["exited"] else "no"))
+        minutes = max(r["time"], 1e-6) / 60
+        print(f"Laps: {r['laps']} ({r['laps'] / minutes:.2f} per minute)   "
+              f"valid laps, no exit in them: {r['valid_laps_per_min']:.2f} per minute (D49)")
+        print("Left the track: " + (f"{r['exits']} times, first at {r['exit_time']} s" if r["exited"] else "no"))
         print(f"Distance from the center line: mean {r['mean_offset']}, max {r['max_offset']} "
               f"(road width {r['road_width']}, camera heights)")
         print(f"No line seen in {r['no_line_pct']}% of frames.  Processing {r['median_ms']:.1f} ms per frame")

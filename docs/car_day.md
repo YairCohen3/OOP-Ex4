@@ -10,6 +10,20 @@ these steps replace the guesses with our car's own.
 - Choose the car's speed mode (the car has 3: about 1.7, 2.5 and 3 km/h at full throttle). The software works
   in any of them; the simulator trains on all three. Write down which one is used, and use the same one always.
 
+## 0b. Rehearsal on our laptop, before the car arrives (about 10 minutes)
+The whole chain, on the laptop we will use, without the car: if anything fails here, it is the installation, not
+the car or the WiFi.
+- [ ] Install (README, section 1), then `python -m pytest -q`: all tests pass.
+- [ ] A simulated drive on board 1, which also records the camera's picture:
+      `python run.py sim --track tracks/board1.yaml --duration 30`
+      A window shows the drive; the run is saved in `runs/sim_board1_<time>/` (`original.mp4` = the camera,
+      `overlay.mp4` = what the car saw and decided, `commands.csv` = every command).
+- [ ] The real car's loop on that recording, nothing sent anywhere:
+      `python run.py car --dry-run --video runs/sim_board1_<time>/original.mp4`
+      Press G: the overlay must show the line found and Wheel/Speed changing; SPACE stops, Q quits.
+- [ ] Note how many milliseconds a frame takes (printed at the end, and in the overlay with `--debug`): it must
+      stay well under 50 ms (20 frames per second).
+
 ## 1. The video
 - [ ] Frame rate and size: expected 1280 x 720 at 20 frames per second (maker). `config.yaml: sim: fps` and the
       camera profile assume this.
