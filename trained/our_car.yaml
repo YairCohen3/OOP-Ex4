@@ -8,6 +8,10 @@
 # sim_car rolling 0.001: the real car starts from rest at about 10% (the default rolling friction held it below 29%)
 # D63 (the run that fell in a left U-turn): brake earlier for a turn seen ahead (decel_rate 0.8, lat_accel 0.7),
 # turn in faster (mpc_change 0.15, wheel_tau 0.08, wheel_rate 300), stop at the border sooner (floor_stop 0.3, slow 0.1)
+# D64 (two runs that missed right turns at 19-20%): the board's turns are tighter than the car's tightest turn,
+# so: top speed 2.3 (about 17%), turn in early (pursuit_floor: at least what Pure Pursuit asks), keep a hard
+# turn while the line is not well seen (turn_hold from Wheel 50+-20), a border stop needs 2 frames in a row
+# (a shadow stopped it on a straight); perception: edge_extend, floor_arc
 measured: 2026-12-13 14:06
 control:
   max_steer_left_deg: 16.52
@@ -15,7 +19,7 @@ control:
   latency: 0.5
   ff_top_speed: 43.24
   ff_dead_zone: 6.6
-  max_speed: 3.5
+  max_speed: 2.3
   min_speed: 1.5
   wheel_limit: 45.0
   wheel_rate: 300.0
@@ -43,5 +47,9 @@ control:
   - [35.0, 9.0]
   floor_stop: 0.3
   floor_slow: 0.1
+  floor_frames: 2
+  turn_hold: true
+  hold_from: 20.0
+  pursuit_floor: true
 sim_car: {max_steer_left_deg: 16.52, max_steer_right_deg: 24.28, speed_tau: 0.8, max_speed: 27.6,
   min_speed_pct: 9.0, wheelbase: 1.375, rolling: 0.001}

@@ -29,12 +29,17 @@ _TRACKS = {}
 
 
 def get_track(name: str):
-    """'board1', 'board1_r' (reversed), or 'rand:SEED'."""
+    """'board1', 'board1_r' (reversed), or 'rand:SEED'; '@k' at the end scales the board k times
+    (D64: 'board1_r@1.23' is board 1 reversed with lanes as wide as the real boards')."""
+    if name not in _TRACKS and "@" in name:
+        base, k = name.rsplit("@", 1)
+        _TRACKS[name] = get_track(base).scaled(float(k))
     if name not in _TRACKS:
         if name.startswith("rand:"):
             from racer.sim.track import random_track
             parts = name.split(":")
-            _TRACKS[name] = random_track(int(parts[1]), parts[2] if len(parts) > 2 else None)
+            _TRACKS[name] = random_track(int(parts[1]), parts[2] if len(parts) > 2 else None,
+                                         tight=len(parts) > 3 and parts[3] == "tight")
         else:
             from racer.sim.real_mat import load_track
             base = load_track(ROOT / "tracks" / f"{name.split('_')[0]}.yaml")

@@ -142,6 +142,8 @@ class SamplingMPC:
         a = min(1.0, dt / max(p.mpc_lag, 1e-3))
         lane_free = max(p.default_lane_width / 2 - p.car_half_width, 0.3)
         line_len = len(line) * 0.25
+        track = getattr(p, "mpc_track", False)
+        j0 = int(np.argmin(np.hypot(line[:, 0], line[:, 1])))      # the line's point nearest the camera
         for i in range(steps):
             goal = k1 if i < switch else k2
             k = k + (goal - k) * a
@@ -154,7 +156,17 @@ class SamplingMPC:
             d2 = (cx[:, None] - line[None, :, 0]) ** 2 + (cy[:, None] - line[None, :, 1]) ** 2
             j = np.argmin(d2, axis=1)
             dist = np.sqrt(d2[np.arange(len(j)), j])
-            cost += dist ** 2 + 50.0 * np.maximum(dist - lane_free, 0.0) ** 2
+            if track:
+                # keep up with the line (D64): the point of the line the car should have reached by
+                # now, not the nearest one - so cutting across a turn, or loitering before it, does
+                # not look as good as driving round it (the nearest point made the long plans cut)
+                ref = line[min(j0 + int(round(v * dt * (i + 1) / 0.25)), len(line) - 1)]
+                dref = np.hypot(cx - ref[0], cy - ref[1])
+                cost += getattr(p, "mpc_track_w", 1.0) * dref ** 2
+            # near the line is good, but inside the lane it is a soft wish (mpc_center): with a slow
+            # steering and a late picture, swinging back to the line just before a turn takes the car
+            # out on the outside of it (D64); leaving the lane is what really costs
+            cost += getattr(p, "mpc_center", 1.0) * dist ** 2 + 50.0 * np.maximum(dist - lane_free, 0.0) ** 2
         # end: heading along the line there
         tang = line[np.minimum(j + 1, len(line) - 1)] - line[np.maximum(j - 1, 0)]
         lh = np.arctan2(tang[:, 0], tang[:, 1])

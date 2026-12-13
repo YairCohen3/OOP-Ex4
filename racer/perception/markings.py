@@ -218,3 +218,36 @@ def floor_ahead(is_floor: np.ndarray, valid: np.ndarray, bev, ahead=(0.8, 2.5),
     y0 = bev.y_near
     return (share(-ahead[0], ahead[0], y0, y0 + ahead[1]),
             share(-side[0], -ahead[0], y0, y0 + side[1]), share(ahead[0], side[0], y0, y0 + side[1]))
+
+
+def floor_on_arc(is_floor: np.ndarray, valid: np.ndarray, bev, kappa: float, rear_axle: float = 1.125,
+                 length: float = 2.5, half: float = 0.8) -> float:
+    """The share of floor on the way the car is going (D64): like the strip straight ahead of
+    floor_ahead, but bent along the turn the car is making (curvature kappa, + = right, of the
+    rear axle's path). Straight ahead of a car in a turn near the board's border is the floor,
+    while its way round the turn is not."""
+    H, W = is_floor.shape
+    y0 = bev.y_near
+    # camera points along the arc, from the nearest visible row on, every 0.1
+    s = np.arange(0.0, length + y0 + 1e-9, 0.1)
+    if abs(kappa) < 1e-4:
+        hx, hy, h = np.zeros_like(s), s, np.zeros_like(s)
+    else:
+        h = kappa * s
+        hx, hy = (1 - np.cos(h)) / kappa, np.sin(h) / kappa
+    cx, cy = hx + rear_axle * np.sin(h), hy - rear_axle + rear_axle * np.cos(h)
+    keep = cy >= y0
+    cx, cy, h = cx[keep], cy[keep], h[keep]
+    if len(cx) < 3:
+        return 0.0
+    offs = np.linspace(-half, half, 9)
+    X = (cx[:, None] + np.cos(h)[:, None] * offs[None, :]).ravel()
+    Y = (cy[:, None] - np.sin(h)[:, None] * offs[None, :]).ravel()
+    c, r = bev.to_px(X, Y)
+    c, r = np.round(c).astype(int), np.round(r).astype(int)
+    ok = (c >= 0) & (c < W) & (r >= 0) & (r < H)
+    c, r = c[ok], r[ok]
+    ok = valid[r, c] > 0
+    if ok.sum() < 20:
+        return 0.0
+    return float((is_floor[r[ok], c[ok]] > 0).mean())

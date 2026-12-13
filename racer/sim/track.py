@@ -70,6 +70,28 @@ class Track:
         hi = np.asarray(self.canvas_size, float) - lo
         return np.all((pts >= lo) & (pts <= hi), axis=1)
 
+    def scaled(self, k: float) -> "Track":
+        """The same board k times bigger, relative to the car and its camera (D64: the real boards'
+        lanes are 3.7 camera heights wide, the simulated boards' 3.0). A board photo is resized
+        with it; the floor margin around the board stays as it was."""
+        import cv2
+        floor = np.asarray(self.origin, float)
+        img = None
+        if self.image is not None:
+            pad = int(round(floor[0] * PPU))
+            board = self.image[pad:self.image.shape[0] - pad, pad:self.image.shape[1] - pad]
+            board = cv2.resize(board, None, fx=k, fy=k, interpolation=cv2.INTER_LINEAR)
+            img = cv2.copyMakeBorder(board, pad, pad, pad, pad, cv2.BORDER_REPLICATE)
+            canvas = (img.shape[1] / PPU, img.shape[0] / PPU)
+        else:
+            canvas = tuple(float(c - 2 * f) * k + 2 * f for c, f in zip(self.canvas_size, floor))
+        center = (self.center - floor) * k + floor
+        return Track(center=center, road_width=self.road_width * k, line_width=self.line_width * k,
+                     dash_len=self.dash_len * k, gap_len=self.gap_len * k, style=self.style, seed=self.seed,
+                     origin=self.origin, canvas_size=canvas, name=f"{self.name}_x{k:g}", image=img,
+                     half_left=None if self.half_left is None else self.half_left * k,
+                     half_right=None if self.half_right is None else self.half_right * k)
+
     def reversed(self) -> "Track":
         """The same track driven the other way round."""
         t = Track(center=self.center[::-1].copy(), road_width=self.road_width, line_width=self.line_width,
@@ -209,23 +231,26 @@ def _simple_shape(keep: np.ndarray) -> bool:
     return len(seen) == int(empty.sum())
 
 
-def random_track(seed: int, style: str | None = None, max_tries: int = 2000) -> Track:
+def random_track(seed: int, style: str | None = None, max_tries: int = 2000, tight: bool = False) -> Track:
     """A random track shaped like the real boards (D37): a closed loop on a 70 x 100 cm board,
     a lane 9-13.5 cm wide that varies along the way, corners and U-turns as tight as the real ones.
     Most tracks follow the outline of a random grid shape (like the real boards); some are smooth loops."""
     rng = np.random.default_rng(seed)
     style = style or rng.choice(["light", "dark", "random"], p=[0.5, 0.3, 0.2])
     board = np.array(BOARD) * rng.uniform(0.9, 1.1)
-    grid_style = rng.random() < 0.75
+    grid_style = tight or rng.random() < 0.75
     for _ in range(max_tries):
-        road_width = rng.uniform(2.8, 4.2)
+        road_width = rng.uniform(3.1, 3.9) if tight else rng.uniform(2.8, 4.2)
         # proportions measured on the real boards (D27): dash 6-20% of the road width, lines 1.5-6%;
         # a dash is 2.5-5x longer than wide; the gap is never thinner than the line
         line_width = max(0.06, road_width * rng.uniform(0.015, 0.06))
         dash_len = max(road_width * rng.uniform(0.06, 0.20), 2.5 * line_width)
         gap_len = max(dash_len * rng.uniform(0.6, 1.6), 2.0 * line_width)
+        if tight:                  # test day's boards: 4 cm dashes, 1 cm gaps, ~2 mm lines
+            line_width = rng.uniform(0.07, 0.12)
+            dash_len, gap_len = rng.uniform(1.0, 1.4), rng.uniform(0.25, 0.45)
         # tightest turn of the center line: real boards have 9-12 cm corners and 12-17 cm U-turns
-        min_radius = rng.uniform(2.6, 3.8)
+        min_radius = rng.uniform(1.9, 2.5) if tight else rng.uniform(2.6, 3.8)
 
         if grid_style:
             c = _grid_loop(rng, board, road_width, min_radius)
@@ -238,7 +263,7 @@ def random_track(seed: int, style: str | None = None, max_tries: int = 2000) -> 
             s_ = np.concatenate([[0], np.cumsum(seg[:-1])])
             if not _clearance_ok(c, s_, float(seg.sum()), road_width + 1.5):
                 continue
-            return _finish(rng, c, board, road_width, line_width, dash_len, gap_len, style, seed)
+            return _finish(rng, c, board, road_width, line_width, dash_len, gap_len, style, seed, tight)
         # a smooth closed loop: a wobbly, stretched circle (stronger wobble makes S-bends and U-turns)
         th = np.linspace(0, 2 * np.pi, 720, endpoint=False)
         r = np.ones_like(th)
@@ -259,13 +284,18 @@ def random_track(seed: int, style: str | None = None, max_tries: int = 2000) -> 
         s_ = np.concatenate([[0], np.cumsum(seg[:-1])])
         if not _clearance_ok(c, s_, float(seg.sum()), road_width + 1.5):
             continue
-        return _finish(rng, c, board, road_width, line_width, dash_len, gap_len, style, seed)
+        return _finish(rng, c, board, road_width, line_width, dash_len, gap_len, style, seed, tight)
     raise RuntimeError("Could not generate a valid track")
 
 
-def _finish(rng, c, board, road_width, line_width, dash_len, gap_len, style, seed) -> Track:
+def _finish(rng, c, board, road_width, line_width, dash_len, gap_len, style, seed, tight=False) -> Track:
     if rng.random() < 0.5:
         c = c[::-1].copy()  # drive the other way round
+    if tight:   # test day's boards: the road runs 2-3 cm from the board's border
+        board = c.max(axis=0) - c.min(axis=0) + road_width + 2 * rng.uniform(0.6, 0.9)
+        # the car is put down on a straight, as on test day: start in the middle of the straightest stretch
+        straight = np.convolve(np.minimum(_window_radius(c), 50.0), np.ones(61) / 61, "same")
+        c = np.roll(c, -int(np.argmax(straight)), axis=0)
     floor = 4.0
     origin = np.array([floor, floor])
     c = c - (c.min(axis=0) + c.max(axis=0)) / 2 + board / 2 + origin   # centered on the board
@@ -297,6 +327,9 @@ def _contrast(a, b) -> float:
 
 
 def _colors(style: str, rng):
+    if style == "pink":            # the boards met on test day: pink paper, black lines
+        board = tuple(int(v) for v in np.array([175, 125, 235]) + rng.integers(-15, 15, 3))
+        return {"road": board, "board": board, "line": tuple(int(v) for v in rng.integers(10, 50, 3))}
     if style == "light":
         board = tuple(int(v) for v in rng.integers(205, 250) + rng.integers(-8, 8, 3))
         return {"road": board, "board": board, "line": tuple(int(v) for v in rng.integers(0, 60, 3))}

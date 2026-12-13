@@ -9,9 +9,10 @@ import numpy as np
 from ..camera import CameraModel
 from .memory import move_points, LineMemory
 from .outer_edge import center_from_outer_edge, edge_ahead, turn_of
+from .edge_extend import extend_with_edges
 from .centerline import (center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve,
                          validate_chain)
-from .markings import Blob, RoadColor, classify, find_blobs, floor_ahead, floor_mask, markings_mask, road_around
+from .markings import Blob, RoadColor, classify, find_blobs, floor_ahead, floor_mask, floor_on_arc, markings_mask, road_around
 from .odometry import DashOdometry
 
 
@@ -33,6 +34,7 @@ class RoadView:
     turn: int = 0                         # the turn the car is in, from the line seen last: +1 right (D50)
     floor: tuple = (0.0, 0.0, 0.0)        # share of floor beyond the board: ahead, left, right (D54)
     lane_switch: bool = False             # the line seen jumped about a lane sideways (D59)
+    extended: float = 0.0                 # length added to the dash line from an edge line (D64)
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
     edges: list[np.ndarray] = field(default_factory=list)
@@ -63,6 +65,12 @@ class Perception:
         self._floor_raw = (0.0, 0.0, 0.0)
         self.lane_switch = float(p.get("lane_switch", 0.0))          # D59: share of a lane; 0 = off
         self.dash_surround = float(p.get("dash_surround", 0.0))      # D51
+        self.edge_extend = bool(p.get("edge_extend", False))         # D64
+        self.floor_arc = bool(p.get("floor_arc", False))             # D64
+        self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
+        self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at
+        self.floor_lock = tuple(p.get("floor_lock", (0.2, 0.3)))     # the car's tightest turns (1/radius), left and right
+        self.edge_extend_max = float(p.get("edge_extend_max", 6.0))
         self.use_motion_hint = bool(p.get("use_motion_hint", False))  # D48
         self.use_edge_guard = bool(p.get("use_edge_guard", False))    # D47
         self.guard_width = float(p.get("guard_width", 0.6))
@@ -127,6 +135,19 @@ class Perception:
             lab = cv2.cvtColor(bev_img, cv2.COLOR_BGR2LAB).astype(np.float32)
             is_floor = floor_mask(lab, self.valid, self.board_lab, self.bev, self.floor_contrast)
             fl = floor_ahead(is_floor, self.valid, self.bev)
+            if self.floor_arc:
+                # not "is the floor straight ahead" but "can the car still keep off it" (D64): the
+                # floor on the way it is turning now, and on its tightest turns either way. Near the
+                # board's border every turn has the floor straight ahead; the car is stopped only
+                # when none of these ways is clear
+                k_now = hint[1] / hint[0] if (hint is not None and hint[0] > 1e-4) else 0.0
+                ra = self.memory.rear_axle
+                # the way it turns now, and its tightest turn the same way (or the way the line turns)
+                way = np.sign(k_now) if abs(k_now) > 0.03 else float(self.turn)
+                ks = [k_now] + ([self.floor_lock[1]] if way > 0 else [-self.floor_lock[0]] if way < 0 else [])
+                ways = [floor_on_arc(is_floor, self.valid, self.bev, k, ra, self.floor_arc_len, self.floor_arc_half)
+                        for k in ks]
+                fl = (min(ways), fl[1], fl[2])
             self._floor_raw = fl
             view.floor = fl if self.floor_ok else (0.0, 0.0, 0.0)
         # is the car standing still? (the whole picture, not only the line: works without a line)
@@ -179,6 +200,10 @@ class Perception:
             w = road_width_from(view.center, edges)
             if w is not None:
                 self._update_width(w)
+            if self.edge_extend:
+                # beyond the last dash, the center line from an edge line beside the chain (D64)
+                view.center, view.extended = extend_with_edges(view.center, edges, self.road_width or 3.5,
+                                                               self.edge_extend_max)
         elif self.use_edges:
             # step 6: backup from edge lines
             curve, w = center_from_edges(edges, self.road_width)

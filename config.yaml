@@ -46,6 +46,12 @@ perception:
   use_floor: true           # tell the floor beyond the board from the board by color (D54)
   floor_contrast: 10.0      # color distance from the board that counts as floor (Lab, lightness x0.3: D57)
   floor_check: both         # self-check: count "floor" only on both sides at once (D57: the real board runs along its border)
+  edge_extend: true         # the center line beyond the last dash, from an edge line beside it (D64: turns seen earlier)
+  edge_extend_max: 6.0      # ...at most this much longer (camera heights)
+  floor_arc: true           # the floor on the way the car is turning (and its tightest turn that way), not straight ahead (D64)
+  floor_arc_len: 2.5        # ...this far along (camera heights)
+  floor_arc_half: 0.65      # ...this wide each side
+  floor_lock: [0.2, 0.3]    # the car's tightest turns, 1/radius, left and right (car1: 0.22, 0.33)
 
 trained_control: trained/control.yaml   # if this file exists (made by tools/train.py), it replaces "control" below
 
