@@ -114,6 +114,9 @@ class ControlParams:
     floor_slow: float = 0.15        # share of floor straight ahead from which to turn away and crawl
     floor_stop: float = 0.6         # ...and at which to stop: driving off the board ends everything
     speed_open_loop: bool = False   # Speed % straight from the calibrated motor model, no regulator (D60)
+    throttle_table: list = None     # [[Speed %, camera heights/s], ...] measured on the car (D61); None: ff model
+    mpc_n: int = 11                 # MPC: steering choices per step (D61: finer steps, less twitching)
+    wheel_tau: float = 0.0          # s: smooth the steering goal (D61: 0 = off)
     slow_by_wheel: bool = False     # also slow down as the steering turns: in a turn, min_speed (D60)
     fixed_speed_pct: float = 0.0    # > 0: drive at this Speed % throughout, no speed regulator (D59: first real drives)
     wheel_limit: float = 50.0       # Wheel % never further than this from 50 (D59: 50 = full lock allowed)
@@ -223,7 +226,7 @@ class Controller:
         self.lost_time = 0.0
         self.last_side = 0.0
         self.meter = SpeedMeter()
-        self.mpc = SamplingMPC()
+        self.mpc = SamplingMPC(int(self.p.mpc_n))
         self.floor = 0.0                  # lowest Speed % that moves the car (learned)
         self.rec_boost = 0.0              # extra Speed % while recovering, if the car stands still
         self.rec_still = 0.0
@@ -291,7 +294,18 @@ class Controller:
                 self.ff_zero += 0.5 * p.ff_learn * (np.clip(zero_now, 0.0, 40.0) - self.ff_zero)
         if v_target <= 0:
             return 0.0
+        if p.throttle_table:                             # measured on the car (D61)
+            t = np.asarray(p.throttle_table, float)
+            return float(np.interp(v_target, t[:, 1], t[:, 0]))
         return float(np.clip(self.ff_zero + v_target / max(self.ff_gain, 1e-3), 0.0, 100.0))
+
+    def _v_of(self, pct: float) -> float:
+        """The speed a Speed % gives, by the measured table or the motor model (D61)."""
+        p = self.p
+        if p.throttle_table:
+            t = np.asarray(p.throttle_table, float)
+            return float(np.interp(pct, t[:, 0], t[:, 1]))
+        return max(0.0, (pct - self.ff_zero) * self.ff_gain)
 
     def _no_stall(self, speed_goal: float, v_target: float, v_meas, dt: float, still=None) -> float:
         """Below some Speed % the motor does not turn at all (dead zone; more in a full-lock turn).
@@ -380,6 +394,10 @@ class Controller:
         p = self.p
         cmd = Command()
         v_meas = self.meter.update(getattr(view, "moved", None) if view is not None else None, dt)
+        if p.speed_open_loop and self.speed > 0:
+            # the camera's speed is not trusted on the real board: plan with the speed the throttle
+            # gives (D61; with v_meas wrong the plan looked too short and missed the turn ahead)
+            v_meas = max(self._v_of(self.speed), 0.3)
         cmd.speed_measured = v_meas
         has_line = view is not None and view.center is not None and len(view.center) >= 2 \
             and view.confidence >= p.min_confidence
@@ -582,7 +600,10 @@ class Controller:
         if not enabled:
             speed_goal, cmd.limit = 0.0, "stopped"
 
-        # smoothing (rate limits)
+        # smoothing (rate limits; and a low-pass on the steering goal, D61)
+        if p.wheel_tau > 0:
+            a = min(1.0, dt / p.wheel_tau)
+            wheel_goal = self.wheel + a * (wheel_goal - self.wheel)
         self.wheel += float(np.clip(wheel_goal - self.wheel, -p.wheel_rate * dt, p.wheel_rate * dt))
         self.speed += float(np.clip(speed_goal - self.speed, -p.decel * dt, p.accel * dt))
         if not enabled or (not has_line and self.lost_time >= p.lost_timeout + p.recovery_time):

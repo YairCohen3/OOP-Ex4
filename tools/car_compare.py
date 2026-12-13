@@ -247,6 +247,39 @@ right of the line = +, left = - (in cm), and how far it went along the line.""")
         print(f"\nSet in config.yaml:  car: steer_center: 0x{found:02X}")
 
 
+def speeds(args):
+    """Speed % -> real speed (D61): drive 3 s straight at several Speed %, measure each distance."""
+    cfg = load_config()
+    car = cfg["car"]
+    tau = float(cfg.get("sim", {}).get("our_car", {}).get("speed_tau", 0.8))
+    raw = Raw(car, dry_run=args.dry_run)
+    center = int(car.get("steer_center", 0x80))
+    table = []
+    print(f"""Put the car on a tile line, facing along it, about 1.5 m free ahead. Mark where its FRONT is
+(the pen). After each run measure from the pen to the car's front, in cm, then put it back.
+It drives 3 s each time (steering byte 0x{center:02X}).""")
+    try:
+        for pct in [float(x) for x in args.levels.split(",")]:
+            if ask(f"\nEnter: Speed {pct:.0f}% for 3 s (s = skip, q = done).") in ("s", "q"):
+                continue
+            raw.drive(center, pct, 3.0)
+            cm = ask_number("  How far did it go, cm?")
+            if cm is None:
+                continue
+            v_cm = cm / max(3.0 - tau * (1 - math.exp(-3.0 / tau)), 0.5)   # less the time to speed up
+            table.append([pct, round(v_cm / 3.2, 2)])
+            print(f"  -> about {v_cm:.1f} cm/s once at speed ({v_cm / 3.2:.2f} camera heights/s)")
+    except KeyboardInterrupt:
+        print("\nstopped")
+    finally:
+        raw.close()
+    if table:
+        OUT.mkdir(parents=True, exist_ok=True)
+        f = OUT / f"{args.name}_speeds.json"
+        f.write_text(json.dumps({"table": table, "tau": tau, "tested": time.strftime("%Y-%m-%d %H:%M")}, indent=1))
+        print(f"\nSaved {f.relative_to(ROOT)}: {table}")
+
+
 def best_circle(ci: dict, side: str):
     """The tightest circle to one side, and the byte that gave it (the starting point's byte unless the
     extreme one is clearly tighter: 1 cm or more)."""
@@ -324,12 +357,16 @@ def main():
     t.add_argument("name")
     t.add_argument("--dry-run", action="store_true", help="send nothing (to try the steps without a car)")
     sub.add_parser("compare", help="compare the tested cars")
+    sp = sub.add_parser("speeds", help="Speed % -> real speed, measured")
+    sp.add_argument("name", nargs="?", default="car1")
+    sp.add_argument("--levels", default="10,12,14,17,20,24")
+    sp.add_argument("--dry-run", action="store_true")
     st = sub.add_parser("straight", help="find the steering byte that drives straight")
     st.add_argument("--start", help="first byte to try, e.g. 0x6B (default: car: steer_center)")
     st.add_argument("--speed", default=25.0, help="Speed %% (car1 moves from 25%%)")
     st.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
-    {"test": test, "compare": compare, "straight": straight}[args.what](args)
+    {"test": test, "compare": compare, "straight": straight, "speeds": speeds}[args.what](args)
 
 
 if __name__ == "__main__":
