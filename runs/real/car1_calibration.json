@@ -1,0 +1,57 @@
+{
+ "control": {
+  "max_steer_left_deg": 10.0,
+  "max_steer_right_deg": 13.3,
+  "latency": 0.5,
+  "ff_top_speed": 43.24,
+  "ff_dead_zone": 6.6
+ },
+ "sim_car": {
+  "max_steer_left_deg": 10.0,
+  "max_steer_right_deg": 13.3,
+  "speed_tau": 0.8,
+  "max_speed": 43.24,
+  "min_speed_pct": 6.6
+ },
+ "fit": {
+  "speed_gain": 0.4631,
+  "dead_zone_pct": 6.6,
+  "top_speed": 43.24,
+  "steady_points": [
+   [
+    25.0,
+    8.91641658330554
+   ],
+   [
+    22.000333333333334,
+    6.798798798798819
+   ],
+   [
+    26.200333333333333,
+    8.653536899947378
+   ],
+   [
+    34.20033333333333,
+    13.529930792620338
+   ],
+   [
+    42.20033333333333,
+    16.041541708319443
+   ]
+  ],
+  "delay": 0.5,
+  "tau_up": 0.8,
+  "tau_down": 0.6,
+  "speed_fit_rms": 2.373,
+  "steer_delay": 0.5,
+  "understeer_K": 0.0,
+  "kmax_right": 0.1715,
+  "kmax_left": 0.1277,
+  "radius_right": 5.83,
+  "radius_left": 7.83,
+  "max_steer_right_deg": 13.3,
+  "max_steer_left_deg": 10.0,
+  "straight_wheel_pct": 55.6,
+  "steer_fit_rms": 0.1538
+ }
+}

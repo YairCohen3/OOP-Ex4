@@ -20,9 +20,9 @@ car:                        # the real car: connected exactly as in the course's
   throttle_stop: 0x80
   throttle_full: 0xFF         # Speed 100%
   throttle_reverse_full: 0x00 # Speed -100%: backward (D56; the car backs up only to get away from the board's border)
-  speed_cap_pct: 45           # the throttle never goes above this, whatever the program asks (D58; raise later)
+  speed_cap_pct: 25           # the throttle never goes above this, whatever the program asks (D58; car1: 25% = 9 camera heights/s)
   lost_line_stop_s: 0.7       # no line for this long: stop and wait for G (D58; 0 = off)
-  calib_start_pct: 25         # --calibrate: the first seconds at this fixed throttle (car1 moves from 25%)
+  calib_start_pct: 14         # --calibrate: the first seconds at this fixed throttle (car1: moves from 7%, 14% = about 3 camera heights/s)
   manual_wheel_step: 10       # --manual: Wheel % per key press
   manual_speed_step: 5        # --manual: Speed % per key press
 
