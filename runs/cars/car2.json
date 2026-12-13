@@ -1,0 +1,22 @@
+{
+ "name": "car2",
+ "video": {
+  "fps": 25.8,
+  "lost": 4,
+  "max_gap_ms": 73,
+  "gaps_over_150ms": 0,
+  "size": [
+   1280,
+   720
+  ]
+ },
+ "moving_speed_pct": 25.0,
+ "circles": {
+  "left_0x40_cm": 43.0,
+  "left_0x00_cm": 36.0,
+  "right_0xC0_cm": 24.0,
+  "right_0xFF_cm": 22.0
+ },
+ "reverse": {},
+ "tested": "2026-12-13 12:56"
+}

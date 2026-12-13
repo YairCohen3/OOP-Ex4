@@ -1,0 +1,32 @@
+{
+ "name": "car1",
+ "video": {
+  "fps": 25.7,
+  "lost": 5,
+  "max_gap_ms": 73,
+  "gaps_over_150ms": 0,
+  "size": [
+   1280,
+   720
+  ]
+ },
+ "steering": {
+  "swapped": false,
+  "left_byte": 48,
+  "right_byte": 208
+ },
+ "moving_speed_pct": 25.0,
+ "straight": {
+  "straight_cm": null,
+  "drift_cm": null,
+  "speed_pct": 20.0
+ },
+ "tested": "2026-12-13 12:44",
+ "circles": {
+  "left_0x40_cm": 47.0,
+  "left_0x00_cm": 30.0,
+  "right_0xC0_cm": 23.0,
+  "right_0xFF_cm": 20.0
+ },
+ "reverse": {}
+}
