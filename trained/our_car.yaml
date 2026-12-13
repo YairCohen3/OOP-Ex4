@@ -1,0 +1,10 @@
+# Our car, as measured on car day (tools/car_day.py measure). Delete to go back to
+# the hardware report's numbers.
+measured: 2026-12-13 13:43
+control:
+  max_steer_left_deg: 16.52
+  max_steer_right_deg: 24.28
+sim_car:
+  max_steer_left_deg: 16.52
+  max_steer_right_deg: 24.28
+  wheelbase: 1.375

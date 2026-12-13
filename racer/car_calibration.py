@@ -31,7 +31,7 @@ import numpy as np
 # the throttle test: (seconds, what): None = the controller's own speed (warm-up), "stop",
 # "ramp" = raise Speed % slowly from 5% until the car moves (or the time is up),
 # a number = that many Speed % above the point where the car started to move, 0 = coast
-SCHEDULE = [(2.5, None), (1.0, "stop"), (6.0, "ramp"), (1.6, 6), (1.6, 14), (1.6, 22), (1.2, 0),
+SCHEDULE = [(2.5, "start"), (1.0, "stop"), (6.0, "ramp"), (1.6, 6), (1.6, 14), (1.6, 22), (1.2, 0),
             (1.6, 18), (1.6, 10), (1.6, 26), (1.2, 0), (1.6, 12), (1.6, 20), (1.6, 4), (1.2, 0),
             (1.6, 16), (1.6, 24), (1.6, 8)]
 RAMP_RATE = 6.0      # Speed % per second
@@ -51,8 +51,9 @@ class LogRow:
 class CalibrationDrive:
     """Wraps the controller: its steering, the schedule's throttle."""
 
-    def __init__(self, controller, schedule=SCHEDULE):
+    def __init__(self, controller, schedule=SCHEDULE, start_pct: float = 25.0):
         self.ctrl = controller
+        self.start_speed = float(start_pct)     # the first seconds: a gentle fixed throttle (D58)
         self.schedule = schedule
         self.ends = np.cumsum([d for d, _ in schedule])
         self.log: list[LogRow] = []
@@ -73,6 +74,8 @@ class CalibrationDrive:
         what = self.schedule[i][1] if i < len(self.schedule) else "stop"
         if what == "stop":
             forced = 0.0
+        elif what == "start":
+            forced = self.start_speed
         elif what == "ramp":
             v = view.moved / dt if view.moved is not None and dt > 0 else 0.0
             self.moving_frames = self.moving_frames + 1 if v > 0.4 else 0

@@ -207,6 +207,46 @@ def test(args):
         print(f"\nSaved {f.relative_to(ROOT)}. Next car: its WiFi, then  py tools/car_compare.py test <name>")
 
 
+DEG_PER_BYTE = 0.25    # car1's circles (0x40: 47 cm, 0xC0: 23 cm) fit about 0.25 degrees per step of the byte
+
+
+def straight(args):
+    """Find the steering byte that drives straight (D58): drive 2 s, measure the drift, correct, again."""
+    cfg = load_config()["car"]
+    b = int(args.start, 16) if args.start else int(cfg.get("steer_center", 0x80))
+    speed = float(args.speed)
+    raw = Raw(cfg, dry_run=args.dry_run)
+    wheelbase_cm = 4.4
+    print("""Put the car on a tile line, facing exactly along it, with about 1 m free ahead.
+After each run, measure how far the MIDDLE of the car's front ended from the line, to the side:
+right of the line = +, left = - (in cm), and how far it went along the line.""")
+    found = None
+    try:
+        for _ in range(6):
+            if ask(f"\nEnter: drive 2 s with the steering byte at 0x{b:02X} (q = done).") == "q":
+                break
+            raw.drive(b, speed, 2.0)
+            dist = ask_number("  How far along the line, cm?")
+            drift = ask_number("  How far to the side, cm (right +, left -)?")
+            if not dist or drift is None:
+                continue
+            if abs(drift) <= 2.0:
+                found = b
+                print(f"  Straight enough at 0x{b:02X}.")
+                break
+            # a constant turn: drift = dist^2 * curvature / 2; steering angle = atan(wheelbase * curvature)
+            angle = math.degrees(math.atan(wheelbase_cm * 2.0 * drift / dist ** 2))
+            b = int(round(b - angle / DEG_PER_BYTE))
+            b = max(0x40, min(0xC0, b))
+            print(f"  It turned about {angle:+.1f} degrees: next try 0x{b:02X}. Put it back on the line.")
+    except KeyboardInterrupt:
+        print("\nstopped")
+    finally:
+        raw.close()
+    if found is not None:
+        print(f"\nSet in config.yaml:  car: steer_center: 0x{found:02X}")
+
+
 def best_circle(ci: dict, side: str):
     """The tightest circle to one side, and the byte that gave it (the starting point's byte unless the
     extreme one is clearly tighter: 1 cm or more)."""
@@ -284,8 +324,12 @@ def main():
     t.add_argument("name")
     t.add_argument("--dry-run", action="store_true", help="send nothing (to try the steps without a car)")
     sub.add_parser("compare", help="compare the tested cars")
+    st = sub.add_parser("straight", help="find the steering byte that drives straight")
+    st.add_argument("--start", help="first byte to try, e.g. 0x6B (default: car: steer_center)")
+    st.add_argument("--speed", default=25.0, help="Speed %% (car1 moves from 25%%)")
+    st.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
-    {"test": test, "compare": compare}[args.what](args)
+    {"test": test, "compare": compare, "straight": straight}[args.what](args)
 
 
 if __name__ == "__main__":

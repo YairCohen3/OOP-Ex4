@@ -205,6 +205,19 @@ CAR_KEYS = """Keys (click the video window first; English keyboard layout):
   W / S      more / less speed (S below 0: backward)      X  stop + straight"""
 
 
+def _terminal_key() -> int:
+    """A key pressed in the terminal window (Windows), or 255: so SPACE and Q work whichever window
+    has the keyboard - the video window or the terminal (D58: SPACE once did not reach the video window)."""
+    try:
+        import msvcrt
+    except ImportError:
+        return 255
+    if not msvcrt.kbhit():
+        return 255
+    ch = msvcrt.getwch()
+    return ord(ch.lower()) if len(ch) == 1 else 255
+
+
 def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | None = None,
             record: bool = True, duration: float | None = None, go: bool = False,
             dry_run: bool = False) -> dict:
@@ -233,7 +246,7 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
     drive = None
     if mode == "calibrate":
         from .car_calibration import CalibrationDrive
-        drive = CalibrationDrive(controller)
+        drive = CalibrationDrive(controller, start_pct=float(car_cfg.get("calib_start_pct", 25.0)))
         duration = drive.duration if duration is None else min(duration, drive.duration)
     show = cfg.get("show_window", True) if show is None else show
     debug = cfg.get("debug_overlay", False)
@@ -241,6 +254,11 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
     timeout = float(car_cfg.get("video_timeout", 0.5))
     manual_wheel, manual_speed = 50.0, 0.0
     step_wheel, step_speed = float(car_cfg.get("manual_wheel_step", 10)), float(car_cfg.get("manual_speed_step", 5))
+    # safety (D58): a cap on the throttle whatever the program asks, and a stop when the line has
+    # not been seen for a while (not in manual mode)
+    speed_cap = float(car_cfg.get("speed_cap_pct", 100.0))
+    lost_stop = float(car_cfg.get("lost_line_stop_s", 0.0))
+    blind_for = 0.0
 
     driving = bool(go)
     t_go = None
@@ -262,8 +280,13 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                     link.stop_car()
                 time.sleep(0.002)
                 key = cv2.waitKey(1) & 0xFF if show else 255
+                if key == 255:
+                    key = _terminal_key()
                 if key in (ord("q"), 27):
                     break
+                if key == ord(" "):                      # stop even between frames (D58)
+                    driving, t_go = False, None
+                    link.stop_car()
                 continue
             last_new = now
             ft = getattr(src, "frame_time", t)
@@ -283,6 +306,12 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
             times.append(time.perf_counter() - t0)
             sources_seen.append(view.source)
 
+            if driving and mode != "manual" and lost_stop > 0:
+                blind_for = blind_for + dt if view.source in ("none", "lost") else 0.0
+                if blind_for > lost_stop:                # the line is gone: stop and wait (D58)
+                    driving, t_go = False, None
+                    print(f"STOPPED: no line for {blind_for:.1f} s. Put the car back on the line, press G.")
+                    blind_for = 0.0
             if mode == "manual":
                 wheel, speed = manual_wheel, manual_speed if driving else 0.0
             elif driving:
@@ -290,6 +319,7 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
             else:
                 wheel, speed = 50.0, 0.0
                 controller.reset()                       # start fresh when G is pressed
+            speed = float(np.clip(speed, -speed_cap, speed_cap))
             link.send(wheel, speed)
 
             if rec or show:
@@ -302,29 +332,32 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                             (60, 220, 60) if driving else (0, 0, 255), 2)
                 if rec:
                     rec.write(ft, src.index, frame, over, wheel, speed, dt, view.moved, view.turned)
+                key = 255
                 if show:
                     cv2.imshow("Amazing Race - real car (G go, SPACE stop, Q quit)", over)
                     key = cv2.waitKey(1) & 0xFF
-                    if key in (ord("q"), 27):
-                        break
-                    if key == ord("g"):
-                        driving = True
-                    elif key == ord(" "):
-                        driving, t_go = False, None
-                        link.stop_car()
-                    elif mode == "manual":
-                        if key == ord("a"):
-                            manual_wheel = max(0.0, manual_wheel - step_wheel)
-                        elif key == ord("d"):
-                            manual_wheel = min(100.0, manual_wheel + step_wheel)
-                        elif key == ord("c"):
-                            manual_wheel = 50.0
-                        elif key == ord("w"):
-                            manual_speed = min(100.0, manual_speed + step_speed)
-                        elif key == ord("s"):
-                            manual_speed = max(-100.0, manual_speed - step_speed)   # below 0: backward (D56)
-                        elif key == ord("x"):
-                            manual_wheel, manual_speed = 50.0, 0.0
+                if key == 255:
+                    key = _terminal_key()
+                if key in (ord("q"), 27):
+                    break
+                if key == ord("g"):
+                    driving = True
+                elif key == ord(" "):
+                    driving, t_go = False, None
+                    link.stop_car()
+                elif mode == "manual":
+                    if key == ord("a"):
+                        manual_wheel = max(0.0, manual_wheel - step_wheel)
+                    elif key == ord("d"):
+                        manual_wheel = min(100.0, manual_wheel + step_wheel)
+                    elif key == ord("c"):
+                        manual_wheel = 50.0
+                    elif key == ord("w"):
+                        manual_speed = min(100.0, manual_speed + step_speed)
+                    elif key == ord("s"):
+                        manual_speed = max(-100.0, manual_speed - step_speed)   # below 0: backward (D56)
+                    elif key == ord("x"):
+                        manual_wheel, manual_speed = 50.0, 0.0
             if duration is not None and t_go is not None and run_t >= duration:
                 stopped_reason = "time up"
                 break

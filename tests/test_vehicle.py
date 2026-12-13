@@ -93,7 +93,7 @@ def test_car_calibration_recovers_known_numbers():
     while t < ends[-1]:
         i = int(np.searchsorted(ends, t, side="right"))
         what = SCHEDULE[i][1]
-        u = 0.0 if what in ("stop", 0) else (start if what in (None, "ramp") else start + what)
+        u = 0.0 if what in ("stop", 0) else (start if what in (None, "ramp", "start") else start + what)
         w = 50 + 45 * np.sin(t * 1.3)                       # the steering wanders over its range
         hist_u.append(u)
         hist_w.append(w)
