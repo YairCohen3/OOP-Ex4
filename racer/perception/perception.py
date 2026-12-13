@@ -54,7 +54,7 @@ class Perception:
         self.max_turn_deg = p.get("max_turn_deg", 30.0)
         self.use_outer_edge = bool(p.get("use_outer_edge", False))    # D47
         self.use_floor = bool(p.get("use_floor", False))              # D54
-        self.floor_contrast = float(p.get("floor_contrast", 14.0))
+        self.floor_contrast = float(p.get("floor_contrast", 10.0))
         self.board_lab = None                                         # the board's color, learned on the track
         self.floor_seen = 0.0             # how often "floor" is seen beside the road while on it (D55)
         self.floor_ok = True              # the floor test is trusted on this board

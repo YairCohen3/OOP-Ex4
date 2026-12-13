@@ -48,7 +48,7 @@ class RoadColor:
         if len(patch) < 20:
             return self.lab
         sample = np.median(patch, axis=0)
-        if self.anchor is not None and np.linalg.norm(sample - self.anchor) > self.anchor_max:
+        if self.anchor is not None and color_distance(sample, self.anchor) > self.anchor_max:
             return self.lab     # the car looks at the floor beyond the board: not the road's color
         if self.lab is None:
             self.lab = sample
@@ -170,12 +170,23 @@ def classify(blobs: list[Blob], max_dash_area: float = 2.0, max_dash_length: flo
                 b.kind = "edge" if b.maybe_edge else "other"
 
 
-def floor_mask(bev_lab: np.ndarray, valid: np.ndarray, board_lab, bev, contrast: float = 14.0,
+L_WEIGHT = 0.3   # lightness counts less than color: the camera's exposure changes it (D57)
+
+
+def color_distance(lab, ref) -> np.ndarray:
+    """Distance between Lab colors, lightness weighted down (L_WEIGHT): on the real car the
+    automatic exposure moves the board's lightness by 20 or more between frames, while its hue
+    stays; the floor beyond the board differs in hue (pink board, gray carpet) or a lot in lightness."""
+    d = np.asarray(lab, np.float32) - np.asarray(ref, np.float32)
+    return np.sqrt((L_WEIGHT * d[..., 0]) ** 2 + d[..., 1] ** 2 + d[..., 2] ** 2)
+
+
+def floor_mask(bev_lab: np.ndarray, valid: np.ndarray, board_lab, bev, contrast: float = 10.0,
                dark: float = 50.0, big_area: float = 2.0) -> np.ndarray:
     """Pixels of the floor beyond the board (D54): a color clearly other than the board's own
     (learned on the track), not a dark marking, in a large area (markings are thin lines and small
     dashes; the floor beyond the border is one large area)."""
-    d = np.linalg.norm(bev_lab - np.asarray(board_lab, np.float32), axis=2)
+    d = color_distance(bev_lab, board_lab)
     m = ((d > contrast) & (bev_lab[..., 0] > board_lab[0] - dark) & valid).astype(np.uint8)
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     n, labels, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
