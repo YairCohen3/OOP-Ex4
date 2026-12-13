@@ -1,24 +1,24 @@
 """Which of our cars is best? A guided test of each car (about 10 minutes), then a comparison.
 
-    py tools/car_compare.py test car1        connect the laptop to car1's WiFi first
+    py tools/car_compare.py test car1        the laptop on car1's WiFi first
     py tools/car_compare.py test car2
     py tools/car_compare.py test car3
     py tools/car_compare.py compare          the table, and which car to take
 
-`test` walks through, asking at each step (Enter = go on, s = skip the step):
-  1. Video: 10 s of the car's stream: frames per second, frames lost, the longest gap.
-  2. Steering range (car lifted, wheels in the air): the steering byte past the starting point's
-     0x40 / 0xC0 full lock, step by step, until the wheels stop turning further.
-  3. Driving straight (car on the floor): which way it drifts at Wheel 50%.
-  4. Full-lock circles each way (car on the floor, about 60 x 60 cm free): you measure the diameter
-     drawn by the middle of the car.
-  5. Backing up: 2 s at Speed -70%; you measure how far it went.
-The answers go to runs/cars/<name>.json, with a few camera frames in runs/cars/<name>/.
+Needs: the car, a tape measure, a floor of square tiles (the lines between tiles are the rulers), a pen
+(or any small object) to mark a point. Every step says where to put the car and what to measure.
+  1. Video: 10 s of the car's stream, measured by the laptop. Nothing to do.
+  2. A slow speed: the car drives 1 s; you say whether it moved.
+  3. Four circles at full lock: left and right, each with the starting point's lock byte (0x40 / 0xC0)
+     and with the most the byte allows (0x00 / 0xFF). You measure each circle's width on a tile line.
+     A smaller circle with 0x00 / 0xFF means the car really turns tighter with it.
+  4. Backing up: 2 s at Speed -70%; you measure how far it went.
+The answers go to runs/cars/<name>.json (a few camera frames in runs/cars/<name>/). Ctrl+C stops the
+car at any time. Running a car's test again and typing s at a step keeps that step's earlier answer.
 
 `compare` ranks the cars by what decides the boards (D49, D52): how much of its full lock the sharpest
-turn of each board asks for, driving each board the better way; then the video and backing up.
-Nothing here changes config.yaml: after choosing, put the chosen car's steering bytes there and go on
-with docs/car_day.md (calibration drive, tools/car_day.py measure / boards / tune).
+turn of each board needs, driving each board the better way; then the video and backing up.
+Nothing here changes config.yaml.
 """
 from __future__ import annotations
 
@@ -117,89 +117,59 @@ def video_test(cfg: dict, folder: Path, seconds: float = 10.0) -> dict:
     return out
 
 
-def steering_test(raw: Raw) -> dict:
-    print("  Lift the car: wheels in the air. Watch the front wheels.")
-    ask("  Enter when lifted:")
-    raw.hold(0x40)
-    side = ask("  Wheel byte 0x40 now. Did the wheels turn LEFT? [y/n]", "y")
-    swapped = side.startswith("n")
-    if swapped:
-        print("  -> left and right are swapped on this car (config: swap steer_left / steer_right).")
-    out = {"swapped": swapped}
-    for name, steps in (("left", LEFT_STEPS), ("right", RIGHT_STEPS)):
-        raw.hold(0x80)
-        time.sleep(0.8)
-        limit = steps[0]
-        raw.hold(steps[0])
-        time.sleep(1.0)
-        for b in steps[1:]:
-            raw.hold(b)
-            time.sleep(1.0)
-            a = ask(f"  byte 0x{b:02X}: did the wheels turn further than at 0x{limit:02X}? "
-                    f"[y/n, b = the servo buzzes/strains]", "n")
-            if a.startswith("y"):
-                limit = b
-            else:
-                break
-        out[f"{name}_byte"] = limit
-        print(f"  full lock byte, byte-{name} side: 0x{limit:02X}")
-    raw.hold(0x80)
-    return out
+CIRCLE_HELP = """
+      Put the car like this, on a point where two tile lines cross (+):
 
+                 line A
+                   |
+                   ^             the car faces up, along line A
+         ---------[+]---------   line B
+                   |             the MIDDLE of the car (between its axles) right on the +
+                   |
 
-def straight_test(raw: Raw, speed: float) -> dict:
-    print("  Car on the floor, a straight line of about 1 m ahead of it.")
-    if ask("  Enter to drive 2 s straight (s = skip):") == "s":
-        return {}
-    raw.drive(0x80, speed, 2.0)
-    dist = ask_number("  How far did it go, cm?")
-    drift = ask_number("  How far to the side did it end, cm (right +, left -)?")
-    out = {"straight_cm": dist, "drift_cm": drift, "speed_pct": speed}
-    if dist and drift is not None and dist > 5:
-        out["drift_deg"] = round(math.degrees(math.atan2(2 * drift, dist)), 1)   # a constant turn ~ 2x the angle
-        print(f"  it turns {out['drift_deg']:+.1f} degrees over the run ({'right' if drift > 0 else 'left'})")
-    return out
+      It drives in circles for 6 s. Each time round it crosses line B again, on the {side} side of the +,
+      about 20-35 cm away. Put the pen on line B exactly under the MIDDLE of the car where it crosses
+      (you can correct the pen on the next time round). Then measure from the + to the pen: that is
+      the circle's width.
+"""
 
 
 def moving_speed(raw: Raw) -> float:
     speed = 20.0
-    print("  Finding a slow Speed % that moves the car steadily (car on the floor, room ahead).")
+    print("  Put the car on the floor with about 1 m free in front of it.")
     while True:
-        if ask(f"  Enter to try Speed {speed:.0f}% for 1 s (s = keep {speed:.0f}%):") == "s":
-            return speed
+        ask(f"  Enter: it drives 1 s straight at Speed {speed:.0f}%.")
         raw.drive(0x80, speed, 1.0)
-        a = ask("  Did it move steadily? [y / m = needs more / l = too fast]", "y")
-        if a.startswith("m"):
-            speed = min(60.0, speed + 5.0)
-        elif a.startswith("l"):
-            speed = max(5.0, speed - 5.0)
-        else:
+        a = ask("  Did it move at least 10 cm? [y/n]", "y")
+        if a.startswith("y"):
             return speed
+        speed = min(60.0, speed + 5.0)
+        print(f"  Trying faster: {speed:.0f}%. Put it back.")
 
 
-def circle_test(raw: Raw, steer: dict, speed: float) -> dict:
-    out = {}
-    swapped = steer.get("swapped", False)
-    for name in ("left", "right"):                   # the car's real left and right
-        byte_side = {"left": "right", "right": "left"}[name] if swapped else name
-        b = steer.get(f"{byte_side}_byte", 0x40 if byte_side == "left" else 0xC0)
-        print(f"  Full lock {name} (byte 0x{b:02X}), Speed {speed:.0f}%, 6 s: about 60 x 60 cm free.")
-        if ask("  Enter to go (s = skip):") == "s":
-            continue
-        raw.drive(b, speed, 6.0)
-        d = ask_number(f"  Diameter of the circle drawn by the MIDDLE of the car, {name}, cm?")
-        if d is not None:
-            out[f"{name}_diameter_cm"] = d
-    return out
+def circle(raw: Raw, side: str, byte: int, speed: float) -> float | None:
+    print(f"\n  Circle to the {side.upper()}, steering byte 0x{byte:02X}.")
+    print(CIRCLE_HELP.format(side=side))
+    if ask("  Enter: go (s = skip this circle).") == "s":
+        return None
+    raw.drive(byte, speed, 6.0)
+    d = ask_number("  Width of the circle: from the + to the pen, cm?")
+    if d is not None and not 10 <= d <= 80:
+        print("  That is far from the usual 20-35 cm: check it, and type it again (or Enter to keep it).")
+        d2 = ask_number("  Width, cm?")
+        d = d2 if d2 is not None else d
+    return d
 
 
 def reverse_test(raw: Raw) -> dict:
-    print("  Backing up: 2 s at Speed -70%, straight. About 50 cm free behind the car.")
-    if ask("  Enter to go (s = skip):") == "s":
+    print("""
+  Put the car on a tile line, facing along it, with about 50 cm free BEHIND it.
+  Note where the car's back end is (put the pen there).""")
+    if ask("  Enter: it backs up for 2 s at Speed -70% (s = skip).") == "s":
         return {}
     raw.drive(0x80, -70.0, 2.0)
-    d = ask_number("  How far did it back up, cm (0 if it did not move)?")
-    return {"reverse_cm_2s": d, "reverse_cm_s": None if d is None else round(d / 2.0, 1)}
+    d = ask_number("  From the pen to the car's back end now, cm (0 if it did not move)?")
+    return {} if d is None else {"reverse_cm_2s": d, "reverse_cm_s": round(d / 2.0, 1)}
 
 
 def test(args):
@@ -207,24 +177,25 @@ def test(args):
     OUT.mkdir(parents=True, exist_ok=True)
     f = OUT / f"{args.name}.json"
     res = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"name": args.name}
-    print(f"Testing {args.name}. The laptop must be on this car's WiFi. Ctrl+C stops the car and quits.\n")
+    print(f"Testing {args.name}. The laptop must be on this car's WiFi. Ctrl+C stops the car.\n")
     raw = None
     try:
-        print("1. Video")
-        if ask("  Enter to start (s = skip):") != "s":
+        print("STEP 1 of 4: video (10 s, nothing to do)")
+        if ask("  Enter: start (s = skip).") != "s":
             res["video"] = video_test(cfg, OUT / args.name)
         raw = Raw(cfg, dry_run=args.dry_run)
-        print("\n2. Steering range")
-        if ask("  Enter to start (s = skip):") != "s":
-            res["steering"] = steering_test(raw)
-        print("\n3. Driving straight")
+        print("\nSTEP 2 of 4: a slow speed")
         speed = moving_speed(raw)
         res["moving_speed_pct"] = speed
-        # a step skipped now keeps what an earlier test of this car found (to redo one step only)
-        res["straight"] = {**res.get("straight", {}), **straight_test(raw, speed)}
-        print("\n4. Full-lock circles")
-        res["circles"] = {**res.get("circles", {}), **circle_test(raw, res.get("steering", {}), speed)}
-        print("\n5. Backing up")
+        print("\nSTEP 3 of 4: four circles at full lock (about 60 x 60 cm free around the +)")
+        ci = res.get("circles", {})
+        for side, bytes_ in (("left", (0x40, 0x00)), ("right", (0xC0, 0xFF))):
+            for b in bytes_:
+                d = circle(raw, side, b, speed)
+                if d is not None:
+                    ci[f"{side}_0x{b:02X}_cm"] = d
+        res["circles"] = ci
+        print("\nSTEP 4 of 4: backing up")
         res["reverse"] = {**res.get("reverse", {}), **reverse_test(raw)}
     except KeyboardInterrupt:
         print("\nstopped")
@@ -233,7 +204,19 @@ def test(args):
             raw.close()
         res["tested"] = time.strftime("%Y-%m-%d %H:%M")
         f.write_text(json.dumps(res, indent=1), encoding="utf-8")
-        print(f"\nSaved {f.relative_to(ROOT)}")
+        print(f"\nSaved {f.relative_to(ROOT)}. Next car: its WiFi, then  py tools/car_compare.py test <name>")
+
+
+def best_circle(ci: dict, side: str):
+    """The tightest circle to one side, and the byte that gave it (the starting point's byte unless the
+    extreme one is clearly tighter: 1 cm or more)."""
+    std = ci.get(f"{side}_0x{0x40 if side == 'left' else 0xC0:02X}_cm")
+    ext = ci.get(f"{side}_0x{0x00 if side == 'left' else 0xFF:02X}_cm")
+    if std is None and ext is None:
+        return None, None
+    if ext is not None and (std is None or ext <= std - 1.0):
+        return ext, 0x00 if side == "left" else 0xFF
+    return std, 0x40 if side == "left" else 0xC0
 
 
 def compare(args):
@@ -249,8 +232,10 @@ def compare(args):
     rows = []
     for c in cars:
         ci = c.get("circles", {})
-        dl, dr = ci.get("left_diameter_cm"), ci.get("right_diameter_cm")
-        row = {"name": c["name"], "d_left": dl, "d_right": dr}
+        dl, bl = best_circle(ci, "left")
+        dr, br = best_circle(ci, "right")
+        row = {"name": c["name"], "d_left": dl, "d_right": dr,
+               "bytes": "-" if bl is None or br is None else f"0x{bl:02X}/0x{br:02X}"}
         if dl and dr:
             k = {"left": math.tan(math.radians(steer_deg_from_circle(dl, L))) / L,
                  "right": math.tan(math.radians(steer_deg_from_circle(dr, L))) / L}
@@ -265,28 +250,25 @@ def compare(args):
             row["worst"] = max(row["board1"], row["board2"])
         v = c.get("video", {})
         row["fps"], row["lost"], row["gaps"] = v.get("fps"), v.get("lost"), v.get("gaps_over_150ms")
-        row["drift"] = c.get("straight", {}).get("drift_deg")
         row["reverse"] = c.get("reverse", {}).get("reverse_cm_s")
-        st = c.get("steering", {})
-        row["bytes"] = (f"0x{st['left_byte']:02X}/0x{st['right_byte']:02X}" if "left_byte" in st else "-")
         rows.append(row)
 
     def fmt(x, f="{:.0f}"):
         return "-" if x is None else f.format(x)
     print(f"{'car':8s} {'circle L/R cm':>13s} {'board 1':>16s} {'board 2':>16s} {'video fps':>9s} "
-          f"{'lost':>5s} {'stutters':>8s} {'drift':>6s} {'back cm/s':>9s}  lock bytes")
+          f"{'lost':>5s} {'stutters':>8s} {'back cm/s':>9s}  lock bytes (left/right)")
     for r in rows:
         b1 = f"{100 * r['board1']:.0f}% {r['board1_way']}" if "board1" in r else "-"
         b2 = f"{100 * r['board2']:.0f}% {r['board2_way']}" if "board2" in r else "-"
         print(f"{r['name']:8s} {fmt(r['d_left'])+'/'+fmt(r['d_right']):>13s} {b1:>16s} {b2:>16s} "
               f"{fmt(r['fps'], '{:.1f}'):>9s} {fmt(r['lost']):>5s} {fmt(r['gaps']):>8s} "
-              f"{fmt(r['drift'], '{:+.1f}'):>6s} {fmt(r['reverse'], '{:.1f}'):>9s}  {r['bytes']}")
+              f"{fmt(r['reverse'], '{:.1f}'):>9s}  {r['bytes']}")
     print("\nboard %: how much of the car's full lock the sharpest turn needs, driving that board the better way"
           "\n(above 100%: no path inside the lane at that turn). Lower is better.")
     ranked = [r for r in rows if "worst" in r]
     if ranked:
         def key(r):
-            video_bad = (r["fps"] or 0) < 15 or (r["gaps"] or 0) > 5
+            video_bad = r["fps"] is not None and (r["fps"] < 15 or (r["gaps"] or 0) > 5)
             return (video_bad, round(r["worst"], 2), -(r["reverse"] or 0))
         best = min(ranked, key=key)
         print(f"\nBest: {best['name']} (the sharpest board turn needs {100 * best['worst']:.0f}% of its lock"
