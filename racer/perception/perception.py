@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from ..camera import CameraModel
-from .memory import LineMemory
+from .memory import move_points, LineMemory
 from .outer_edge import center_from_outer_edge, edge_ahead, turn_of
 from .centerline import (center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve,
                          validate_chain)
@@ -32,6 +32,7 @@ class RoadView:
     edge_way: int = 0                     # the way to turn to stay off it: +1 right, -1 left
     turn: int = 0                         # the turn the car is in, from the line seen last: +1 right (D50)
     floor: tuple = (0.0, 0.0, 0.0)        # share of floor beyond the board: ahead, left, right (D54)
+    lane_switch: bool = False             # the line seen jumped about a lane sideways (D59)
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
     edges: list[np.ndarray] = field(default_factory=list)
@@ -60,6 +61,7 @@ class Perception:
         self.floor_ok = True              # the floor test is trusted on this board
         self.floor_check = p.get("floor_check", "any")   # "any": floor on any side counts; "both": both sides
         self._floor_raw = (0.0, 0.0, 0.0)
+        self.lane_switch = float(p.get("lane_switch", 0.0))          # D59: share of a lane; 0 = off
         self.dash_surround = float(p.get("dash_surround", 0.0))      # D51
         self.use_motion_hint = bool(p.get("use_motion_hint", False))  # D48
         self.use_edge_guard = bool(p.get("use_edge_guard", False))    # D47
@@ -220,6 +222,17 @@ class Perception:
                 motion = (self.odometry.d, self.odometry.dth)      # the last motion measured
             else:
                 motion = None
+            # lane switch (D59): the line seen now lies about a lane away, sideways, from where the
+            # line known so far (moved with the car) should be - the car crossed an edge line and
+            # now sees the next lane's center line, or a line of another part of the board
+            if self.lane_switch > 0 and seen is not None and self.memory.curve is not None:
+                old = self.memory.curve
+                if motion is not None:
+                    old = move_points(old, motion[0], motion[1], self.memory.rear_axle)
+                x_new, x_old = _x_at(seen, 2.0), _x_at(old, 2.0)
+                lane = self.road_width or 3.7
+                if x_new is not None and x_old is not None and abs(x_new - x_old) > self.lane_switch * lane:
+                    view.lane_switch = True
             line, n_seen = self.memory.update(seen, motion)
             if seen is None and line is not None:
                 view.center, view.source = line, "memory"
@@ -271,6 +284,17 @@ class Perception:
         else:
             a = self.width_smoothing
             self.road_width = (1 - a) * self.road_width + a * w
+
+
+def _x_at(curve, y: float):
+    """The line's sideways position at distance y ahead (None if it does not reach there)."""
+    if curve is None or len(curve) < 2:
+        return None
+    ys = curve[:, 1]
+    if not (ys.min() <= y <= ys.max()):
+        return None
+    order = np.argsort(ys)
+    return float(np.interp(y, ys[order], curve[order, 0]))
 
 
 class CurveTracker:

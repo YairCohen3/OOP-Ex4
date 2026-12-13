@@ -1,6 +1,7 @@
 # Our car, as measured on car day (tools/car_day.py measure). Delete to go back to
 # the hardware report's numbers.
 # max_speed 3 / min_speed 1 camera heights per s: the first real drives, slow (the video is 0.5 s late)
+# fixed_speed_pct 11 (about 6 cm/s), wheel_limit 30 (Wheel 20-80), wheel_rate 150: the first real drives (D59)
 measured: 2026-12-13 14:06
 control:
   max_steer_left_deg: 16.52
@@ -10,6 +11,9 @@ control:
   ff_dead_zone: 6.6
   max_speed: 3.0
   min_speed: 1.0
+  fixed_speed_pct: 11.0
+  wheel_limit: 30.0
+  wheel_rate: 150.0
 sim_car:
   max_steer_left_deg: 16.52
   max_steer_right_deg: 24.28

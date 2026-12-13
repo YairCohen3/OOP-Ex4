@@ -41,7 +41,8 @@ perception:
   use_outer_edge: false     # in a tight turn without dashes: the center from the outer edge line (D47, measured: off)
   use_edge_guard: true      # report an edge line straight ahead, for the controller's edge guard (D47)
   use_motion_hint: true     # blind in a turn: move the remembered line by the car's own model (D48)
-  dash_surround: 0.0        # a dash needs road color on this share of a ring around it (D51: measured, off); 0 = off
+  lane_switch: 0.6         # the line jumps this share of a lane sideways: stop (D59; 0 = off)
+  dash_surround: 0.9        # a dash needs road color on this share of a ring around it (D51; on since D59: the real board's border made false dashes); 0 = off
   use_floor: true           # tell the floor beyond the board from the board by color (D54)
   floor_contrast: 10.0      # color distance from the board that counts as floor (Lab, lightness x0.3: D57)
   floor_check: both         # self-check: count "floor" only on both sides at once (D57: the real board runs along its border)

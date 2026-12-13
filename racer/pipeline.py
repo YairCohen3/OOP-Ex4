@@ -312,6 +312,12 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                     driving, t_go = False, None
                     print(f"STOPPED: no line for {blind_for:.1f} s. Put the car back on the line, press G.")
                     blind_for = 0.0
+            if driving and mode != "manual" and getattr(view, "lane_switch", False):
+                driving, t_go = False, None              # another lane's line: stop, wait for G (D59)
+                print("STOPPED: the line jumped sideways (another lane?). Put the car back on its line, press G.")
+            if driving and mode != "manual" and cmd.limit == "floor stop":
+                driving, t_go = False, None              # the board's border ahead: stop, wait for G (D59)
+                print("STOPPED: the board's border is ahead. Put the car back on the line, press G.")
             if mode == "manual":
                 wheel, speed = manual_wheel, manual_speed if driving else 0.0
             elif driving:

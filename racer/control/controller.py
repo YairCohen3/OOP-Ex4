@@ -113,6 +113,9 @@ class ControlParams:
     floor_guard: bool = True        # the floor beyond the board ahead: turn away, then stop (D54)
     floor_slow: float = 0.15        # share of floor straight ahead from which to turn away and crawl
     floor_stop: float = 0.6         # ...and at which to stop: driving off the board ends everything
+    fixed_speed_pct: float = 0.0    # > 0: drive at this Speed % throughout, no speed regulator (D59: first real drives)
+    wheel_limit: float = 50.0       # Wheel % never further than this from 50 (D59: 50 = full lock allowed)
+    floor_latch: bool = True        # a floor stop holds until G is pressed again (D59)
     reverse_escape: bool = False    # stopped before the board's border: back up, then drive away (D56; measured, off)
     reverse_pct: float = 70.0       # Speed % backward (the car backs up slowly)
     reverse_time: float = 1.5       # s backing up, at most
@@ -209,6 +212,7 @@ class Controller:
     def reset(self):
         self.other_frames = 0
         self.escape = None                # the reverse maneuver in progress (D56)
+        self.floor_stopped = False        # a floor stop, held until G (D59)
         self.escapes = 0
         self.normal_time = 0.0
         self.wheel = 50.0
@@ -532,7 +536,9 @@ class Controller:
                 self.escapes = 0
         else:
             self.normal_time = 0.0
-        if self.escape is not None:
+        if self.floor_stopped:                             # held until G (D59)
+            wheel_goal, speed_goal, cmd.limit = self.wheel, 0.0, "floor stop"
+        elif self.escape is not None:
             wheel_goal, speed_goal = self._escape(fl, dt, getattr(view, "turn", 0) if view is not None else 0, cmd)
         elif p.floor_guard and fl is not None and fl[0] > p.floor_slow:
             away = -1.0 if fl[2] > fl[1] else 1.0              # more floor on the right: turn left
@@ -540,6 +546,7 @@ class Controller:
             if fl[0] >= p.floor_stop:
                 speed_goal, cmd.limit = 0.0, "floor stop"
                 self.speed = 0.0
+                self.floor_stopped = p.floor_latch and not p.reverse_escape
                 if p.reverse_escape and self.escapes < p.escape_tries:
                     turn = getattr(view, "turn", 0) if view is not None else 0
                     self.escape = {"phase": "stop", "t": 0.0, "away": float(turn) if turn else away}
@@ -547,6 +554,11 @@ class Controller:
             else:
                 crawl = max(self.moving_pct or 0.0, self.ff_zero) if self.moving_pct else self.ff_zero + p.recovery_margin
                 speed_goal, cmd.limit = min(speed_goal, crawl), "floor"
+
+        # first real drives (D59): one fixed throttle while driving, and a cap on the steering
+        if p.fixed_speed_pct > 0 and speed_goal > 0 and self.escape is None:
+            speed_goal = p.fixed_speed_pct
+        wheel_goal = float(np.clip(wheel_goal, 50.0 - p.wheel_limit, 50.0 + p.wheel_limit))
 
         if not enabled:
             speed_goal, cmd.limit = 0.0, "stopped"
