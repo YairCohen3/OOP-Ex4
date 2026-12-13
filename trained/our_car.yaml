@@ -1,7 +1,8 @@
 # Our car, as measured on car day (tools/car_day.py measure). Delete to go back to
 # the hardware report's numbers.
-# max_speed 3 / min_speed 1 camera heights per s: the first real drives, slow (the video is 0.5 s late)
-# fixed_speed_pct 11 (about 6 cm/s), wheel_limit 30 (Wheel 20-80), wheel_rate 150: the first real drives (D59)
+# Speed (D60): open loop from the calibrated motor model (6.6% + v / 0.46): 2 camera heights/s (11%) in turns,
+# up to 5 (17%) on straights; lat_accel 0.8 slows to about 2 in a 16 cm turn, decel_rate 2; accel 15 %/s, decel 40 %/s.
+# wheel_limit 30, wheel_rate 150: gentle steering for the first real drives (D59)
 measured: 2026-12-13 14:06
 control:
   max_steer_left_deg: 16.52
@@ -9,11 +10,19 @@ control:
   latency: 0.5
   ff_top_speed: 43.24
   ff_dead_zone: 6.6
-  max_speed: 3.0
-  min_speed: 1.0
-  fixed_speed_pct: 11.0
+  max_speed: 5.0
+  min_speed: 2.0
   wheel_limit: 30.0
   wheel_rate: 150.0
+  speed_open_loop: true
+  slow_by_wheel: true
+  speed_mode: profile
+  ff_learn: 0.0
+  lat_accel: 0.8
+  decel_rate: 2.0
+  unknown_factor: 1.0
+  accel: 15.0
+  decel: 40.0
 sim_car:
   max_steer_left_deg: 16.52
   max_steer_right_deg: 24.28

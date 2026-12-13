@@ -113,6 +113,8 @@ class ControlParams:
     floor_guard: bool = True        # the floor beyond the board ahead: turn away, then stop (D54)
     floor_slow: float = 0.15        # share of floor straight ahead from which to turn away and crawl
     floor_stop: float = 0.6         # ...and at which to stop: driving off the board ends everything
+    speed_open_loop: bool = False   # Speed % straight from the calibrated motor model, no regulator (D60)
+    slow_by_wheel: bool = False     # also slow down as the steering turns: in a turn, min_speed (D60)
     fixed_speed_pct: float = 0.0    # > 0: drive at this Speed % throughout, no speed regulator (D59: first real drives)
     wheel_limit: float = 50.0       # Wheel % never further than this from 50 (D59: 50 = full lock allowed)
     floor_latch: bool = True        # a floor stop holds until G is pressed again (D59)
@@ -433,11 +435,22 @@ class Controller:
                 v_target, cmd.limit, cmd.turn_deg = self._speed_target(view, line_now, L, v_meas)
             if p.memory_crawl and getattr(view, "source", "") == "memory" and view.confidence < p.crawl_below:
                 v_target, cmd.limit = min(v_target, p.min_speed), "memory"
+            if p.slow_by_wheel:
+                # turning hard means being in a turn: slow; straightening out: speed up again (D60)
+                share = min(abs(self.wheel - 50.0) / max(p.wheel_limit, 1.0), 1.0)
+                v_wheel = p.max_speed - (p.max_speed - p.min_speed) * share
+                if v_wheel < v_target:
+                    v_target, cmd.limit = v_wheel, "turning"
             cmd.speed_target = v_target
             # regulator: from measured speed to Speed %; hold the output if speed is unknown
             ff = self._feedforward(v_target, v_meas)      # also learns the motor model (used below)
             base = ff if p.feedforward else 0.0
-            if v_meas is not None:
+            if p.speed_open_loop:
+                # the real car (D60): the camera's speed measurement is not good enough on a busy
+                # board to regulate on; the calibration drive's motor model is. Fast where the
+                # line ahead is straight, slow before and in turns, faster again as it straightens
+                speed_goal = ff
+            elif v_meas is not None:
                 err = v_target - v_meas
                 k = p.slow_down_gain if err < 0 else 1.0       # too fast: cut the throttle hard
                 out = base + self.integral + k * p.speed_kp * err
@@ -448,7 +461,8 @@ class Controller:
                 speed_goal = float(np.clip(base + self.integral + k * p.speed_kp * err, 0, 100))
             else:
                 speed_goal = float(np.clip(base + self.integral, 0, 100))
-            speed_goal = self._no_stall(speed_goal, v_target, v_meas, dt, getattr(view, "still", None))
+            if not p.speed_open_loop:
+                speed_goal = self._no_stall(speed_goal, v_target, v_meas, dt, getattr(view, "still", None))
             # learn the Speed % that keeps the car rolling slowly (the motor's real dead zone, with
             # the friction of this car on this board): seen while it rolls at a low, steady speed
             if v_meas is not None and 0.5 < v_meas < 3.0 and self.escape is None:
@@ -456,7 +470,7 @@ class Controller:
                     0.9 * self.moving_pct + 0.1 * self.speed
             # never let the throttle fall below it while the car should be moving: below it the car
             # stops, and from a standstill it only starts again at more throttle, with a jump (D45)
-            if self.moving_pct is not None and v_target > 0.3:
+            if self.moving_pct is not None and v_target > 0.3 and not p.speed_open_loop:
                 speed_goal = max(speed_goal, self.moving_pct - p.keep_rolling_margin)
             cmd.target = (float(target[0]), float(target[1]))
             side = float(curve[-1, 0]) if abs(curve[-1, 0]) > 0.2 else float(target[0])
@@ -466,15 +480,19 @@ class Controller:
             if self.lost_time < p.lost_timeout:                    # 1. short gap: keep going
                 wheel_goal, speed_goal = self.wheel, max(self.speed, self.floor,
                                                          (self.moving_pct or 0.0) - p.keep_rolling_margin)
+                if p.speed_open_loop:                              # slowly (D60)
+                    speed_goal = self._feedforward(p.min_speed, None)
                 cmd.limit = "searching"
             elif self.lost_time < p.lost_timeout + p.recovery_time:  # 2. turn back toward the line
                 side = self.last_side if self.last_side != 0 else (self.wheel - 50.0)
                 wheel_goal = 100.0 if side > 0 else 0.0
                 # enough to move: above the motor's dead zone as learned while driving (D41)
                 speed_goal = max(p.recovery_speed, self.ff_zero + p.recovery_margin)
+                if p.speed_open_loop:                              # slowly (D60)
+                    speed_goal = self._feedforward(p.min_speed, None)
                 # what kept the car rolling keeps it rolling now: a car that stops here, stops for
                 # good (it cannot see the line from where it stands), and starts again with a jump
-                if self.moving_pct is not None:
+                if self.moving_pct is not None and not p.speed_open_loop:
                     speed_goal = max(speed_goal, self.moving_pct)
                 # if the picture still stands still, add a little at a time, never much; and as soon
                 # as the car moves, take half of it back: a stuck car breaks free at more throttle than
@@ -488,7 +506,8 @@ class Controller:
                     if self.rec_still > p.stall_time and self.rec_boost > 0:
                         self.rec_boost *= 0.5
                     self.rec_still = 0.0
-                speed_goal = min(speed_goal + self.rec_boost, 100.0)
+                if not p.speed_open_loop:
+                    speed_goal = min(speed_goal + self.rec_boost, 100.0)
                 cmd.limit = "recovering"
             else:                                                   # 3. give up: stop
                 wheel_goal, speed_goal = self.wheel, 0.0
