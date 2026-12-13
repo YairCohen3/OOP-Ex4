@@ -231,14 +231,14 @@ def _simple_shape(keep: np.ndarray) -> bool:
     return len(seen) == int(empty.sum())
 
 
-def random_track(seed: int, style: str | None = None, max_tries: int = 2000, tight: bool = False) -> Track:
+def random_track(seed: int, style: str | None = None, max_tries: int = 2000, tight: bool | str = False) -> Track:
     """A random track shaped like the real boards (D37): a closed loop on a 70 x 100 cm board,
     a lane 9-13.5 cm wide that varies along the way, corners and U-turns as tight as the real ones.
     Most tracks follow the outline of a random grid shape (like the real boards); some are smooth loops."""
     rng = np.random.default_rng(seed)
     style = style or rng.choice(["light", "dark", "random"], p=[0.5, 0.3, 0.2])
     board = np.array(BOARD) * rng.uniform(0.9, 1.1)
-    grid_style = tight or rng.random() < 0.75
+    grid_style = (tight is True) or rng.random() < 0.75
     for _ in range(max_tries):
         road_width = rng.uniform(3.1, 3.9) if tight else rng.uniform(2.8, 4.2)
         # proportions measured on the real boards (D27): dash 6-20% of the road width, lines 1.5-6%;
@@ -250,7 +250,8 @@ def random_track(seed: int, style: str | None = None, max_tries: int = 2000, tig
             line_width = rng.uniform(0.07, 0.12)
             dash_len, gap_len = rng.uniform(1.0, 1.4), rng.uniform(0.25, 0.45)
         # tightest turn of the center line: real boards have 9-12 cm corners and 12-17 cm U-turns
-        min_radius = rng.uniform(1.9, 2.5) if tight else rng.uniform(2.6, 3.8)
+        # "real": test day's boards (road, dashes, border) with the corners measured on the real boards (D37)
+        min_radius = rng.uniform(1.9, 2.5) if tight is True else rng.uniform(2.4, 3.2) if tight else rng.uniform(2.6, 3.8)
 
         if grid_style:
             c = _grid_loop(rng, board, road_width, min_radius)

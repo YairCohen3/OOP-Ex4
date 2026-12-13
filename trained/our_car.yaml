@@ -43,8 +43,17 @@ control:
   mpc_change: 0.15
   mpc_horizon: 1.2
   mpc_switch: 0.5
-  steering: pursuit
+  steering: corridor
   lookahead_base: 3.0
+  turn_hold: false
+  edge_guard: false
+  floor_steer: false
+  goal_effort: 2.0
+  fear_base: 2.5
+  fear_time: 1.2
+  fear_soft: 0.7
+  fear_hard: 0.25
+  corridor_change: 2.0
   mpc_heading: 2.0
   wheel_tau: 0.08
   throttle_table:
@@ -59,7 +68,6 @@ control:
   floor_stop: 0.3
   floor_slow: 0.1
   floor_frames: 2
-  turn_hold: true
   hold_from: 30.0
   pursuit_floor: true
 sim_car: {max_steer_left_deg: 16.52, max_steer_right_deg: 24.28, speed_tau: 0.8, max_speed: 27.6,

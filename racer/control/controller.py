@@ -34,7 +34,7 @@ import numpy as np
 
 from ..perception.memory import move_points
 from .methods import (SamplingMPC, corner_setup, speed_profile, steer_feedback, steer_pursuit,
-                      steer_stanley)
+                      steer_stanley, resample)
 from .planner import curvature, plan_path, plan_wide
 
 
@@ -116,10 +116,27 @@ class ControlParams:
     guard_speed: bool = False       # and slows down to min_speed while it holds more than half
     floor_guard: bool = True        # the floor beyond the board ahead: turn away, then stop (D54)
     floor_slow: float = 0.15        # share of floor straight ahead from which to turn away and crawl
+    floor_steer: bool = True        # near the floor: turn away at full lock (off with the corridor, D67: its walls do that)
     floor_frames: int = 1           # frames in a row the floor must be seen at floor_stop before stopping (D64)
     floor_stop: float = 0.6         # ...and at which to stop: driving off the board ends everything
     speed_open_loop: bool = False   # Speed % straight from the calibrated motor model, no regulator (D60)
     throttle_table: list = None     # [[Speed %, camera heights/s], ...] measured on the car (D61); None: ff model
+    corridor_n: int = 31            # corridor steering (D67): turns tried now, from full left to full right
+    corridor_goal: str = "progress" # ..."progress": get as far round the corridor as possible; "pursuit": aim at its middle
+    goal_progress: float = 1.0      # ...weight of the distance got round the corridor
+    goal_offset: float = 0.3        # ...of ending away from its middle
+    goal_heading: float = 1.0       # ...of ending not along it
+    goal_effort: float = 1.0        # ...of turning at all (calm on straights)
+    corridor_n2: int = 11           # ...and turns tried after them
+    fear_first: float = 0.4         # ...the share of the distance driven with the first turn
+    fear_base: float = 1.0          # ...each driven this far (camera heights)
+    fear_time: float = 0.8          # ...plus this many seconds of driving
+    fear_soft: float = 0.5          # ...the car's side nearer a wall than this costs
+    fear_hard: float = 0.15         # ...nearer than this (a wheel on the line) is ruled out if anything else is possible
+    fear_weight: float = 40.0
+    corridor_change: float = 0.05   # ...a cost for changing the steering (calm, no back and forth)
+    fear_speed: bool = True         # ...and the car slows to min_speed while the chosen turn is near a wall
+    car_front: float = 0.25         # the car's front, ahead of the camera (camera heights)
     pursuit_floor: bool = False     # with the MPC: turn at least as hard as Pure Pursuit asks (D64)
     pursuit_floor_margin: float = 1.0
     mpc_track: bool = False         # MPC: also keep up with the line, point by point in time (D64)
@@ -168,6 +185,7 @@ class Command:
     target: tuple | None = None
     path: np.ndarray | None = None  # planned path in the lane (camera floor coordinates)
     setup: int = 0                  # setting up wide for a turn ahead: +1 right, -1 left (D46)
+    clearance: float | None = None  # corridor steering (D67): how near the chosen turn comes to a wall
     turn_deg: float = 0.0
     limit: str = "stopped"
     speed_target: float = 0.0       # camera heights per second
@@ -283,6 +301,99 @@ class Controller:
         k = self.kmax[side] * (1 + p.steer_learn * (ratio - 1))
         nominal = self.kmax_nominal[side]
         self.kmax[side] = float(np.clip(k, 0.6 * nominal, 1.5 * nominal))
+
+    def _corridor_steer(self, walls, path, target, v, dt):
+        """Steering in the corridor (D67): the turn toward the corridor's middle (Pure Pursuit), unless
+        that drives the car's body near a wall - then the nearest turn that keeps it off the walls;
+        when none does, the one that keeps farthest. Every possible turn is driven, in a model of
+        the car, for a second or so; the walls are moved to where the car will be when the command
+        acts. Returns (curvature, the clearance of the chosen turn)."""
+        p = self.p
+        pts = np.vstack([resample(np.asarray(w, float), 0.25) if len(w) >= 2 else np.asarray(w, float)
+                         for w in walls])
+        pts = self._predict(pts, v, dt)
+        pts = pts[(pts[:, 1] > -1.5) & (pts[:, 1] < 8.0)]
+        k_t = steer_pursuit(path, v, p, target)
+        kl, kr = self.kmax["left"], self.kmax["right"]
+        k_t = float(np.clip(k_t, -kl, kr))
+        if len(pts) < 2:
+            return k_t, 9.0
+        ks = np.linspace(-kl, kr, p.corridor_n)
+        k2s = np.linspace(-kl, kr, p.corridor_n2)
+        span = kl + kr
+        vv = max(v or 0.0, 0.5)
+        S = float(np.clip(p.fear_base + p.fear_time * vv, 1.5, 5.0))
+        s1 = min(p.fear_first * S, S)
+        step = 0.2
+        # every turn now (k1) followed by every turn after s1 (k2): a turn that starts a moment
+        # later is then possible too (straight on, then full lock into a corner)
+        sa = np.arange(step, s1 + 1e-9, step)
+        sb = np.arange(step, max(S - s1, step) + 1e-9, step)
+        n1, n2 = len(ks), len(k2s)
+
+        def arc(x0, y0, h0, k, s):
+            """Rear-axle poses along arcs of curvature k (broadcast) from (x0, y0, h0)."""
+            h = h0 + k * s
+            small = np.abs(k) < 1e-5
+            kc = np.where(small, 1.0, k)
+            x = np.where(small, x0 + s * np.sin(h0), x0 + (np.cos(h0) - np.cos(h)) / kc)
+            y = np.where(small, y0 + s * np.cos(h0), y0 + (np.sin(h) - np.sin(h0)) / kc)
+            return x, y, h
+
+        K1 = ks[:, None]
+        xa, ya, ha = arc(0.0, -p.rear_axle, 0.0, K1, sa[None, :])                  # n1 x na
+        xe, ye, he = xa[:, -1:], ya[:, -1:], ha[:, -1:]
+        xb, yb, hb = arc(xe[:, :, None], ye[:, :, None], he[:, :, None],
+                         k2s[None, :, None], sb[None, None, :])                       # n1 x n2 x nb
+        X = np.concatenate([np.repeat(xa[:, None, :], n2, axis=1), xb], axis=2)
+        Y = np.concatenate([np.repeat(ya[:, None, :], n2, axis=1), yb], axis=2)
+        H = np.concatenate([np.repeat(ha[:, None, :], n2, axis=1), hb], axis=2)
+        sh, ch = np.sin(H), np.cos(H)
+        BX, BY = [], []
+        for ahead in (0.3, p.rear_axle + p.car_front):          # middle of the car, and its front
+            fx, fy = X + ahead * sh, Y + ahead * ch
+            for side in (-1.0, 1.0):
+                BX.append(fx + side * p.car_half_width * ch)
+                BY.append(fy - side * p.car_half_width * sh)
+        BX = np.stack(BX, axis=-1).reshape(n1, n2, -1)
+        BY = np.stack(BY, axis=-1).reshape(n1, n2, -1)
+        clear12 = np.full((n1, n2), np.inf)
+        for j in range(0, len(pts), 64):                      # in chunks: n1 x n2 x points x chunk
+            q = pts[j:j + 64]
+            d = np.sqrt((BX[..., None] - q[None, None, None, :, 0]) ** 2 + (BY[..., None] - q[None, None, None, :, 1]) ** 2)
+            clear12 = np.minimum(clear12, d.min(axis=(2, 3)))
+        k_now = self._kappa_of(self.wheel)
+        fear12 = p.fear_weight * np.maximum(p.fear_soft - clear12, 0.0) ** 2 \
+            + 1000.0 * (clear12 < p.fear_hard) * (p.fear_hard - clear12 + 0.01)
+        if p.corridor_goal == "progress" and path is not None and len(path) >= 3:
+            # how far round the corridor each plan gets (its end, projected on the middle line),
+            # how far from the middle it ends and how well it heads along it there: a plan that
+            # cuts in early and then cannot turn tightly enough does not get as far as one that
+            # keeps out and turns later (D67)
+            line = resample(path, 0.2)
+            seg = np.linalg.norm(np.diff(line, axis=0), axis=1)
+            sl = np.concatenate([[0.0], np.cumsum(seg)])
+            ex = X[:, :, -1] + p.rear_axle * np.sin(H[:, :, -1])
+            ey = Y[:, :, -1] + p.rear_axle * np.cos(H[:, :, -1])
+            d2 = (ex[..., None] - line[None, None, :, 0]) ** 2 + (ey[..., None] - line[None, None, :, 1]) ** 2
+            j = np.argmin(d2, axis=2)
+            off = np.sqrt(np.take_along_axis(d2, j[..., None], axis=2)[..., 0])
+            tang = line[np.minimum(j + 1, len(line) - 1)] - line[np.maximum(j - 1, 0)]
+            lh = np.arctan2(tang[..., 0], tang[..., 1])
+            dh = (H[:, :, -1] - lh + np.pi) % (2 * np.pi) - np.pi
+            goal12 = -p.goal_progress * sl[j] + p.goal_offset * off ** 2 + p.goal_heading * dh ** 2 \
+                + p.goal_effort * ((K1 / span) ** 2 + (k2s[None, :] / span) ** 2)
+            total12 = goal12 + fear12
+            best2 = np.argmin(total12, axis=1)
+            cost = total12[np.arange(n1), best2] + p.corridor_change * ((ks - k_now) / span) ** 2
+            clear = clear12[np.arange(n1), best2]
+        else:
+            clear = clear12.max(axis=1)                            # with the best turn after it
+            cost = ((ks - k_t) / span) ** 2 + p.fear_weight * np.maximum(p.fear_soft - clear, 0.0) ** 2 \
+                + 1000.0 * (clear < p.fear_hard) * (p.fear_hard - clear + 0.01) \
+                + p.corridor_change * ((ks - k_now) / span) ** 2
+        i = int(np.argmin(cost))
+        return float(ks[i]), float(clear[i])
 
     def _predict(self, pts: np.ndarray, v: float | None, dt: float) -> np.ndarray:
         """Floor points as they will be seen from where the car is when the command acts:
@@ -462,6 +573,8 @@ class Controller:
                 kappa = steer_feedback(path, v_meas, p)
             elif p.steering == "mpc":
                 kappa = self.mpc(path, v_meas, p, self.kmax["left"], self.kmax["right"], self._kappa_of(self.wheel))
+            elif p.steering == "corridor" and getattr(view, "walls", None):
+                kappa, cmd.clearance = self._corridor_steer(view.walls, path, target, v_meas, dt)
             if kappa is None:
                 # Pure Pursuit, measured from the rear axle: the curvature that reaches the target
                 kappa = steer_pursuit(path, v_meas, p, target)
@@ -485,6 +598,8 @@ class Controller:
                 cmd.turn_deg = turn_ahead_deg(line_now, L)
             else:
                 v_target, cmd.limit, cmd.turn_deg = self._speed_target(view, line_now, L, v_meas)
+            if p.fear_speed and cmd.clearance is not None and cmd.clearance < p.fear_soft:
+                v_target, cmd.limit = min(v_target, p.min_speed), "fear"      # near a wall: crawl (D67)
             if p.memory_crawl and getattr(view, "source", "") == "memory" and view.confidence < p.crawl_below:
                 v_target, cmd.limit = min(v_target, p.min_speed), "memory"
             if p.slow_by_wheel:
@@ -631,7 +746,7 @@ class Controller:
                 self.escapes = 0
         else:
             self.normal_time = 0.0
-        if fl is None or fl[0] < p.floor_stop:
+        if fl is None or (fl[0] < p.floor_stop and getattr(view, "floor_near", 0.0) < p.floor_stop):
             self.floor_frames = 0
         if self.floor_stopped:                             # held until G (D59)
             wheel_goal, speed_goal, cmd.limit = self.wheel, 0.0, "floor stop"
@@ -639,10 +754,17 @@ class Controller:
             wheel_goal, speed_goal = self._escape(fl, dt, getattr(view, "turn", 0) if view is not None else 0, cmd)
         elif p.floor_guard and fl is not None and fl[0] > p.floor_slow:
             away = -1.0 if fl[2] > fl[1] else 1.0              # more floor on the right: turn left
-            wheel_goal = 50.0 + 50.0 * away
+            if p.floor_steer:
+                wheel_goal = 50.0 + 50.0 * away
             # stop only when the floor stays there a few frames in a row (D64): a shadow or a glint on
             # the board shows up for a frame and stopped the car on a straight in the middle of the board
-            self.floor_frames = self.floor_frames + 1 if fl[0] >= p.floor_stop else 0
+            stop_now = fl[0] >= p.floor_stop
+            if p.steering == "corridor" and cmd.clearance is not None and cmd.clearance >= p.fear_hard:
+                # the car is keeping inside the corridor's walls (D67): the floor beyond them is
+                # what is seen near every turn of a road along the board's border, not a danger.
+                # Only floor right in front of the car stops it then
+                stop_now = getattr(view, "floor_near", 0.0) >= p.floor_stop
+            self.floor_frames = self.floor_frames + 1 if stop_now else 0
             if self.floor_frames >= p.floor_frames:
                 speed_goal, cmd.limit = 0.0, "floor stop"
                 self.speed = 0.0

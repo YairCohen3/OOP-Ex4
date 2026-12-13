@@ -10,6 +10,7 @@ from ..camera import CameraModel
 from .memory import move_points, LineMemory
 from .outer_edge import center_from_outer_edge, edge_ahead, turn_of
 from .edge_extend import extend_with_edges
+from .corridor import Corridor, detect_lines
 from .centerline import (center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve,
                          validate_chain)
 from .markings import Blob, RoadColor, classify, find_blobs, floor_ahead, floor_mask, floor_on_arc, markings_mask, road_around
@@ -35,6 +36,12 @@ class RoadView:
     floor: tuple = (0.0, 0.0, 0.0)        # share of floor beyond the board: ahead, left, right (D54)
     lane_switch: bool = False             # the line seen jumped about a lane sideways (D59)
     extended: float = 0.0                 # length added to the dash line from an edge line (D64)
+    lines: list = field(default_factory=list)   # dark thin strokes found this frame (D67, for drawing)
+    walls: list = field(default_factory=list)   # the corridor's walls: the edge lines left and right (D67)
+    left_wall: np.ndarray | None = None
+    right_wall: np.ndarray | None = None
+    corridor_width: float | None = None
+    floor_near: float = 0.0                  # floor on the way the car turns, very near (D67)
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
     edges: list[np.ndarray] = field(default_factory=list)
@@ -66,9 +73,16 @@ class Perception:
         self.lane_switch = float(p.get("lane_switch", 0.0))          # D59: share of a lane; 0 = off
         self.dash_surround = float(p.get("dash_surround", 0.0))      # D51
         self.edge_extend = bool(p.get("edge_extend", False))         # D64
+        self.use_corridor = bool(p.get("use_corridor", False))       # D67: the road between its edge lines
+        self.corridor_threshold = float(p.get("corridor_threshold", 10.0))
+        self.corridor_board = float(p.get("corridor_board", 30.0))    # Lab distance from the board's color
+        self.corridor = Corridor(default_width=float(p.get("corridor_width", 3.5)),
+                                 keep_frames=int(p.get("corridor_keep", 12)),
+                                 rear_axle=p.get("rear_axle", 1.125))
         self.floor_arc = bool(p.get("floor_arc", False))             # D64
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
         self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at
+        self.floor_near_len = float(p.get("floor_near_len", 1.0))    # D67: the near check
         self.floor_lock = tuple(p.get("floor_lock", (0.2, 0.3)))     # the car's tightest turns (1/radius), left and right
         self.edge_extend_max = float(p.get("edge_extend_max", 6.0))
         self.use_motion_hint = bool(p.get("use_motion_hint", False))  # D48
@@ -105,6 +119,7 @@ class Perception:
         self.tracker.reset()
         self.odometry.reset()
         self.memory.reset()
+        self.corridor.reset()
         self.prior = None
         self.road_width = None
         self.period = None
@@ -131,6 +146,7 @@ class Perception:
         edges = [edge_points(b, labels, self.bev) for b in blobs if b.kind == "edge" or b.maybe_edge]
 
         view = RoadView(dashes=[], edges=edges, bev=bev_img, mask=mask)
+        is_floor = None
         if self.use_floor and self.board_lab is not None:
             lab = cv2.cvtColor(bev_img, cv2.COLOR_BGR2LAB).astype(np.float32)
             is_floor = floor_mask(lab, self.valid, self.board_lab, self.bev, self.floor_contrast)
@@ -148,6 +164,9 @@ class Perception:
                 ways = [floor_on_arc(is_floor, self.valid, self.bev, k, ra, self.floor_arc_len, self.floor_arc_half)
                         for k in ks]
                 fl = (min(ways), fl[1], fl[2])
+                # and very near: the last line of defence when the corridor's walls are trusted (D67)
+                view.floor_near = min(floor_on_arc(is_floor, self.valid, self.bev, k, ra, self.floor_near_len,
+                                                   self.floor_arc_half) for k in ks)
             self._floor_raw = fl
             view.floor = fl if self.floor_ok else (0.0, 0.0, 0.0)
         # is the car standing still? (the whole picture, not only the line: works without a line)
@@ -291,6 +310,40 @@ class Perception:
         if self.use_edge_guard:
             view.edge_ahead, view.edge_way = edge_ahead(edges, self.guard_width, turn=self.turn,
                                                          agree=self.guard_agree)
+
+        # step 7: the corridor between the edge lines (D67): its middle replaces the dash line
+        if self.use_corridor:
+            if view.moved is not None:
+                cmotion = (view.moved, view.turned)
+            else:
+                cmotion = hint
+            exclude = None
+            if is_floor is not None:
+                exclude = cv2.dilate(is_floor.astype(np.uint8), np.ones((5, 5), np.uint8))
+            board = None
+            ref = self.board_lab if self.board_lab is not None else self.road.lab
+            if ref is not None:
+                lab = cv2.cvtColor(bev_img, cv2.COLOR_BGR2LAB).astype(np.float32)
+                board = (np.linalg.norm(lab - np.asarray(ref, np.float32), axis=2) < self.corridor_board).astype(np.uint8)
+            curves = detect_lines(bev_img, self.valid, self.bev, self.corridor_threshold, exclude=exclude, board=board)
+            view.lines = curves
+            left, right = self.corridor.update(curves, cmotion)
+            # the dashed line helps where only one wall is seen: it lies half a road from it
+            fresh = [w for w, age in ((left, self.corridor.left_age), (right, self.corridor.right_age)) if age == 0]
+            if len(fresh) == 1 and len(view.dashes) >= 3 and seen is not None:
+                d = np.min(np.linalg.norm(seen[:, None, :] - fresh[0][None, :, :], axis=2), axis=1)
+                half = float(np.median(d))
+                if 1.0 < half < 3.0:
+                    w = 2 * half
+                    self.corridor.width = w if self.corridor.width is None else 0.95 * self.corridor.width + 0.05 * w
+            view.walls = self.corridor.walls()
+            view.left_wall, view.right_wall = self.corridor.left, self.corridor.right
+            view.corridor_width = self.corridor.width
+            mid = self.corridor.center()
+            if mid is not None:
+                view.center, view.source = mid, "corridor"
+                view.confidence = 0.9 if (self.corridor.left_age == 0 or self.corridor.right_age == 0) else 0.6
+                view.n_seen = len(mid)
 
         if seen is not None and len(seen) >= 2:
             self.prior = seen

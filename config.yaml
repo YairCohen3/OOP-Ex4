@@ -46,6 +46,7 @@ perception:
   use_floor: true           # tell the floor beyond the board from the board by color (D54)
   floor_contrast: 10.0      # color distance from the board that counts as floor (Lab, lightness x0.3: D57)
   floor_check: both         # self-check: count "floor" only on both sides at once (D57: the real board runs along its border)
+  use_corridor: true        # the road between its two edge lines (D67): dark thin strokes with the board on both sides
   edge_extend: true         # the center line beyond the last dash, from an edge line beside it (D64: turns seen earlier)
   edge_extend_max: 6.0      # ...at most this much longer (camera heights)
   floor_arc: true           # the floor on the way the car is turning (and its tightest turn that way), not straight ahead (D64)

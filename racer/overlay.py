@@ -60,6 +60,18 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
         img_pts = _to_image(cam, view.center, out.shape)   # backup line (edges), if enabled
         if img_pts is not None and len(img_pts) >= 2:
             cv2.polylines(out, [img_pts.astype(np.int32)], False, YELLOW, thick, cv2.LINE_AA)
+    # the corridor (D67): its walls - the edge lines the car keeps away from - in red, its middle in yellow
+    if view is not None and getattr(view, "walls", None):
+        for wall in view.walls:
+            pts = wall[wall[:, 1] > 0.3] if (wall[:, 1] > 0.3).sum() >= 2 else None
+            img_pts = _to_image(cam, pts, out.shape) if pts is not None else None
+            if img_pts is not None and len(img_pts) >= 2:
+                cv2.polylines(out, [img_pts.astype(np.int32)], False, (0, 0, 255), thick + 1, cv2.LINE_AA)
+    if view is not None and view.source == "corridor" and view.center is not None and len(view.center) >= 2:
+        mid = view.center[view.center[:, 1] > 0.3]
+        img_pts = _to_image(cam, mid, out.shape) if len(mid) >= 2 else None
+        if img_pts is not None and len(img_pts) >= 2:
+            cv2.polylines(out, [img_pts.astype(np.int32)], False, YELLOW, thick, cv2.LINE_AA)
     # the commands (FR-5.2), like the example in the assignment
     if cmd is not None:
         x0 = int(w - 230 * scale)

@@ -1,0 +1,243 @@
+"""The road as a corridor between its two edge lines (D67).
+
+The edge lines are long, unbroken and the same on every board; the dashes are short, far ones
+are a few pixels, and a wrong far dash bent the line on test day. So the road is the strip between
+the edge line on the car's left and the one on its right; the car keeps away from both ("fears"
+them), and the dashed line only helps where it agrees with them.
+
+1. Dark thin lines: a black-hat filter on the lightness of the bird's-eye view finds strokes darker
+   than what is around them, whatever the light and whatever the board's color - and not the floor
+   beyond the board, which is a wide dark area, not a stroke.
+2. Each long thin stroke becomes an ordered curve, from its end nearest the car.
+3. The curve on the left of the car and the one on its right are the corridor's walls. They are
+   kept from frame to frame (moved with the car), so a wall that leaves the picture in a turn is
+   still feared for a while.
+4. The corridor's middle: each wall moved inward by half the road's width, averaged where both are
+   seen. The road's width is measured where both walls are seen.
+Distances in camera heights, X right, Y forward.
+"""
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+from .edge_extend import _order, _resample, _smooth, _thin
+from .memory import move_points
+
+
+def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float = 10.0,
+                 kernel: float = 0.43, min_length: float = 1.8, max_thickness: float = 0.3,
+                 max_y: float = 9.0, near_y: float = 4.5, exclude: np.ndarray | None = None,
+                 max_gaps: float | None = 0.08, board: np.ndarray | None = None,
+                 min_board: float = 0.5) -> list:
+    """Long dark thin strokes in the bird's-eye view, each as an ordered curve (near to far)."""
+    ppu = bev.px_per_unit
+    L = cv2.cvtColor(bev_bgr, cv2.COLOR_BGR2LAB)[:, :, 0]
+    k = max(5, int(round(kernel * ppu)) | 1)
+    bh = cv2.morphologyEx(L, cv2.MORPH_BLACKHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    ok = valid > 0
+    if exclude is not None:
+        ok &= exclude == 0
+    # rows beyond max_y: too far to trust (and the wall behind the board is there)
+    _, r_far = bev.to_px(0.0, max_y)
+    ok[: max(int(r_far), 0)] = False
+    m = ((bh > threshold) & ok).astype(np.uint8)
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    dist = cv2.distanceTransform(m, cv2.DIST_L2, 3)
+    curves = []
+    for i in range(1, n):
+        area = stats[i, cv2.CC_STAT_AREA]
+        if area < 25:
+            continue
+        x0, y0, w, h = stats[i, 0], stats[i, 1], stats[i, 2], stats[i, 3]
+        if max(w, h) < min_length * ppu * 0.6:
+            continue
+        ys, xs = np.nonzero(labels[y0:y0 + h, x0:x0 + w] == i)
+        ys, xs = ys + y0, xs + x0
+        thick = max(2.0 * float(np.percentile(dist[ys, xs], 90)), 1.0) / ppu
+        length = area / ppu ** 2 / thick
+        if thick > max_thickness or length < min_length:
+            continue
+        X, Y = bev.to_floor(xs + 0.5, ys + 0.5)
+        pts = _thin(np.column_stack([X, Y]), 0.15)
+        if len(pts) < 8 or pts[:, 1].min() > near_y:
+            continue
+        pts = _thin(pts, 0.25)                      # one point across the stroke
+        curve = _order(pts, int(np.argmin(pts[:, 1])), max_step=0.6)
+        # from its near end on, as far as it goes on without a gap (a long stroke may fork far off)
+        if len(curve) < 6 or np.linalg.norm(np.diff(curve, axis=0), axis=1).sum() < min_length:
+            continue
+        curve = _smooth(curve, 2)
+        # a solid line, not the dashed one: along a dashed line the darkness drops in every gap
+        # (on the real boards 1 cm in every 5); a few dashes blurred together still show it
+        if max_gaps is not None:
+            along = _resample(curve, 0.05)
+            along = along[along[:, 1] < 5.0]          # farther the picture is too blurred to see gaps
+            c, r = bev.to_px(along[:, 0], along[:, 1])
+            c = np.clip(np.round(c).astype(int), 0, bh.shape[1] - 1)
+            r = np.clip(np.round(r).astype(int), 0, bh.shape[0] - 1)
+            # the darkest pixel across the line at each step (the curve may sit a pixel off it)
+            dark = np.maximum.reduce([bh[np.clip(r + dr, 0, bh.shape[0] - 1), np.clip(c + dc, 0, bh.shape[1] - 1)]
+                                      for dr in (-2, 0, 2) for dc in (-2, 0, 2)])
+            if len(along) >= 20 and float(np.mean(dark < 0.5 * threshold)) > max_gaps:
+                continue
+        # a line drawn on the board has the board on both sides of it (not a stripe of the floor)
+        if board is not None:
+            t = np.gradient(curve, axis=0)
+            t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-9
+            nrm = np.column_stack([t[:, 1], -t[:, 0]])
+            ok_sides = []
+            for side in (-1.0, 1.0):
+                q = curve + side * 0.3 * nrm
+                c, r = bev.to_px(q[:, 0], q[:, 1])
+                c = np.clip(np.round(c).astype(int), 0, board.shape[1] - 1)
+                r = np.clip(np.round(r).astype(int), 0, board.shape[0] - 1)
+                inside = valid[r, c] > 0
+                ok_sides.append(float(board[r, c][inside].mean()) if inside.sum() >= 3 else 1.0)
+            if min(ok_sides) < min_board:
+                continue
+        curves.append(curve)
+    return curves
+
+
+def _x_near(curve: np.ndarray) -> float:
+    """Sideways position of a curve where it is nearest the car."""
+    return float(curve[0, 0])
+
+
+def _match(curve: np.ndarray, prev: np.ndarray | None) -> float:
+    """How far a curve lies from where the wall was (median of nearest distances); inf if unknown."""
+    if prev is None or len(prev) < 2:
+        return np.inf
+    d = np.min(np.linalg.norm(curve[:, None, :] - prev[None, :, :], axis=2), axis=1)
+    return float(np.median(d))
+
+
+def _inward(curve: np.ndarray, shift: float, to_right: bool) -> np.ndarray:
+    """The curve moved sideways by `shift`, to the right of its direction of travel (or left)."""
+    t = np.gradient(curve, axis=0)
+    t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-9
+    right = np.column_stack([t[:, 1], -t[:, 0]])
+    return curve + (right if to_right else -right) * shift
+
+
+class Corridor:
+    """The two walls of the road, kept from frame to frame."""
+
+    def __init__(self, default_width: float = 3.5, keep_frames: int = 12, rear_axle: float = 1.125,
+                 car_half: float = 0.47):
+        self.default_width = default_width
+        self.keep_frames = keep_frames
+        self.rear_axle = rear_axle
+        self.car_half = car_half
+        self.reset()
+
+    def reset(self):
+        self.left = self.right = None
+        self.left_age = self.right_age = 0
+        self.width = None
+
+    def _pick(self, curves, side: int, prev):
+        """The wall on one side (-1 left, +1 right): the nearest curve on that side, or the one
+        closest to where that wall was."""
+        cands = [c for c in curves if side * _x_near(c) > self.car_half * 0.5]
+        if not cands:
+            return None
+        if prev is not None:
+            scored = [(_match(c, prev), c) for c in cands]
+            d, best = min(scored, key=lambda s: s[0])
+            if d < 0.6:
+                return best
+            # the wall seen before is not among them: the nearest one on that side, if it is not
+            # farther than a road away
+        best = min(cands, key=lambda c: abs(_x_near(c)))
+        return best if abs(_x_near(best)) < 1.3 * (self.width or self.default_width) else None
+
+    def update(self, curves: list, motion=None):
+        """curves: this frame's dark thin strokes; motion: (distance, turn) since the last frame."""
+        if motion is not None:
+            d, dth = motion
+            if self.left is not None:
+                self.left = move_points(self.left, d, dth, self.rear_axle)
+            if self.right is not None:
+                self.right = move_points(self.right, d, dth, self.rear_axle)
+        left = self._pick(curves, -1, self.left)
+        right = self._pick(curves, +1, self.right)
+        if left is not None and right is not None and left is right:
+            right = None
+        for side, new in (("left", left), ("right", right)):
+            prev = getattr(self, side)
+            if new is not None and prev is not None and len(prev) >= 3 and _match(new, prev) < 0.6:
+                # the same wall: what is seen now, then what was known beyond its far end (in a
+                # turn the wall's far part leaves the picture first)
+                k = int(np.argmin(np.linalg.norm(prev - new[-1], axis=1)))
+                rest = prev[k + 1:]
+                if len(rest):
+                    far = np.min(np.linalg.norm(rest[:, None, :] - new[None, :, :], axis=2), axis=1) > 0.3
+                    rest = rest[far]
+                    if len(rest) and np.linalg.norm(rest[0] - new[-1]) < 1.0:
+                        new = np.vstack([new, rest])
+            if new is not None:
+                setattr(self, side, new)
+                setattr(self, side + "_age", 0)
+            else:
+                age = getattr(self, side + "_age") + 1
+                setattr(self, side + "_age", age)
+                if age > self.keep_frames:
+                    setattr(self, side, None)
+        # the road's width, where both walls are seen now
+        if left is not None and right is not None:
+            near = left[left[:, 1] < 5.0]
+            if len(near) >= 4:
+                w = float(np.median(np.min(np.linalg.norm(near[:, None, :] - right[None, :, :], axis=2), axis=1)))
+                if 2.0 < w < 6.0:
+                    self.width = w if self.width is None else 0.9 * self.width + 0.1 * w
+        return self.left, self.right
+
+    def center(self) -> np.ndarray | None:
+        """The corridor's middle, near to far: each wall moved inward by half the width, averaged
+        where both are known. Points of a moved wall that come closer than that to either wall
+        (the inside of a turn tighter than half the road, a hook at a wall's end) are dropped."""
+        half = (self.width or self.default_width) / 2
+        walls = [(w, side) for w, side in ((self.left, True), (self.right, False)) if w is not None and len(w) >= 4]
+        if not walls:
+            return None
+        mids = []
+        for w, to_right in walls:
+            ws = _smooth(_resample(w, 0.2), 3)
+            if len(ws) < 3:
+                continue
+            m = _inward(ws, half, to_right)
+            ok = np.ones(len(m), bool)
+            for other, _ in walls:
+                d = np.min(np.linalg.norm(m[:, None, :] - other[None, :, :], axis=2), axis=1)
+                ok &= d >= 0.8 * half
+            if ok.sum() >= 3:
+                mids.append(m[ok])
+        if not mids:
+            return None
+        if len(mids) == 1:
+            pts = mids[0]
+        else:
+            a, b = sorted(mids, key=len, reverse=True)
+            d = np.linalg.norm(a[:, None, :] - b[None, :, :], axis=2)
+            j = np.argmin(d, axis=1)
+            close = d[np.arange(len(a)), j] < 0.8
+            a = a.copy()
+            a[close] = 0.5 * (a[close] + b[j[close]])
+            used = np.zeros(len(b), bool)
+            used[j[close]] = True
+            dd = np.min(np.linalg.norm(b[:, None, :] - a[None, :, :], axis=2), axis=1)
+            pts = np.vstack([a, b[(~used) & (dd > 0.4)]])
+        pts = pts[pts[:, 1] > -0.5]
+        if len(pts) < 3:
+            return None
+        pts = _thin(pts, 0.15)
+        c = _order(pts, int(np.argmin(np.hypot(pts[:, 0], pts[:, 1]))), max_step=0.7)
+        if len(c) < 3:
+            return None
+        return _resample(_smooth(c, 2), 0.1)
+
+    def walls(self) -> list:
+        return [w for w in (self.left, self.right) if w is not None and len(w) >= 2]

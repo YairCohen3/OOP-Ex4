@@ -60,6 +60,32 @@ class FastPerception:
         self.poses = deque()
         self.last_motion = None
         self.lost_frames = 0
+        self.use_corridor = bool((params or {}).get("use_corridor", False))
+
+    def _walls(self, sim, pose, view):
+        """The two edge lines near the car (the truth), as the corridor would report them."""
+        t = self.track
+        cx, cy, h = pose
+        f = np.array([np.cos(h), np.sin(h)])
+        r = np.array([-f[1], f[0]])
+        idx, _, _ = t.locate(np.array([[cx, cy]]))
+        n = len(t.center)
+        step = t.length / n
+        ids = (idx[0] + np.arange(int(-1.5 / step), int(8.0 / step))) % n
+        hl = t.half_left[ids] if t.half_left is not None else np.full(len(ids), t.road_width / 2)
+        hr = t.half_right[ids] if t.half_right is not None else np.full(len(ids), t.road_width / 2)
+        walls = []
+        for sign, half in ((1.0, hl), (-1.0, hr)):
+            pts = t.center[ids] + sign * t.normal[ids] * half[:, None] - np.array([cx, cy])
+            w = np.column_stack([pts @ r, pts @ f])[::3]
+            walls.append(w[(w[:, 1] > -1.5) & (w[:, 1] < 8.0)])
+        # which is on the left: the one with the smaller x near the car
+        walls.sort(key=lambda w: float(w[np.argmin(np.abs(w[:, 1] - 1.0)), 0]) if len(w) else 0.0)
+        view.walls = [w for w in walls if len(w) >= 2]
+        if len(walls) == 2:
+            view.left_wall, view.right_wall = walls
+        if view.center is not None:
+            view.source = "corridor"
 
     def process(self, sim, hint=None) -> RoadView:
         """What perception would report for the frame the simulator just delivered (sim.read())."""
@@ -109,6 +135,8 @@ class FastPerception:
             first = view.center[0]
             view.visible_length = float(np.hypot(*first) + np.linalg.norm(np.diff(view.center, axis=0), axis=1).sum())
         view.road_width = self.road_width
+        if self.use_corridor:                  # the corridor's walls, from the truth (D67)
+            self._walls(sim, pose, view)
         if self.use_floor:                     # the floor beyond the board, from the truth (D55)
             cx, cy, h = pose
             f = np.array([np.cos(h), np.sin(h)])
