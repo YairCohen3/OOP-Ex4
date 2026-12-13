@@ -1,9 +1,9 @@
 # Our car, as measured on car day (tools/car_day.py measure). Delete to go back to
 # the hardware report's numbers.
-# Speed (D60): open loop from the calibrated motor model (6.6% + v / 0.46): 2 camera heights/s (11%) in turns,
-# up to 5 (17%) on straights; lat_accel 0.8 slows to about 2 in a 16 cm turn, decel_rate 2; accel 15 %/s, decel 40 %/s.
 # Steering (D61): 21 choices per step, change and heading weights on, goal smoothed over 0.12 s;
 # Wheel 5-95 (the 20-80 cap left the car unable to follow a turn for 10 s), at most 200 %/s
+# Speed (D62): throttle_table measured (tools/car_compare.py speeds): 10% 0.6, 12% 1.1, 17% 2.1, 20% 3.4,
+# 24% 4.6 camera heights/s. Straights up to 4.0 (about 22%, 13 cm/s), turns down to 1.5 (about 15%, 5 cm/s).
 measured: 2026-12-13 14:06
 control:
   max_steer_left_deg: 16.52
@@ -11,8 +11,8 @@ control:
   latency: 0.5
   ff_top_speed: 43.24
   ff_dead_zone: 6.6
-  max_speed: 5.0
-  min_speed: 2.0
+  max_speed: 4.0
+  min_speed: 1.5
   wheel_limit: 45.0
   wheel_rate: 200.0
   speed_open_loop: true
@@ -28,10 +28,14 @@ control:
   mpc_change: 0.4
   mpc_heading: 2.0
   wheel_tau: 0.12
-sim_car:
-  max_steer_left_deg: 16.52
-  max_steer_right_deg: 24.28
-  speed_tau: 0.8
-  max_speed: 43.24
-  min_speed_pct: 6.6
-  wheelbase: 1.375
+  throttle_table:
+  - [8.0, 0.0]
+  - [10.0, 0.63]
+  - [12.0, 1.13]
+  - [17.0, 2.06]
+  - [20.0, 3.39]
+  - [24.0, 4.55]
+  - [30.0, 7.0]
+  - [35.0, 9.0]
+sim_car: {max_steer_left_deg: 16.52, max_steer_right_deg: 24.28, speed_tau: 0.8, max_speed: 43.24,
+  min_speed_pct: 6.6, wheelbase: 1.375}
