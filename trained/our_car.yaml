@@ -12,6 +12,9 @@
 # so: top speed 2.3 (about 17%), turn in early (pursuit_floor: at least what Pure Pursuit asks), keep a hard
 # turn while the line is not well seen (turn_hold from Wheel 50+-20), a border stop needs 2 frames in a row
 # (a shadow stopped it on a straight); perception: edge_extend, floor_arc
+# D65 (run 223920, a straight): the hold kept a swing that went against the road - now only a turn the road
+# makes the same way, from Wheel 50+-30; MPC looks 1.2 s ahead (at 0.8 s it kept a small turn on a straight
+# line for a second and drifted to the board's border)
 measured: 2026-12-13 14:06
 control:
   max_steer_left_deg: 16.52
@@ -34,6 +37,8 @@ control:
   decel: 40.0
   mpc_n: 21
   mpc_change: 0.15
+  mpc_horizon: 1.2
+  mpc_switch: 0.5
   mpc_heading: 2.0
   wheel_tau: 0.08
   throttle_table:
@@ -49,7 +54,7 @@ control:
   floor_slow: 0.1
   floor_frames: 2
   turn_hold: true
-  hold_from: 20.0
+  hold_from: 30.0
   pursuit_floor: true
 sim_car: {max_steer_left_deg: 16.52, max_steer_right_deg: 24.28, speed_tau: 0.8, max_speed: 27.6,
   min_speed_pct: 9.0, wheelbase: 1.375, rolling: 0.001}

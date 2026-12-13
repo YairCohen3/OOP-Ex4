@@ -54,9 +54,9 @@ def test_floor_on_arc_follows_the_turn():
     assert straight > 0.2 and right < straight / 2
 
 
-def _view(center, source="dashes", visible=None):
+def _view(center, source="dashes", visible=None, turn=0):
     return SimpleNamespace(center=np.asarray(center, float), confidence=1.0, source=source, road_width=3.2,
-                           moved=None, turned=None, still=False, floor=None, turn=0, edge_ahead=None,
+                           moved=None, turned=None, still=False, floor=None, turn=turn, edge_ahead=None,
                            edge_way=0, lane_switch=False,
                            visible_length=visible if visible is not None else 9.0)
 
@@ -83,12 +83,12 @@ def test_pursuit_floor_turns_in_before_the_corner():
 
 
 def test_turn_hold_keeps_a_hard_turn_when_the_line_goes_short():
-    p = ControlParams.from_dict(dict(turn_hold=True, hold_from=20, latency=0.0, wheel_tau=0.0,
+    p = ControlParams.from_dict(dict(turn_hold=True, hold_from=30, latency=0.0, wheel_tau=0.0,
                                      wheel_rate=1000.0, steering="pursuit"))
     c = Controller(p)
     c.wheel, c.speed = 90.0, 15.0
     # a short piece of line straight ahead, starting far off: not to be trusted
-    short = _view([[0.0, 3.0], [0.0, 4.0]], source="memory", visible=4.0)
+    short = _view([[0.0, 3.0], [0.0, 4.0]], source="memory", visible=4.0, turn=1)
     cmd = c.step(short, 0.05)
     assert cmd.wheel >= 89 and cmd.limit == "turn hold"
     # a well seen line that asks for less ends the hold
@@ -96,3 +96,15 @@ def test_turn_hold_keeps_a_hard_turn_when_the_line_goes_short():
     for _ in range(5):
         cmd = c.step(good, 0.05)
     assert cmd.limit != "turn hold" and cmd.wheel < 80
+
+
+def test_turn_hold_does_not_hold_a_swing_against_the_road():
+    """D65: a swing right before a left turn (or a correction on a straight) is not held."""
+    p = ControlParams.from_dict(dict(turn_hold=True, hold_from=30, latency=0.0, wheel_tau=0.0,
+                                     wheel_rate=1000.0, steering="pursuit"))
+    c = Controller(p)
+    c.wheel, c.speed = 90.0, 15.0
+    for turn in (0, -1):
+        c.hold_dir = 0
+        cmd = c.step(_view([[0.0, 3.0], [0.0, 4.0]], source="memory", visible=4.0, turn=turn), 0.05)
+        assert cmd.limit != "turn hold"

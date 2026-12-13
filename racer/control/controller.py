@@ -593,11 +593,15 @@ class Controller:
             weak = view is None or getattr(view, "source", "") != "dashes" or c is None or len(c) < 2 or \
                 (getattr(view, "visible_length", 0.0) or 0.0) < p.hold_seen or \
                 float(np.hypot(*c[0])) > p.hold_near       # a line that starts far off is another part of the board
-            if self.hold_dir == 0 and hard and weak:
-                self.hold_dir, self.hold_t, self.hold_wheel = (1.0 if self.wheel > 50 else -1.0), 0.0, self.wheel
+            way = 1.0 if self.wheel > 50 else -1.0
+            # only a turn the road itself makes that way (D65: a swing to the right before a left turn
+            # was held, and the car crossed the lane and the board)
+            road_way = float(getattr(view, "turn", 0) or 0) if view is not None else 0.0
+            if self.hold_dir == 0 and hard and weak and road_way == way:
+                self.hold_dir, self.hold_t, self.hold_wheel = way, 0.0, self.wheel
             if self.hold_dir != 0:
                 self.hold_t += dt
-                if not weak or self.hold_t > p.hold_time:
+                if not weak or self.hold_t > p.hold_time or road_way == -self.hold_dir:
                     self.hold_dir = 0
                 elif (wheel_goal - 50.0) * self.hold_dir < (self.hold_wheel - 50.0) * self.hold_dir:
                     wheel_goal, cmd.limit = self.hold_wheel, "turn hold"
