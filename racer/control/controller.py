@@ -361,6 +361,8 @@ class Controller:
         turn the steering goes on changing after the last measurement, and the turn it makes then
         is the one that matters. None until a speed was measured."""
         v = self.meter.value
+        if self.p.speed_open_loop:                  # the throttle's speed, not the camera's (D63)
+            v = self._v_of(self.speed) if self.speed > 0 else 0.0
         if v is None or dt <= 0 or self.escape is not None or self.speed < 0:
             return None
         d = v * dt
