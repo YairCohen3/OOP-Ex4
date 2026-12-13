@@ -188,7 +188,8 @@ def circle_test(raw: Raw, steer: dict, speed: float) -> dict:
             continue
         raw.drive(b, speed, 6.0)
         d = ask_number(f"  Diameter of the circle drawn by the MIDDLE of the car, {name}, cm?")
-        out[f"{name}_diameter_cm"] = d
+        if d is not None:
+            out[f"{name}_diameter_cm"] = d
     return out
 
 
@@ -219,11 +220,12 @@ def test(args):
         print("\n3. Driving straight")
         speed = moving_speed(raw)
         res["moving_speed_pct"] = speed
-        res["straight"] = straight_test(raw, speed)
+        # a step skipped now keeps what an earlier test of this car found (to redo one step only)
+        res["straight"] = {**res.get("straight", {}), **straight_test(raw, speed)}
         print("\n4. Full-lock circles")
-        res["circles"] = circle_test(raw, res.get("steering", {}), speed)
+        res["circles"] = {**res.get("circles", {}), **circle_test(raw, res.get("steering", {}), speed)}
         print("\n5. Backing up")
-        res["reverse"] = reverse_test(raw)
+        res["reverse"] = {**res.get("reverse", {}), **reverse_test(raw)}
     except KeyboardInterrupt:
         print("\nstopped")
     finally:
