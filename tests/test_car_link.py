@@ -88,7 +88,7 @@ def test_real_car_loop_runs_on_a_recorded_video_without_the_car(tmp_path):
     r = run_car(cfg, "auto", source=VideoFileSource(str(video)), link=link, show=False, record=False, go=True)
     assert r["frames"] >= 35 and r["no_line_pct"] < 50
     assert link.sent >= r["frames"] + 10                         # every frame + the 10 stop packets
-    assert parse_packet(link.last_packet) == (0x80, 0x80)        # left stopped
+    assert parse_packet(link.last_packet) == (int(cfg["car"].get("steer_center", 0x80)), 0x80)   # left stopped, straight
 
 
 def test_backward_speed_maps_below_the_stop_byte():
