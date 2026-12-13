@@ -15,6 +15,10 @@
 # D65 (run 223920, a straight): the hold kept a swing that went against the road - now only a turn the road
 # makes the same way, from Wheel 50+-30; MPC looks 1.2 s ahead (at 0.8 s it kept a small turn on a straight
 # line for a second and drifted to the board's border)
+# D66 (run 230208): a false bend ahead made the MPC swing out first (Wheel 25 on a straight), toward the
+# board's border, which these roads run along. Steering is Pure Pursuit (lookahead 3.0): it cuts a turn on the
+# inside, toward the middle of the board, never swings out; calm on the straights of all three runs
+# (Wheel 48-58), turns in 0.2 s earlier in run 185300; matched sim 0.84 laps/min vs 0.62
 measured: 2026-12-13 14:06
 control:
   max_steer_left_deg: 16.52
@@ -39,6 +43,8 @@ control:
   mpc_change: 0.15
   mpc_horizon: 1.2
   mpc_switch: 0.5
+  steering: pursuit
+  lookahead_base: 3.0
   mpc_heading: 2.0
   wheel_tau: 0.08
   throttle_table:
