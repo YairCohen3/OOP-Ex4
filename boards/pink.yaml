@@ -1,0 +1,12 @@
+# The pink board (two lanes, black lines, a road sign) - on a wooden floor.
+# Drive 40 s:            run_pink.cmd
+# Check the detection:   check_pink.cmd  (nothing is sent to the car; push it by hand along the road)
+# Checked on 6 recordings (D68): the board, its edge lines and its border are found on every frame.
+perception:
+  use_corridor: true
+  board:
+    kind: pink
+    a_min: 140        # pink: Lab a (green-red) at least this; the wood floor is about 130-136
+    l_min: 60
+    line_dark: 40     # the marker is at least this much darker than the board
+    fill: 0.45        # lines up to this wide (camera heights) are filled into the board

@@ -16,9 +16,27 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from racer.config import load_config
 from racer.pipeline import run_car, run_sim, run_video
+
+
+def apply_board(cfg: dict, name: str) -> dict:
+    """Merge boards/<name>.yaml over the settings (its perception, control, car and sim sections)."""
+    import yaml
+    path = Path(__file__).resolve().parent / "boards" / f"{name}.yaml"
+    if not path.exists():
+        known = sorted(p.stem for p in path.parent.glob("*.yaml"))
+        raise SystemExit(f"No board '{name}'. Known boards: {', '.join(known)}")
+    with open(path, encoding="utf-8") as f:
+        b = yaml.safe_load(f) or {}
+    for section in ("perception", "control", "car", "sim"):
+        if section in b:
+            cfg[section] = {**cfg.get(section, {}), **b[section]}
+    cfg["board_name"] = name
+    print(f"Board: {name} ({path.name})")
+    return cfg
 
 
 def main(argv=None) -> int:
@@ -59,8 +77,14 @@ def main(argv=None) -> int:
     c.add_argument("--no-record", action="store_true", help="do not save the run")
     c.add_argument("--debug", action="store_true", help="show the bird's-eye view and status text")
 
+    for sp in (v, s, c):
+        sp.add_argument("--board", default=None,
+                        help="a board's settings from boards/<name>.yaml (D68), e.g. pink, board1, board2")
+
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
+    if getattr(args, "board", None):
+        cfg = apply_board(cfg, args.board)
 
     if args.mode == "video":
         if args.profile:

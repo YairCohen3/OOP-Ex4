@@ -29,12 +29,17 @@ def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float =
                  kernel: float = 0.43, min_length: float = 1.8, max_thickness: float = 0.3,
                  max_y: float = 9.0, near_y: float = 4.5, exclude: np.ndarray | None = None,
                  max_gaps: float | None = 0.08, board: np.ndarray | None = None,
-                 min_board: float = 0.5) -> list:
-    """Long dark thin strokes in the bird's-eye view, each as an ordered curve (near to far)."""
+                 min_board: float = 0.5, line_mask: np.ndarray | None = None) -> list:
+    """Long dark thin strokes in the bird's-eye view, each as an ordered curve (near to far).
+    line_mask: the marker's pixels already found (a known board, D68); else a black-hat filter."""
     ppu = bev.px_per_unit
-    L = cv2.cvtColor(bev_bgr, cv2.COLOR_BGR2LAB)[:, :, 0]
-    k = max(5, int(round(kernel * ppu)) | 1)
-    bh = cv2.morphologyEx(L, cv2.MORPH_BLACKHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    if line_mask is not None:
+        bh = line_mask.astype(np.uint8) * 255
+        threshold = 10.0
+    else:
+        L = cv2.cvtColor(bev_bgr, cv2.COLOR_BGR2LAB)[:, :, 0]
+        k = max(5, int(round(kernel * ppu)) | 1)
+        bh = cv2.morphologyEx(L, cv2.MORPH_BLACKHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
     ok = valid > 0
     if exclude is not None:
         ok &= exclude == 0
@@ -99,6 +104,85 @@ def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float =
                 continue
         curves.append(curve)
     return curves
+
+
+def board_masks(bev_bgr: np.ndarray, valid: np.ndarray, bev, spec: dict):
+    """A known board (D68): which pixels are the board, which are the marker drawn on it, and
+    where the board ends (its border with the floor).
+
+    spec: kind "pink" (board: a >= a_min, L >= l_min) or "white" (board: L >= white_l, a and b
+    within chroma of gray); line_dark: the marker is this much darker than the board.
+    Returns (board region with its lines, marker mask, border points in floor coordinates)."""
+    lab = cv2.cvtColor(bev_bgr, cv2.COLOR_BGR2LAB)
+    L = lab[:, :, 0].astype(np.int16)
+    a = lab[:, :, 1].astype(np.int16)
+    b = lab[:, :, 2].astype(np.int16)
+    ok = valid > 0
+    kind = spec.get("kind", "pink")
+    if kind == "pink":
+        board = (a >= spec.get("a_min", 140)) & (L >= spec.get("l_min", 60))
+    elif kind == "learn":
+        # the board's color learned from what is right in front of the car (perception keeps it)
+        ref = spec.get("_ref")
+        if ref is None:
+            return np.zeros_like(valid, np.uint8), np.zeros_like(valid, np.uint8), np.zeros((0, 2))
+        w = np.array([spec.get("l_weight", 0.5), 1.0, 1.0], np.float32)    # light changes more than hue
+        d = np.linalg.norm((lab.astype(np.float32) - np.asarray(ref, np.float32)) * w, axis=2)
+        board = d < spec.get("tol", 22)
+    else:
+        c = spec.get("chroma", 14)
+        board = (L >= spec.get("white_l", 150)) & (np.abs(a - 128) <= c) & (np.abs(b - 128) <= c)
+    board &= ok
+    ppu = bev.px_per_unit
+    k = max(3, int(round(spec.get("fill", 0.45) * ppu)) | 1)
+    region = cv2.morphologyEx(board.astype(np.uint8), cv2.MORPH_CLOSE,
+                              cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    region = cv2.morphologyEx(region, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    # the board is the piece under the car (the nearest rows in the middle)
+    n, lab_cc, stats, _ = cv2.connectedComponentsWithStats(region, connectivity=8)
+    if n <= 1:
+        return np.zeros_like(region), np.zeros_like(region), np.zeros((0, 2))
+    c0, r0 = bev.to_px(0.0, bev.y_near + 0.6)
+    H, W = region.shape
+    r0, c0 = int(np.clip(r0, 0, H - 1)), int(np.clip(c0, 0, W - 1))
+    win = lab_cc[max(r0 - 15, 0):r0 + 1, max(c0 - 30, 0):c0 + 30]
+    ids = np.bincount(win[win > 0].ravel(), minlength=n) if (win > 0).any() else None
+    keep = int(np.argmax(ids)) if ids is not None and ids.max() > 0 else 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    region = (lab_cc == keep).astype(np.uint8)
+    ref = float(np.median(L[(region > 0) & board])) if ((region > 0) & board).any() else 128.0
+    marker = (region > 0) & ~board & (L < ref - spec.get("line_dark", 40))
+    # the border: board pixels next to seen pixels that are not board
+    outside = (ok & (region == 0)).astype(np.uint8)
+    edge = (region > 0) & (cv2.dilate(outside, np.ones((3, 3), np.uint8)) > 0)
+    ys, xs = np.nonzero(edge)
+    if len(xs):
+        X, Y = bev.to_floor(xs + 0.5, ys + 0.5)
+        border = _thin(np.column_stack([X, Y]), 0.2)
+    else:
+        border = np.zeros((0, 2))
+    return region, marker.astype(np.uint8), border
+
+
+def learn_board(bev_bgr: np.ndarray, valid: np.ndarray, bev, ref=None, rate: float = 0.05):
+    """The board's color (Lab) from the patch right in front of the car - the car is put down on
+    the board - leaving out the marker (dark) pixels. ref: the color so far (updated slowly)."""
+    c0, r0 = bev.to_px(np.array([-0.7, 0.7]), np.array([bev.y_near + 1.6, bev.y_near + 0.2]))
+    H, W = valid.shape
+    x0, x1 = int(np.clip(min(c0), 0, W - 1)), int(np.clip(max(c0), 0, W - 1))
+    y0, y1 = int(np.clip(min(r0), 0, H - 1)), int(np.clip(max(r0), 0, H - 1))
+    patch = cv2.cvtColor(bev_bgr[y0:y1 + 1, x0:x1 + 1], cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float32)
+    ok = valid[y0:y1 + 1, x0:x1 + 1].reshape(-1) > 0
+    patch = patch[ok]
+    if len(patch) < 50:
+        return ref
+    light = patch[patch[:, 0] >= np.median(patch[:, 0]) - 25]
+    m = np.median(light, axis=0)
+    if ref is None:
+        return m
+    ref = np.asarray(ref, np.float32)
+    if np.linalg.norm(m - ref) > 30:        # something else in front of the car (the floor): keep
+        return ref
+    return (1 - rate) * ref + rate * m
 
 
 def _x_near(curve: np.ndarray) -> float:

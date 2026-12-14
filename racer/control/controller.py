@@ -116,6 +116,7 @@ class ControlParams:
     guard_speed: bool = False       # and slows down to min_speed while it holds more than half
     floor_guard: bool = True        # the floor beyond the board ahead: turn away, then stop (D54)
     floor_slow: float = 0.15        # share of floor straight ahead from which to turn away and crawl
+    floor_trust_walls: bool = False # corridor: a car keeping off the walls is stopped only by floor right in front (D67)
     floor_steer: bool = True        # near the floor: turn away at full lock (off with the corridor, D67: its walls do that)
     floor_frames: int = 1           # frames in a row the floor must be seen at floor_stop before stopping (D64)
     floor_stop: float = 0.6         # ...and at which to stop: driving off the board ends everything
@@ -302,15 +303,17 @@ class Controller:
         nominal = self.kmax_nominal[side]
         self.kmax[side] = float(np.clip(k, 0.6 * nominal, 1.5 * nominal))
 
-    def _corridor_steer(self, walls, path, target, v, dt):
+    def _corridor_steer(self, walls, path, target, v, dt, border=None):
         """Steering in the corridor (D67): the turn toward the corridor's middle (Pure Pursuit), unless
         that drives the car's body near a wall - then the nearest turn that keeps it off the walls;
         when none does, the one that keeps farthest. Every possible turn is driven, in a model of
         the car, for a second or so; the walls are moved to where the car will be when the command
         acts. Returns (curvature, the clearance of the chosen turn)."""
         p = self.p
-        pts = np.vstack([resample(np.asarray(w, float), 0.25) if len(w) >= 2 else np.asarray(w, float)
-                         for w in walls])
+        pts = [resample(np.asarray(w, float), 0.25) if len(w) >= 2 else np.asarray(w, float) for w in walls]
+        if border is not None and len(border):
+            pts.append(np.asarray(border, float))        # points, not a line: no resampling
+        pts = np.vstack(pts)
         pts = self._predict(pts, v, dt)
         pts = pts[(pts[:, 1] > -1.5) & (pts[:, 1] < 8.0)]
         k_t = steer_pursuit(path, v, p, target)
@@ -574,7 +577,9 @@ class Controller:
             elif p.steering == "mpc":
                 kappa = self.mpc(path, v_meas, p, self.kmax["left"], self.kmax["right"], self._kappa_of(self.wheel))
             elif p.steering == "corridor" and getattr(view, "walls", None):
-                kappa, cmd.clearance = self._corridor_steer(view.walls, path, target, v_meas, dt)
+                # a known board's own edge is feared too (D68)
+                kappa, cmd.clearance = self._corridor_steer(view.walls, path, target, v_meas, dt,
+                                                            border=getattr(view, "border", None))
             if kappa is None:
                 # Pure Pursuit, measured from the rear axle: the curvature that reaches the target
                 kappa = steer_pursuit(path, v_meas, p, target)
@@ -759,7 +764,8 @@ class Controller:
             # stop only when the floor stays there a few frames in a row (D64): a shadow or a glint on
             # the board shows up for a frame and stopped the car on a straight in the middle of the board
             stop_now = fl[0] >= p.floor_stop
-            if p.steering == "corridor" and cmd.clearance is not None and cmd.clearance >= p.fear_hard:
+            if p.floor_trust_walls and p.steering == "corridor" and cmd.clearance is not None \
+                    and cmd.clearance >= p.fear_hard:
                 # the car is keeping inside the corridor's walls (D67): the floor beyond them is
                 # what is seen near every turn of a road along the board's border, not a danger.
                 # Only floor right in front of the car stops it then

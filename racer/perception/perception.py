@@ -10,7 +10,7 @@ from ..camera import CameraModel
 from .memory import move_points, LineMemory
 from .outer_edge import center_from_outer_edge, edge_ahead, turn_of
 from .edge_extend import extend_with_edges
-from .corridor import Corridor, detect_lines
+from .corridor import Corridor, board_masks, detect_lines, learn_board
 from .centerline import (center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve,
                          validate_chain)
 from .markings import Blob, RoadColor, classify, find_blobs, floor_ahead, floor_mask, floor_on_arc, markings_mask, road_around
@@ -42,6 +42,7 @@ class RoadView:
     right_wall: np.ndarray | None = None
     corridor_width: float | None = None
     floor_near: float = 0.0                  # floor on the way the car turns, very near (D67)
+    border: np.ndarray | None = None         # where a known board ends, near the car (D68)
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
     edges: list[np.ndarray] = field(default_factory=list)
@@ -76,6 +77,8 @@ class Perception:
         self.use_corridor = bool(p.get("use_corridor", False))       # D67: the road between its edge lines
         self.corridor_threshold = float(p.get("corridor_threshold", 10.0))
         self.corridor_board = float(p.get("corridor_board", 30.0))    # Lab distance from the board's color
+        self.board_spec = p.get("board")                              # D68: a known board (boards/*.yaml)
+        self.board_ref = None                                         # ...its color, when learned
         self.corridor = Corridor(default_width=float(p.get("corridor_width", 3.5)),
                                  keep_frames=int(p.get("corridor_keep", 12)),
                                  rear_axle=p.get("rear_axle", 1.125))
@@ -120,6 +123,7 @@ class Perception:
         self.odometry.reset()
         self.memory.reset()
         self.corridor.reset()
+        self.board_ref = None
         self.prior = None
         self.road_width = None
         self.period = None
@@ -325,7 +329,18 @@ class Perception:
             if ref is not None:
                 lab = cv2.cvtColor(bev_img, cv2.COLOR_BGR2LAB).astype(np.float32)
                 board = (np.linalg.norm(lab - np.asarray(ref, np.float32), axis=2) < self.corridor_board).astype(np.uint8)
-            curves = detect_lines(bev_img, self.valid, self.bev, self.corridor_threshold, exclude=exclude, board=board)
+            if self.board_spec:
+                # a known board (D68): its color says what is board, what is marker and where it ends
+                spec = self.board_spec
+                if spec.get("kind") == "learn":
+                    self.board_ref = learn_board(bev_img, self.valid, self.bev, self.board_ref)
+                    spec = {**spec, "_ref": self.board_ref}
+                region, marker, border = board_masks(bev_img, self.valid, self.bev, spec)
+                curves = detect_lines(bev_img, self.valid, self.bev, line_mask=marker)
+                view.border = border[(border[:, 1] < 6.0)] if len(border) else border
+            else:
+                curves = detect_lines(bev_img, self.valid, self.bev, self.corridor_threshold, exclude=exclude,
+                                      board=board)
             view.lines = curves
             left, right = self.corridor.update(curves, cmotion)
             # the dashed line helps where only one wall is seen: it lies half a road from it
