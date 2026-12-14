@@ -10,7 +10,7 @@ from ..camera import CameraModel
 from .memory import move_points, LineMemory
 from .outer_edge import center_from_outer_edge, edge_ahead, turn_of
 from .edge_extend import extend_with_edges
-from .corridor import Corridor, board_masks, detect_lines, learn_board
+from .corridor import Corridor, board_masks, color_class, detect_lines, learn_board, off_board
 from .centerline import (center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve,
                          validate_chain)
 from .markings import Blob, RoadColor, classify, find_blobs, floor_ahead, floor_mask, floor_on_arc, markings_mask, road_around
@@ -79,6 +79,7 @@ class Perception:
         self.corridor_board = float(p.get("corridor_board", 30.0))    # Lab distance from the board's color
         self.board_spec = p.get("board")                              # D68: a known board (boards/*.yaml)
         self.board_ref = None                                         # ...its color, when learned
+        self._color_board = bool(self.board_spec) and self.board_spec.get("kind") == "color"   # D70
         self.corridor = Corridor(default_width=float(p.get("corridor_width", 3.5)),
                                  keep_frames=int(p.get("corridor_keep", 12)),
                                  rear_axle=p.get("rear_axle", 1.125))
@@ -150,10 +151,24 @@ class Perception:
         edges = [edge_points(b, labels, self.bev) for b in blobs if b.kind == "edge" or b.maybe_edge]
 
         view = RoadView(dashes=[], edges=edges, bev=bev_img, mask=mask)
+        # a known board (D68): its color says what is board, what is marker and where it ends.
+        # With a board color (kind "color", D70) that is also all the floor guard knows: what is
+        # not the board is "floor", whatever floor it is
+        known = None
+        if self.board_spec:
+            spec = self.board_spec
+            if spec.get("kind") in ("learn", "color"):
+                accept = color_class(spec)["accept"] if spec.get("kind") == "color" else None
+                self.board_ref = learn_board(bev_img, self.valid, self.bev, self.board_ref, accept=accept)
+                spec = {**spec, "_ref": self.board_ref}
+            known = board_masks(bev_img, self.valid, self.bev, spec)
         is_floor = None
-        if self.use_floor and self.board_lab is not None:
+        if self.use_floor and known is not None and self.board_spec.get("kind") == "color":
+            is_floor = off_board(known[0], self.valid, self.bev)
+        elif self.use_floor and self.board_lab is not None:
             lab = cv2.cvtColor(bev_img, cv2.COLOR_BGR2LAB).astype(np.float32)
             is_floor = floor_mask(lab, self.valid, self.board_lab, self.bev, self.floor_contrast)
+        if is_floor is not None:
             fl = floor_ahead(is_floor, self.valid, self.bev)
             if self.floor_arc:
                 # not "is the floor straight ahead" but "can the car still keep off it" (D64): the
@@ -211,7 +226,8 @@ class Perception:
                 seen_now = 1.0 if (max(self._floor_raw) if self.floor_check == "any" else
                                    min(self._floor_raw[1], self._floor_raw[2])) > 0.3 else 0.0
                 self.floor_seen += 0.03 * (seen_now - self.floor_seen)
-                self.floor_ok = self.floor_seen < 0.5
+                # (a board known by its colors needs no such check: it says what is board, D70)
+                self.floor_ok = self.floor_seen < 0.5 or self._color_board
             if len(chain) >= 4:            # a long, regular chain: learn the dash size from it
                 a = float(np.median([d.area for d in chain]))
                 ln = float(np.median([d.length for d in chain]))
@@ -329,15 +345,10 @@ class Perception:
             if ref is not None:
                 lab = cv2.cvtColor(bev_img, cv2.COLOR_BGR2LAB).astype(np.float32)
                 board = (np.linalg.norm(lab - np.asarray(ref, np.float32), axis=2) < self.corridor_board).astype(np.uint8)
-            if self.board_spec:
-                # a known board (D68): its color says what is board, what is marker and where it ends
-                spec = self.board_spec
-                if spec.get("kind") == "learn":
-                    self.board_ref = learn_board(bev_img, self.valid, self.bev, self.board_ref)
-                    spec = {**spec, "_ref": self.board_ref}
-                region, marker, border = board_masks(bev_img, self.valid, self.bev, spec)
+            if known is not None:
+                region, marker, border = known
                 curves = detect_lines(bev_img, self.valid, self.bev, line_mask=marker,
-                                      order_step=float(spec.get("order_step", 0.6)))
+                                      order_step=float(self.board_spec.get("order_step", 0.6)))
                 view.border = border[(border[:, 1] < 6.0)] if len(border) else border
             else:
                 curves = detect_lines(bev_img, self.valid, self.bev, self.corridor_threshold, exclude=exclude,

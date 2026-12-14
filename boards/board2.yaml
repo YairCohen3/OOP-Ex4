@@ -1,13 +1,3 @@
-# Board #2: white board, black lines (a U-bend and an S), on gray floor tiles.
-# Drive 40 s:            run_board2.cmd
-# Check the detection:   check_board2.cmd  (nothing is sent to the car; push it by hand along the road)
+# Board #2: the white board with a U-bend and an S. Its colors are the white board's (boards/white.yaml).
 # Direction: clockwise (seen from above) - the other way its hairpins are left turns, harder for our car (D69).
-# The board's color is learned from what is right in front of the car: put it down on the road.
-perception:
-  use_corridor: true
-  board:
-    kind: learn
-    tol: 18           # Lab distance (lightness counted half) from the board's color; gray tiles are darker
-    l_weight: 0.5
-    line_dark: 40
-    fill: 0.45
+base: white

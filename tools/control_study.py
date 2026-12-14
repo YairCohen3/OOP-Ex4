@@ -35,7 +35,13 @@ def get_track(name: str):
         base, k = name.rsplit("@", 1)
         _TRACKS[name] = get_track(base).scaled(float(k))
     if name not in _TRACKS:
-        if name.startswith("rand:"):
+        if name.startswith("col:"):            # a board of one color on a random floor (D70)
+            from racer.sim.boards import make_color_track
+            rev = name.endswith("_r")
+            _, color, shape, seed = (name[:-2] if rev else name).split(":")
+            t = make_color_track(color, shape, int(seed))
+            _TRACKS[name] = t.reversed() if rev else t
+        elif name.startswith("rand:"):
             from racer.sim.track import random_track
             parts = name.split(":")
             _TRACKS[name] = random_track(int(parts[1]), parts[2] if len(parts) > 2 else None,
@@ -63,9 +69,31 @@ def test_set():
     return board_set() + random_set(24)
 
 
+def board_color(track_name: str) -> str | None:
+    """The board color of a simulator track (D70): col:<color>:..., or the real boards' own."""
+    if track_name.startswith("col:"):
+        return track_name.split(":")[1]
+    base = track_name.split("@")[0].removesuffix("_r")
+    return {"real_pink": "pink", "real_board1": "white", "real_board2": "white"}.get(base)
+
+
+def with_board(cfg: dict, color: str | None) -> dict:
+    """The settings with boards/<color>.yaml's perception (the board known by its colors, D70)."""
+    if not color:
+        return cfg
+    import yaml
+    b = yaml.safe_load((ROOT / "boards" / f"{color}.yaml").read_text(encoding="utf-8")) or {}
+    out = dict(cfg)
+    for section in ("perception", "control"):
+        if section in b:
+            out[section] = {**cfg.get(section, {}), **b[section]}
+    return out
+
+
 def _job(args):
     mode, cfg, params, track_name, seed, duration, start = args
     track = get_track(track_name)
+    cfg = with_board(cfg, board_color(track_name))
     if params and "perception" in params:           # a candidate may change perception settings too
         cfg = {**cfg, "perception": {**cfg.get("perception", {}), **params["perception"]}}
     if mode == "fast":

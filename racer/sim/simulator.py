@@ -165,12 +165,21 @@ class Effects:
     motion_blur: float = 0.04       # blur length per (camera heights / s) of speed, as a frame fraction
     pitch_jitter: float = 0.4       # degrees: camera wobble (mat waves, suspension)
     led_glow: float = 0.0           # the car's purple LED lighting the bottom of the image (dark rooms)
+    # the real camera (D70, seen on the pink board's recordings): automatic exposure makes the
+    # board's brightness wander from frame to frame; white balance is never quite right; the video
+    # comes compressed
+    flicker: float = 0.0            # exposure wander, share of brightness (random walk, frame to frame)
+    white_balance: tuple = (1.0, 1.0, 1.0)   # gains on blue, green, red
+    jpeg: int = 0                   # compression quality (0: none)
 
     @classmethod
     def random(cls, rng) -> "Effects":
         return cls(blur=rng.uniform(0.3, 1.5), noise=rng.uniform(1, 6), gain=rng.uniform(0.8, 1.2),
                    motion_blur=rng.uniform(0.0, 0.08), pitch_jitter=rng.uniform(0.0, 0.8),
-                   led_glow=rng.uniform(0.0, 0.6) if rng.random() < 0.5 else 0.0)
+                   led_glow=rng.uniform(0.0, 0.6) if rng.random() < 0.5 else 0.0,
+                   flicker=rng.uniform(0.0, 0.08),
+                   white_balance=tuple(float(v) for v in np.clip(1 + rng.normal(0, 0.04, 3), 0.9, 1.1)),
+                   jpeg=int(rng.integers(55, 90)) if rng.random() < 0.6 else 0)
 
     @classmethod
     def none(cls) -> "Effects":
@@ -443,14 +452,26 @@ class Simulator:
                 rows = np.clip((np.arange(h) - 0.88 * h) / (0.12 * h), 0, 1) ** 1.5
                 self._glow = (rows[:, None, None] * np.array([255, 60, 200], np.float32)).astype(np.float32)
             img = np.clip(img.astype(np.float32) + fx.led_glow * self._glow, 0, 255).astype(np.uint8)
-        if fx.gain != 1.0:
-            img = cv2.convertScaleAbs(img, alpha=fx.gain)
+        g = fx.gain
+        if fx.flicker > 0:             # exposure wanders, pulled back to normal
+            e = getattr(self, "_expo", 1.0)
+            e += -0.15 * (e - 1.0) + self.rng.normal(0, fx.flicker / 2)
+            self._expo = e = float(np.clip(e, 1 - 2 * fx.flicker, 1 + 2 * fx.flicker))
+            g *= e
+        wb = fx.white_balance
+        if g != 1.0 or wb != (1.0, 1.0, 1.0):
+            img = cv2.multiply(img, (g * wb[0], g * wb[1], g * wb[2], 0.0), dtype=cv2.CV_8U) \
+                if wb != (1.0, 1.0, 1.0) else cv2.convertScaleAbs(img, alpha=g)
         if fx.noise > 0:
             if self._noise is None:   # a few noise images, reused at random (much faster)
                 self._noise = [self.rng.normal(0, fx.noise, img.shape).astype(np.int16) for _ in range(6)]
             n = self._noise[int(self.rng.integers(0, len(self._noise)))]
             img = cv2.add(img.astype(np.int16), n, dtype=cv2.CV_16S)
             img = np.clip(img, 0, 255).astype(np.uint8)
+        if fx.jpeg:
+            ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, fx.jpeg])
+            if ok:
+                img = cv2.imdecode(buf, cv2.IMREAD_COLOR)
         return img
 
     # ---------- summary ----------

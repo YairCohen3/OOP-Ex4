@@ -1,0 +1,11 @@
+# A green board with black lines (D70: a board is known by its own colors only, never by the floor).
+# Drive 40 s:            run_green.cmd
+# Check the detection:   check_green.cmd  (nothing is sent to the car; push it by hand along the road)
+# Everything that is neither the green board nor its black lines counts as "not board" (floor).
+perception:
+  use_corridor: true
+  board:
+    kind: color
+    color: green
+    line_dark: 40
+    fill: 0.45

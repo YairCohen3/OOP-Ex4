@@ -106,6 +106,49 @@ def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float =
     return curves
 
 
+# Board colors (D70): a board is known by its own colors only - the color of the board and the dark
+# marker drawn on it - never by the floor it lies on. Everything that is neither is "not board",
+# whatever floor that is. Lab, OpenCV 8-bit (a, b around 128). `ref`: a typical board color, used
+# until the board's own color is learned in front of the car; `ab_tol`: how far the board's own
+# color (hue/chroma) wanders with light and camera; `l_drop`: how much darker a shaded patch of
+# the board may be; `accept`: what a learned color must look like to count as this board's color.
+COLOR_CLASSES = {
+    "pink":  {"ref": (160.0, 160.0, 124.0), "ab_tol": 14.0, "l_drop": 50.0,
+              "accept": lambda L, a, b: a - 128 >= 12 and a - 128 >= abs(b - 128)},
+    "white": {"ref": (180.0, 128.0, 126.0), "ab_tol": 9.0, "l_drop": 55.0,
+              "accept": lambda L, a, b: np.hypot(a - 128, b - 128) <= 10 and L >= 120},
+    "green": {"ref": (150.0, 100.0, 145.0), "ab_tol": 14.0, "l_drop": 50.0,
+              "accept": lambda L, a, b: 128 - a >= 10},
+}
+
+
+def color_class(spec: dict) -> dict:
+    """The color class of a board spec (kind "color"), with the spec's own overrides."""
+    base = COLOR_CLASSES[spec.get("color", "white")]
+    return {**base, **{k: spec[k] for k in ("ab_tol", "l_drop") if k in spec}}
+
+
+def board_pixels(lab: np.ndarray, spec: dict, ref=None) -> np.ndarray:
+    """Pixels in the board's own color (kind "color", D70): hue and chroma near the board's color,
+    not much darker than it (shade). Lighter is fine: glare on a board is still the board."""
+    cls = color_class(spec)
+    r = np.asarray(ref if ref is not None else cls["ref"], np.float32)
+    lab = lab.astype(np.float32)
+    dab = np.hypot(lab[..., 1] - r[1], lab[..., 2] - r[2])
+    return (dab < cls["ab_tol"]) & (lab[..., 0] > r[0] - cls["l_drop"])
+
+
+def off_board(region: np.ndarray, valid: np.ndarray, bev, big_area: float = 2.0) -> np.ndarray:
+    """What is seen but is not the board (the board with its lines filled in): one large area, not a
+    speck. Used as "floor" by the floor guard (D54) - whatever the floor really is (D70)."""
+    m = ((valid > 0) & (region == 0)).astype(np.uint8)
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    keep = np.zeros(n, bool)
+    keep[1:] = stats[1:, cv2.CC_STAT_AREA] >= big_area * bev.px_per_unit ** 2
+    return keep[labels]
+
+
 def board_masks(bev_bgr: np.ndarray, valid: np.ndarray, bev, spec: dict):
     """A known board (D68): which pixels are the board, which are the marker drawn on it, and
     where the board ends (its border with the floor).
@@ -119,7 +162,9 @@ def board_masks(bev_bgr: np.ndarray, valid: np.ndarray, bev, spec: dict):
     b = lab[:, :, 2].astype(np.int16)
     ok = valid > 0
     kind = spec.get("kind", "pink")
-    if kind == "pink":
+    if kind == "color":
+        board = board_pixels(lab, spec, spec.get("_ref"))
+    elif kind == "pink":
         board = (a >= spec.get("a_min", 140)) & (L >= spec.get("l_min", 60))
     elif kind == "learn":
         # the board's color learned from what is right in front of the car (perception keeps it)
@@ -165,9 +210,10 @@ def board_masks(bev_bgr: np.ndarray, valid: np.ndarray, bev, spec: dict):
     return region, marker.astype(np.uint8), border
 
 
-def learn_board(bev_bgr: np.ndarray, valid: np.ndarray, bev, ref=None, rate: float = 0.05):
+def learn_board(bev_bgr: np.ndarray, valid: np.ndarray, bev, ref=None, rate: float = 0.05, accept=None):
     """The board's color (Lab) from the patch right in front of the car - the car is put down on
-    the board - leaving out the marker (dark) pixels. ref: the color so far (updated slowly)."""
+    the board - leaving out the marker (dark) pixels. ref: the color so far (updated slowly).
+    accept(L, a, b): a known board's color class (D70) - a patch of another color is not learned."""
     c0, r0 = bev.to_px(np.array([-0.7, 0.7]), np.array([bev.y_near + 1.6, bev.y_near + 0.2]))
     H, W = valid.shape
     x0, x1 = int(np.clip(min(c0), 0, W - 1)), int(np.clip(max(c0), 0, W - 1))
@@ -179,6 +225,8 @@ def learn_board(bev_bgr: np.ndarray, valid: np.ndarray, bev, ref=None, rate: flo
         return ref
     light = patch[patch[:, 0] >= np.median(patch[:, 0]) - 25]
     m = np.median(light, axis=0)
+    if accept is not None and not accept(*map(float, m)):
+        return ref
     if ref is None:
         return m
     ref = np.asarray(ref, np.float32)

@@ -140,6 +140,7 @@ class ControlParams:
     brake_pct: float = 30.0
     border_stop: float = 0.0        # stop when a known board's border is this near straight ahead (0: off; D69)
     border_hard: float = 0.25       # ...nearer the board's border than this is ruled out
+    border_any_arc: bool = True     # stop only if no turn (current, full left, full right) keeps off the border (D70)
     corridor_change: float = 0.05   # ...a cost for changing the steering (calm, no back and forth)
     fear_slow: float = 0.0          # ...below this clearance (0: fear_soft)
     fear_speed: bool = True         # ...and the car slows to min_speed while the chosen turn is near a wall
@@ -781,18 +782,30 @@ class Controller:
         border = getattr(view, "border", None) if view is not None else None
         if p.border_stop > 0 and border is not None and len(border):
             # along the way the car is turning now (from where the command acts), not just straight ahead
-            k = self._kappa_of(self.wheel)
-            sarc = np.arange(0.0, p.border_stop + 1e-9, 0.15)
-            if abs(k) < 1e-4:
-                ax, ay, ah = np.zeros_like(sarc), sarc, np.zeros_like(sarc)
-            else:
-                ah = k * sarc
-                ax, ay = (1 - np.cos(ah)) / k, np.sin(ah) / k
-            cx = ax + p.rear_axle * np.sin(ah)                   # the camera's point (rear axle at -rear_axle)
-            cy = ay - p.rear_axle + p.rear_axle * np.cos(ah)
             b = self._predict(np.asarray(border, float), v_meas, dt)
-            dd = np.min(np.hypot(b[:, None, 0] - cx[None, :], b[:, None, 1] - cy[None, :]), axis=1)
-            near = (dd < p.car_half_width + 0.1).sum()
+
+            def hits(k):
+                sarc = np.arange(0.0, p.border_stop + 1e-9, 0.15)
+                if abs(k) < 1e-4:
+                    ax, ay, ah = np.zeros_like(sarc), sarc, np.zeros_like(sarc)
+                else:
+                    ah = k * sarc
+                    ax, ay = (1 - np.cos(ah)) / k, np.sin(ah) / k
+                cx = ax + p.rear_axle * np.sin(ah)               # the camera's point (rear axle at -rear_axle)
+                cy = ay - p.rear_axle + p.rear_axle * np.cos(ah)
+                dd = np.min(np.hypot(b[:, None, 0] - cx[None, :], b[:, None, 1] - cy[None, :]), axis=1)
+                return int((dd < p.car_half_width + 0.1).sum())
+
+            near = hits(self._kappa_of(self.wheel))
+            if p.border_any_arc and near >= 3:
+                # D70: stop only if the car cannot keep off the border any more - not if a harder turn,
+                # to either side, still keeps it on the board; then it turns that way at full lock
+                spare = [w for w in (0.0, 100.0) if hits(self._kappa_of(w)) < 3]
+                if spare:
+                    near = 0
+                    away = min(spare, key=lambda w: abs(w - self.wheel))
+                    wheel_goal, cmd.limit = away, "border turn"
+                    speed_goal = min(speed_goal, max(self.moving_pct or 0.0, self.ff_zero))
             self.border_frames = self.border_frames + 1 if near >= 3 else 0
             if self.border_frames >= p.floor_frames and not self.floor_stopped:
                 self.floor_stopped = p.floor_latch

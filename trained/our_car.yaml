@@ -75,5 +75,6 @@ control:
   floor_frames: 2
   hold_from: 30.0
   pursuit_floor: true
+# D70: the video link as measured on car1 (tools/car_compare.py): 25.7 fps, 2% of frames lost, no stall over 150 ms
 sim_car: {max_steer_left_deg: 16.52, max_steer_right_deg: 24.28, speed_tau: 0.8, max_speed: 27.6,
-  min_speed_pct: 9.0, wheelbase: 1.375, rolling: 0.001}
+  min_speed_pct: 9.0, wheelbase: 1.375, rolling: 0.001, fps: 25.7, drop_rate: 0.02, freeze_rate: 0.005}

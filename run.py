@@ -31,6 +31,8 @@ def apply_board(cfg: dict, name: str) -> dict:
         raise SystemExit(f"No board '{name}'. Known boards: {', '.join(known)}")
     with open(path, encoding="utf-8") as f:
         b = yaml.safe_load(f) or {}
+    if b.get("base"):                       # a board in another board's colors (D70): those first
+        cfg = apply_board(cfg, b["base"])
     for section in ("perception", "control", "car", "sim"):
         if section in b:
             cfg[section] = {**cfg.get(section, {}), **b[section]}

@@ -1,0 +1,13 @@
+# A white board with black lines (D70: a board is known by its own colors only, never by the floor).
+# Drive 40 s:            run_white.cmd
+# Check the detection:   check_white.cmd  (nothing is sent to the car; push it by hand along the road)
+# Everything that is neither the white board nor its black lines counts as "not board" (floor).
+# A floor almost as white and gray-free as the board itself (white tiles) cannot be told from it by
+# color: there only the edge lines keep the car on the road.
+perception:
+  use_corridor: true
+  board:
+    kind: color
+    color: white
+    line_dark: 40
+    fill: 0.45

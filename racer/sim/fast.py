@@ -61,9 +61,18 @@ class FastPerception:
         self.last_motion = None
         self.lost_frames = 0
         self.use_corridor = bool((params or {}).get("use_corridor", False))
+        self.wall_view = bool((params or {}).get("fast_wall_view", True))     # D70: only what the camera saw
+        self.floor_arc = bool(p.get("floor_arc", False))
+        self.floor_arc_len = float(p.get("floor_arc_len", 2.5))
+        self.floor_lock = tuple(p.get("floor_lock", (0.2, 0.3)))
+        self.rear_axle = float(p.get("rear_axle", 1.125))
+        self.wall_keep = float((params or {}).get("corridor_keep", 12)) / 25.7
 
-    def _walls(self, sim, pose, view):
-        """The two edge lines near the car (the truth), as the corridor would report them."""
+    def _walls(self, sim, pose, view, sim_cam=None):
+        """The two edge lines near the car, as the corridor would report them: the parts the camera
+        sees now (D70: not the whole truth - in a tight turn the walls leave the picture as in the
+        full simulator), and the parts seen within the last corridor_keep frames, moved with the car
+        (the corridor keeps them, D67)."""
         t = self.track
         cx, cy, h = pose
         f = np.array([np.cos(h), np.sin(h)])
@@ -74,10 +83,22 @@ class FastPerception:
         ids = (idx[0] + np.arange(int(-1.5 / step), int(8.0 / step))) % n
         hl = t.half_left[ids] if t.half_left is not None else np.full(len(ids), t.road_width / 2)
         hr = t.half_right[ids] if t.half_right is not None else np.full(len(ids), t.road_width / 2)
+        if not hasattr(self, "_wall_seen"):
+            self._wall_seen = {1.0: np.full(n, -np.inf), -1.0: np.full(n, -np.inf)}
+        now = sim.frame_time
         walls = []
         for sign, half in ((1.0, hl), (-1.0, hr)):
-            pts = t.center[ids] + sign * t.normal[ids] * half[:, None] - np.array([cx, cy])
-            w = np.column_stack([pts @ r, pts @ f])[::3]
+            world = t.center[ids] + sign * t.normal[ids] * half[:, None]
+            pts = world - np.array([cx, cy])
+            w = np.column_stack([pts @ r, pts @ f])
+            if sim_cam is not None and self.wall_view:
+                u, v, ok = sim_cam.ground_to_image(w[:, 0], w[:, 1])
+                vis = ok & (u >= 0) & (u < self.cam.width) & (v >= 0) & (v < self.bottom) & (w[:, 1] <= 9.0)
+                self._wall_seen[sign][ids[vis]] = now
+                keep = (now - self._wall_seen[sign][ids]) <= self.wall_keep
+            else:
+                keep = np.ones(len(w), bool)
+            w = w[keep][::3]
             walls.append(w[(w[:, 1] > -1.5) & (w[:, 1] < 8.0)])
         # which is on the left: the one with the smaller x near the car
         walls.sort(key=lambda w: float(w[np.argmin(np.abs(w[:, 1] - 1.0)), 0]) if len(w) else 0.0)
@@ -136,7 +157,7 @@ class FastPerception:
             view.visible_length = float(np.hypot(*first) + np.linalg.norm(np.diff(view.center, axis=0), axis=1).sum())
         view.road_width = self.road_width
         if self.use_corridor:                  # the corridor's walls, from the truth (D67)
-            self._walls(sim, pose, view)
+            self._walls(sim, pose, view, sim_cam)
         if self.use_floor:                     # the floor beyond the board, from the truth (D55)
             cx, cy, h = pose
             f = np.array([np.cos(h), np.sin(h)])
@@ -144,7 +165,74 @@ class FastPerception:
             share = {k: float(1.0 - self.track.on_board(np.array([cx, cy]) + g[:, :1] * r + g[:, 1:] * f).mean())
                      for k, g in self._floor_grid.items()}
             view.floor = (share["ahead"], share["left"], share["right"])
+            if self.floor_arc:
+                # as Perception (D64, D70): the floor along the way the car turns now and its tightest
+                # turn that way, only where the camera sees the floor, and very near
+                k_now = hint[1] / hint[0] if (hint is not None and hint[0] > 1e-4) else 0.0
+                way = np.sign(k_now) if abs(k_now) > 0.03 else self._turn_ahead(sim, pose)
+                ks = [k_now] + ([self.floor_lock[1]] if way > 0 else [-self.floor_lock[0]] if way < 0 else [])
+                ahead = min(self._arc_floor(pose, sim_cam, k, self.floor_arc_len) for k in ks)
+                view.floor = (ahead, share["left"], share["right"])
+                view.floor_near = min(self._arc_floor(pose, sim_cam, k, 1.0) for k in ks)
+            view.border = self._border(pose, sim_cam)
         return view
+
+    def _turn_ahead(self, sim, pose) -> float:
+        """Which way the line ahead turns (+1 right), as Perception's turn readout."""
+        c = sim.true_center(pose, max_dist=4.0)
+        if len(c) < 10:
+            return 0.0
+        a = np.arctan2(c[-1, 0] - c[len(c) // 2, 0], c[-1, 1] - c[len(c) // 2, 1]) - \
+            np.arctan2(c[len(c) // 2, 0] - c[0, 0], c[len(c) // 2, 1] - c[0, 1])
+        return float(np.sign(a)) if abs(a) > np.radians(15) else 0.0
+
+    def _visible(self, sim_cam, X, Y):
+        u, v, ok = sim_cam.ground_to_image(X, Y)
+        return ok & (u >= 0) & (u < self.cam.width) & (v >= 0) & (v < self.bottom) & (Y >= self.cam.bev.y_near)
+
+    def _arc_floor(self, pose, sim_cam, kappa, length, half=0.65) -> float:
+        """Share of floor (off the board) along an arc, as markings.floor_on_arc, from the truth."""
+        ra = self.rear_axle
+        s = np.arange(0.0, length + self.cam.bev.y_near + 1e-9, 0.1)
+        if abs(kappa) < 1e-4:
+            hx, hy, hh = np.zeros_like(s), s, np.zeros_like(s)
+        else:
+            hh = kappa * s
+            hx, hy = (1 - np.cos(hh)) / kappa, np.sin(hh) / kappa
+        ax, ay = hx + ra * np.sin(hh), hy - ra + ra * np.cos(hh)
+        offs = np.linspace(-half, half, 9)
+        X = (ax[:, None] + np.cos(hh)[:, None] * offs[None, :]).ravel()
+        Y = (ay[:, None] - np.sin(hh)[:, None] * offs[None, :]).ravel()
+        vis = self._visible(sim_cam, X, Y)
+        if vis.sum() < 20:
+            return 0.0
+        cx, cy, h = pose
+        f = np.array([np.cos(h), np.sin(h)])
+        r = np.array([-f[1], f[0]])
+        world = np.array([cx, cy]) + X[vis, None] * r + Y[vis, None] * f
+        return float(1.0 - self.track.on_board(world).mean())
+
+    def _border(self, pose, sim_cam):
+        """The board's own edge where the camera sees it, within 6 ahead (Perception's view.border)."""
+        t = self.track
+        if not hasattr(self, "_edge"):
+            lo = np.asarray(t.origin, float)
+            hi = np.asarray(t.canvas_size, float) - lo
+            e = []
+            for a in np.arange(lo[0], hi[0], 0.2):
+                e += [(a, lo[1]), (a, hi[1])]
+            for b in np.arange(lo[1], hi[1], 0.2):
+                e += [(lo[0], b), (hi[0], b)]
+            self._edge = np.array(e)
+        cx, cy, h = pose
+        f = np.array([np.cos(h), np.sin(h)])
+        r = np.array([-f[1], f[0]])
+        rel = self._edge - np.array([cx, cy])
+        X, Y = rel @ r, rel @ f
+        near = (Y > 0) & (Y < 6.0) & (np.abs(X) < 6.0)
+        X, Y = X[near], Y[near]
+        vis = self._visible(sim_cam, X, Y) if len(X) else np.zeros(0, bool)
+        return np.column_stack([X[vis], Y[vis]]) if vis.any() else np.zeros((0, 2))
 
     def _line(self, sim, pose, sim_cam):
         if self.rng.random() < self.miss_rate:

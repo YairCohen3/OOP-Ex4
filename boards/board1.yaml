@@ -1,14 +1,3 @@
-# Board #1: white board, black lines (an S in the middle), on light beige floor tiles.
-# Drive 40 s:            run_board1.cmd
-# Check the detection:   check_board1.cmd  (nothing is sent to the car; push it by hand along the road)
+# Board #1: the white board with an S in the middle. Its colors are the white board's (boards/white.yaml).
 # Direction: clockwise (seen from above) - in the simulator both ways work, clockwise a little faster (D69).
-# The board's color is learned from what is right in front of the car: put it down on the road.
-# White board on light tiles: the colors are close, so the tolerance is tight (tune with a check run).
-perception:
-  use_corridor: true
-  board:
-    kind: learn
-    tol: 12           # Lab distance (lightness counted half) from the board's color
-    l_weight: 0.5
-    line_dark: 40     # the marker is at least this much darker than the board
-    fill: 0.45        # lines up to this wide (camera heights) are filled into the board
+base: white
