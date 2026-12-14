@@ -135,7 +135,13 @@ class ControlParams:
     fear_soft: float = 0.5          # ...the car's side nearer a wall than this costs
     fear_hard: float = 0.15         # ...nearer than this (a wheel on the line) is ruled out if anything else is possible
     fear_weight: float = 40.0
+    wall_cross: float = 1000.0      # ...the cost of a plan that crosses an edge line (D69: finite - a hairpin may need it)
+    brake_time: float = 0.0         # on a border/floor stop: this long backward at brake_pct (0: off; D69)
+    brake_pct: float = 30.0
+    border_stop: float = 0.0        # stop when a known board's border is this near straight ahead (0: off; D69)
+    border_hard: float = 0.25       # ...nearer the board's border than this is ruled out
     corridor_change: float = 0.05   # ...a cost for changing the steering (calm, no back and forth)
+    fear_slow: float = 0.0          # ...below this clearance (0: fear_soft)
     fear_speed: bool = True         # ...and the car slows to min_speed while the chosen turn is near a wall
     car_front: float = 0.25         # the car's front, ahead of the camera (camera heights)
     pursuit_floor: bool = False     # with the MPC: turn at least as hard as Pure Pursuit asks (D64)
@@ -252,6 +258,8 @@ class Controller:
         self.other_frames = 0
         self.hold_dir, self.hold_t, self.hold_wheel = 0.0, 0.0, 50.0   # turn hold (D64)
         self.floor_frames = 0
+        self.border_frames = 0
+        self.brake_left, self._was_stopped = 0.0, False
         self.escape = None                # the reverse maneuver in progress (D56)
         self.floor_stopped = False        # a floor stop, held until G (D59)
         self.escapes = 0
@@ -311,11 +319,15 @@ class Controller:
         acts. Returns (curvature, the clearance of the chosen turn)."""
         p = self.p
         pts = [resample(np.asarray(w, float), 0.25) if len(w) >= 2 else np.asarray(w, float) for w in walls]
+        pts = np.vstack(pts) if pts else np.zeros((0, 2))
+        nb = 0
         if border is not None and len(border):
-            pts.append(np.asarray(border, float))        # points, not a line: no resampling
-        pts = np.vstack(pts)
+            nb = len(border)
+            pts = np.vstack([pts, np.asarray(border, float)])   # points, not a line: no resampling
+        is_border = np.arange(len(pts)) >= len(pts) - nb
         pts = self._predict(pts, v, dt)
-        pts = pts[(pts[:, 1] > -1.5) & (pts[:, 1] < 8.0)]
+        keep = (pts[:, 1] > -1.5) & (pts[:, 1] < 8.0)
+        pts, is_border = pts[keep], is_border[keep]
         k_t = steer_pursuit(path, v, p, target)
         kl, kr = self.kmax["left"], self.kmax["right"]
         k_t = float(np.clip(k_t, -kl, kr))
@@ -360,14 +372,25 @@ class Controller:
                 BY.append(fy - side * p.car_half_width * sh)
         BX = np.stack(BX, axis=-1).reshape(n1, n2, -1)
         BY = np.stack(BY, axis=-1).reshape(n1, n2, -1)
-        clear12 = np.full((n1, n2), np.inf)
+        wall_c = np.full((n1, n2), np.inf)                    # nearest edge line
+        bord_c = np.full((n1, n2), np.inf)                    # nearest point of the board's border
         for j in range(0, len(pts), 64):                      # in chunks: n1 x n2 x points x chunk
             q = pts[j:j + 64]
             d = np.sqrt((BX[..., None] - q[None, None, None, :, 0]) ** 2 + (BY[..., None] - q[None, None, None, :, 1]) ** 2)
-            clear12 = np.minimum(clear12, d.min(axis=(2, 3)))
+            dm = d.min(axis=2)                                # n1 x n2 x chunk
+            qb = is_border[j:j + 64]
+            if (~qb).any():
+                wall_c = np.minimum(wall_c, dm[..., ~qb].min(axis=2))
+            if qb.any():
+                bord_c = np.minimum(bord_c, dm[..., qb].min(axis=2))
+        clear12 = np.minimum(wall_c, bord_c)
         k_now = self._kappa_of(self.wheel)
+        # the edge lines are feared; crossing one costs a lot but is possible (leaving the lane is
+        # forgiven if the car comes back) - where no turn of the car stays inside, say a hairpin
+        # tighter than its tightest turn. The board's border is never crossed (D69)
         fear12 = p.fear_weight * np.maximum(p.fear_soft - clear12, 0.0) ** 2 \
-            + 1000.0 * (clear12 < p.fear_hard) * (p.fear_hard - clear12 + 0.01)
+            + np.where(wall_c < p.fear_hard, p.wall_cross * (1.0 + p.fear_hard - wall_c), 0.0) \
+            + np.where(bord_c < p.border_hard, 1000.0 * (p.border_hard - bord_c + 0.01), 0.0)
         if p.corridor_goal == "progress" and path is not None and len(path) >= 3:
             # how far round the corridor each plan gets (its end, projected on the middle line),
             # how far from the middle it ends and how well it heads along it there: a plan that
@@ -603,7 +626,7 @@ class Controller:
                 cmd.turn_deg = turn_ahead_deg(line_now, L)
             else:
                 v_target, cmd.limit, cmd.turn_deg = self._speed_target(view, line_now, L, v_meas)
-            if p.fear_speed and cmd.clearance is not None and cmd.clearance < p.fear_soft:
+            if p.fear_speed and cmd.clearance is not None and cmd.clearance < (p.fear_slow or p.fear_soft):
                 v_target, cmd.limit = min(v_target, p.min_speed), "fear"      # near a wall: crawl (D67)
             if p.memory_crawl and getattr(view, "source", "") == "memory" and view.confidence < p.crawl_below:
                 v_target, cmd.limit = min(v_target, p.min_speed), "memory"
@@ -753,6 +776,30 @@ class Controller:
             self.normal_time = 0.0
         if fl is None or (fl[0] < p.floor_stop and getattr(view, "floor_near", 0.0) < p.floor_stop):
             self.floor_frames = 0
+        # border stop (D69): a known board's own edge right in front of the car - the picture of
+        # the board says exactly where it ends, whatever the floor looks like
+        border = getattr(view, "border", None) if view is not None else None
+        if p.border_stop > 0 and border is not None and len(border):
+            # along the way the car is turning now (from where the command acts), not just straight ahead
+            k = self._kappa_of(self.wheel)
+            sarc = np.arange(0.0, p.border_stop + 1e-9, 0.15)
+            if abs(k) < 1e-4:
+                ax, ay, ah = np.zeros_like(sarc), sarc, np.zeros_like(sarc)
+            else:
+                ah = k * sarc
+                ax, ay = (1 - np.cos(ah)) / k, np.sin(ah) / k
+            cx = ax + p.rear_axle * np.sin(ah)                   # the camera's point (rear axle at -rear_axle)
+            cy = ay - p.rear_axle + p.rear_axle * np.cos(ah)
+            b = self._predict(np.asarray(border, float), v_meas, dt)
+            dd = np.min(np.hypot(b[:, None, 0] - cx[None, :], b[:, None, 1] - cy[None, :]), axis=1)
+            near = (dd < p.car_half_width + 0.1).sum()
+            self.border_frames = self.border_frames + 1 if near >= 3 else 0
+            if self.border_frames >= p.floor_frames and not self.floor_stopped:
+                self.floor_stopped = p.floor_latch
+                speed_goal, cmd.limit = 0.0, "border stop"
+                self.speed = 0.0
+        else:
+            self.border_frames = 0
         if self.floor_stopped:                             # held until G (D59)
             wheel_goal, speed_goal, cmd.limit = self.wheel, 0.0, "floor stop"
         elif self.escape is not None:
@@ -802,8 +849,16 @@ class Controller:
             if not enabled:
                 self.wheel = 50.0
                 self.integral = 0.0 if p.feedforward else p.start_output
+        # a stop at the border brakes (D69): a short pulse backward. Rolling on, the car went
+        # 3 camera heights after the stop (half a second of delay and then coasting) and fell
+        if self.floor_stopped and not self._was_stopped and p.brake_time > 0 and enabled:
+            self.brake_left = p.brake_time
+        self._was_stopped = self.floor_stopped
         cmd.wheel = float(np.clip(round(self.wheel, 1), 0, 100))
         cmd.speed = float(np.clip(round(self.speed, 1), -100, 100))     # < 0: backward (D56)
+        if self.brake_left > 0:
+            self.brake_left -= dt
+            cmd.speed = -float(p.brake_pct)
         self.wheel_history.append(cmd.wheel)
         self.speed_history.append(cmd.speed)
         return cmd

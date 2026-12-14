@@ -152,8 +152,10 @@ def board_masks(bev_bgr: np.ndarray, valid: np.ndarray, bev, spec: dict):
     ref = float(np.median(L[(region > 0) & board])) if ((region > 0) & board).any() else 128.0
     marker = (region > 0) & ~board & (L < ref - spec.get("line_dark", 40))
     # the border: board pixels next to seen pixels that are not board
-    outside = (ok & (region == 0)).astype(np.uint8)
-    edge = (region > 0) & (cv2.dilate(outside, np.ones((3, 3), np.uint8)) > 0)
+    # (only well inside the picture: at the edge of the seen area the board's mask is cut, not ended)
+    inner = cv2.erode(ok.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    outside = (inner & (region == 0)).astype(np.uint8)
+    edge = (region > 0) & inner & (cv2.dilate(outside, np.ones((3, 3), np.uint8)) > 0)
     ys, xs = np.nonzero(edge)
     if len(xs):
         X, Y = bev.to_floor(xs + 0.5, ys + 0.5)

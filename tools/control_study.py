@@ -42,8 +42,9 @@ def get_track(name: str):
                                          tight=(True if parts[3] == "tight" else "real") if len(parts) > 3 else False)
         else:
             from racer.sim.real_mat import load_track
-            base = load_track(ROOT / "tracks" / f"{name.split('_')[0]}.yaml")
-            _TRACKS[name] = base.reversed() if name.endswith("_r") else base
+            rev = name.endswith("_r")
+            base = load_track(ROOT / "tracks" / f"{name[:-2] if rev else name}.yaml")
+            _TRACKS[name] = base.reversed() if rev else base
     return _TRACKS[name]
 
 

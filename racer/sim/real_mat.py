@@ -146,6 +146,22 @@ def _lane_edges(center_px: np.ndarray, edge_px: np.ndarray, normal: np.ndarray, 
 
 
 def _order_loop(pts: np.ndarray) -> np.ndarray:
+    """Like _walk_loop, from several starting dashes: a stray mark (a letter, a smudge) can be a
+    bad start; the longest walk wins, and marks it never reaches are left out."""
+    best = None
+    for start in range(min(len(pts), 25)):
+        try:
+            o = _walk_loop(pts, start)
+        except RuntimeError:
+            continue
+        if best is None or len(o) > len(best):
+            best = o
+    if best is None or len(best) < 0.75 * len(pts):
+        raise RuntimeError(f"Could only link {0 if best is None else len(best)} of {len(pts)} dashes into a loop")
+    return best
+
+
+def _walk_loop(pts: np.ndarray, start: int = 0) -> np.ndarray:
     """Order dash centers into a loop, walking forward like a car would.
 
     From each dash, the next one is the closest dash that lies roughly ahead
@@ -156,9 +172,9 @@ def _order_loop(pts: np.ndarray) -> np.ndarray:
     d = np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2)
     np.fill_diagonal(d, np.inf)
     spacing = float(np.median(d.min(axis=1)))
-    order = [0]
-    used = {0}
-    heading = pts[int(np.argmin(d[0]))] - pts[0]
+    order = [start]
+    used = {start}
+    heading = pts[int(np.argmin(d[start]))] - pts[start]
     while len(order) < n:
         cur = order[-1]
         best, best_cost = None, np.inf
@@ -177,8 +193,6 @@ def _order_loop(pts: np.ndarray) -> np.ndarray:
         heading = pts[best] - pts[cur]
         order.append(best)
         used.add(best)
-    if len(order) < 0.9 * n:
-        raise RuntimeError(f"Could only link {len(order)} of {n} dashes into a loop")
     return pts[order]
 
 
@@ -210,7 +224,7 @@ def track_from_board(img: np.ndarray, road_width: float = 2.9, name: str = "boar
     areas = st[1:, cv2.CC_STAT_AREA]
     typical = np.median(areas)
     dash = [i for i in range(1, n) if 0.4 * typical <= st[i, 4] <= 4 * typical
-            and max(st[i, 2], st[i, 3]) <= 4 * np.sqrt(typical)]
+            and max(st[i, 2], st[i, 3]) <= 6 * np.sqrt(typical)]
     long = [i for i in range(1, n) if st[i, 4] > 15 * typical]
     if len(dash) < 10:
         raise RuntimeError(f"Found only {len(dash)} dashes")

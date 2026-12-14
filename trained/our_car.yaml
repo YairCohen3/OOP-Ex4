@@ -26,8 +26,8 @@ control:
   latency: 0.5
   ff_top_speed: 43.24
   ff_dead_zone: 6.6
-  max_speed: 2.3
-  min_speed: 1.5
+  max_speed: 3.0
+  min_speed: 2.0
   wheel_limit: 45.0
   wheel_rate: 300.0
   speed_open_loop: true
@@ -54,6 +54,11 @@ control:
   fear_soft: 0.7
   fear_hard: 0.25
   corridor_change: 2.0
+  fear_slow: 0.4
+  goal_offset: 0.0
+  border_stop: 2.2
+  brake_time: 0.6
+  brake_pct: 30
   mpc_heading: 2.0
   wheel_tau: 0.08
   throttle_table:
