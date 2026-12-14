@@ -1,5 +1,8 @@
 @echo off
 rem Drive the car on board "board2" for 40 seconds of driving. Press G to start, SPACE to stop, Q to quit.
+rem Put the car on a straight, in the middle of the road, facing clockwise (seen from above).
+echo Board board2: put the car on a straight, in the middle of the road, facing clockwise (seen from above).
+echo G = go, SPACE = stop, Q = quit.
 cd /d "%~dp0"
 py run.py car --board board2 --duration 40 %*
 pause
