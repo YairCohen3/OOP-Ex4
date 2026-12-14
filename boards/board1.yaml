@@ -1,6 +1,7 @@
 # Board #1: white board, black lines (an S in the middle), on light beige floor tiles.
 # Drive 40 s:            run_board1.cmd
 # Check the detection:   check_board1.cmd  (nothing is sent to the car; push it by hand along the road)
+# Direction: clockwise (seen from above) - in the simulator both ways work, clockwise a little faster (D69).
 # The board's color is learned from what is right in front of the car: put it down on the road.
 # White board on light tiles: the colors are close, so the tolerance is tight (tune with a check run).
 perception:

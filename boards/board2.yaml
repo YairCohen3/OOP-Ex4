@@ -1,6 +1,7 @@
 # Board #2: white board, black lines (a U-bend and an S), on gray floor tiles.
 # Drive 40 s:            run_board2.cmd
 # Check the detection:   check_board2.cmd  (nothing is sent to the car; push it by hand along the road)
+# Direction: clockwise (seen from above) - the other way its hairpins are left turns, harder for our car (D69).
 # The board's color is learned from what is right in front of the car: put it down on the road.
 perception:
   use_corridor: true

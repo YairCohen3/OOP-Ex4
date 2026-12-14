@@ -336,7 +336,8 @@ class Perception:
                     self.board_ref = learn_board(bev_img, self.valid, self.bev, self.board_ref)
                     spec = {**spec, "_ref": self.board_ref}
                 region, marker, border = board_masks(bev_img, self.valid, self.bev, spec)
-                curves = detect_lines(bev_img, self.valid, self.bev, line_mask=marker)
+                curves = detect_lines(bev_img, self.valid, self.bev, line_mask=marker,
+                                      order_step=float(spec.get("order_step", 0.6)))
                 view.border = border[(border[:, 1] < 6.0)] if len(border) else border
             else:
                 curves = detect_lines(bev_img, self.valid, self.bev, self.corridor_threshold, exclude=exclude,

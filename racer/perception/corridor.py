@@ -29,7 +29,7 @@ def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float =
                  kernel: float = 0.43, min_length: float = 1.8, max_thickness: float = 0.3,
                  max_y: float = 9.0, near_y: float = 4.5, exclude: np.ndarray | None = None,
                  max_gaps: float | None = 0.08, board: np.ndarray | None = None,
-                 min_board: float = 0.5, line_mask: np.ndarray | None = None) -> list:
+                 min_board: float = 0.5, line_mask: np.ndarray | None = None, order_step: float = 0.6) -> list:
     """Long dark thin strokes in the bird's-eye view, each as an ordered curve (near to far).
     line_mask: the marker's pixels already found (a known board, D68); else a black-hat filter."""
     ppu = bev.px_per_unit
@@ -69,7 +69,7 @@ def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float =
         if len(pts) < 8 or pts[:, 1].min() > near_y:
             continue
         pts = _thin(pts, 0.25)                      # one point across the stroke
-        curve = _order(pts, int(np.argmin(pts[:, 1])), max_step=0.6)
+        curve = _order(pts, int(np.argmin(pts[:, 1])), max_step=order_step)
         # from its near end on, as far as it goes on without a gap (a long stroke may fork far off)
         if len(curve) < 6 or np.linalg.norm(np.diff(curve, axis=0), axis=1).sum() < min_length:
             continue

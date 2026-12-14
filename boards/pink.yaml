@@ -1,6 +1,7 @@
 # The pink board (two lanes, black lines, a road sign) - on a wooden floor.
 # Drive 40 s:            run_pink.cmd
 # Check the detection:   check_pink.cmd  (nothing is sent to the car; push it by hand along the road)
+# Direction: counter-clockwise (seen from above) - in the simulator its hairpins go better that way (D69).
 # Checked on 6 recordings (D68): the board, its edge lines and its border are found on every frame.
 perception:
   use_corridor: true
