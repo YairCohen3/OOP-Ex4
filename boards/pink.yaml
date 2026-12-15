@@ -1,8 +1,9 @@
 # A pink board with black lines (D70: a board is known by its own colors only, never by the floor).
 # Drive 40 s:            run_pink.cmd
 # Check the detection:   check_pink.cmd  (nothing is sent to the car; push it by hand along the road)
-# Direction (the pink board from test day): counter-clockwise, seen from above - in the simulator its
-# hairpins go better that way (D69).
+# Direction: clockwise, seen from above, so most turns are right turns: car1 turns tighter to the right
+# (a 20 cm circle) than to the left (30 cm). Chosen by the team on 15/12 (D70), replacing D69's
+# counter-clockwise.
 # Everything that is neither the pink board nor its black lines counts as "not board" (floor),
 # whatever the floor is: wood, tiles, carpet.
 perception:

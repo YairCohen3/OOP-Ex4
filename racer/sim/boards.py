@@ -12,6 +12,8 @@ Track names (tools/control_study.get_track):
     col:<color>:<shape>:<seed>      shape: pink | board1 | board2 (the real boards' shapes) or
                                     rand (a random board like test day's)
     ..._r                           driven the other way round
+    ..._cw                          driven clockwise (seen from above): most turns right, the way
+                                    car1 turns tighter (D70: the direction we drive every board)
 """
 from __future__ import annotations
 
@@ -194,3 +196,10 @@ def make_color_track(color: str, shape: str, seed: int) -> Track:
     tr.style = color
     tr.name = f"{color}_{shape}_{seed}_{kind}"
     return tr
+
+
+def clockwise(track: Track) -> bool:
+    """Is the track driven clockwise, seen from above? (the image's y axis points down)"""
+    c = np.asarray(track.center, float)
+    area = 0.5 * np.sum(c[:, 0] * np.roll(c[:, 1], -1) - np.roll(c[:, 0], -1) * c[:, 1])
+    return bool(area > 0)

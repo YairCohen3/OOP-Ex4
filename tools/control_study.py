@@ -36,11 +36,13 @@ def get_track(name: str):
         _TRACKS[name] = get_track(base).scaled(float(k))
     if name not in _TRACKS:
         if name.startswith("col:"):            # a board of one color on a random floor (D70)
-            from racer.sim.boards import make_color_track
-            rev = name.endswith("_r")
-            _, color, shape, seed = (name[:-2] if rev else name).split(":")
+            from racer.sim.boards import clockwise, make_color_track
+            way = "r" if name.endswith("_r") else "cw" if name.endswith("_cw") else ""
+            _, color, shape, seed = (name.rsplit("_", 1)[0] if way else name).split(":")
             t = make_color_track(color, shape, int(seed))
-            _TRACKS[name] = t.reversed() if rev else t
+            if way == "r" or (way == "cw" and not clockwise(t)):
+                t = t.reversed()
+            _TRACKS[name] = t
         elif name.startswith("rand:"):
             from racer.sim.track import random_track
             parts = name.split(":")

@@ -2,8 +2,8 @@
 
     python tools/color_tune.py ROUNDS TRIES [--runs N] [--seed S]
 
-Training boards: the real boards' shapes and random boards like them, in all three colors and both
-ways round, each on a random floor, with cars drawn around ours (racer/sim/boards.py). The fast
+Training boards: the real boards' shapes and random boards like them, driven clockwise (D70: the
+way we put the car down, most turns right), each on a random floor, with cars drawn around ours (racer/sim/boards.py). The fast
 simulator does not draw pictures, so the board's color does not matter there; it matters in the
 full simulator, where tools/color_study.py checks the result per color.
 

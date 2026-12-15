@@ -1,6 +1,7 @@
 # A green board with black lines (D70: a board is known by its own colors only, never by the floor).
 # Drive 40 s:            run_green.cmd
 # Check the detection:   check_green.cmd  (nothing is sent to the car; push it by hand along the road)
+# Direction: clockwise, seen from above, so most turns are right turns (car1 turns tighter to the right, D70).
 # Everything that is neither the green board nor its black lines counts as "not board" (floor).
 perception:
   use_corridor: true
