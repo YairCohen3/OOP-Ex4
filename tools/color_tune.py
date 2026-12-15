@@ -44,7 +44,16 @@ SPACE = {
     "active_brake_pct": (15.0, 60.0),
     "unknown_factor": (0.5, 2.0),
 }
-PERCEPTION = {"floor_arc_len"}
+# the corner-hugging line (D71)
+RACE_SPACE = {
+    "race_margin": (0.0, 0.4), "race_aim": (0.4, 0.9), "race_center": (0.0, 0.4), "race_end": (0.0, 1.0),
+    "race_extend": (0.0, 6.0), "race_horizon": (6.0, 14.0),
+    "min_speed": (1.5, 4.5), "max_speed": (3.0, 7.0), "decel_rate": (0.5, 4.0),
+    "race_fast_below": (0.2, 0.6), "race_slow_above": (0.6, 1.0),
+    "lookahead_base": (0.6, 2.5), "lookahead_time": (0.0, 0.6), "latency": (0.1, 0.5),
+    "corridor_keep": (12.0, 80.0), "wheel_rate": (200.0, 800.0),
+}
+PERCEPTION = {"floor_arc_len", "corridor_keep"}
 
 
 def to_params(base, keys, vec) -> dict:
@@ -58,10 +67,17 @@ def to_params(base, keys, vec) -> dict:
     return p
 
 
+SCORE = "progress"
+
+
 def score(res) -> tuple[float, dict]:
     m = metrics(res)
     lpm = float(np.mean([r["laps_per_min"] for r in res]))
     m["progress_pm"] = round(lpm, 3)
+    if SCORE == "clean":
+        # D71: laps per minute (along the road) that count only while the car stays inside the
+        # lines: each exit costs half a lap, a fall three
+        return lpm - 0.5 * m["exits_pm"] - 3.0 * m["fell"] / len(res), m
     return lpm - 3.0 * m["fell"] / len(res), m
 
 
@@ -74,18 +90,31 @@ def main():
     ap.add_argument("--duration", type=float, default=50.0)
     ap.add_argument("--keep", type=int, default=3)
     ap.add_argument("--tag", default="", help="suffix of the saved best file")
+    ap.add_argument("--space", default="control", choices=["control", "race"])
+    ap.add_argument("--score", default="progress", choices=["progress", "clean"])
+    ap.add_argument("--base", default=None, help="JSON file of settings every try starts from")
+    ap.add_argument("--mode", default="fast", choices=["fast", "full"], help="full: the simulator with pictures (slow)")
     ap.add_argument("--resume", default=None, help="start from these parameters (a color_tune_best.json)")
     a = ap.parse_args()
     cfg = cs.load_config()
     # all three colors' shapes both ways, one board of each on its own floor: 21 runs
     # the fast simulator draws no pictures: one color's boards are enough (the shapes, both ways)
     from color_study import color_set
-    runs = color_set("pink", n_rand=a.rand, first=500) + color_set("white", n_rand=0, first=520)
-    keys = list(SPACE)
-    lo = np.array([SPACE[k][0] for k in keys])
-    hi = np.array([SPACE[k][1] for k in keys])
+    runs = color_set("pink", n_rand=a.rand, first=500) + ([] if a.space == "race" else
+                                                           color_set("white", n_rand=0, first=520))
+    global SCORE
+    SCORE = a.score
+    space = RACE_SPACE if a.space == "race" else SPACE
+    keys = list(space)
+    lo = np.array([space[k][0] for k in keys])
+    hi = np.array([space[k][1] for k in keys])
     base = dict(cfg["control"])
-    mean = np.clip(np.array([float(base.get(k, cfg["perception"].get(k, (SPACE[k][0] + SPACE[k][1]) / 2)))
+    if a.base:
+        extra = json.load(open(a.base))
+        per = extra.pop("perception", {})
+        base.update(extra)
+        cfg["perception"] = {**cfg["perception"], **per}
+    mean = np.clip(np.array([float(base.get(k, cfg["perception"].get(k, (space[k][0] + space[k][1]) / 2)))
                              for k in keys]), lo, hi)
     std = (hi - lo) * 0.2
     if a.resume:
@@ -104,7 +133,10 @@ def main():
             t0 = time.time()
             for vec in cands:
                 p = to_params(base, keys, vec)
-                res = cs.evaluate(pool, "fast", cfg, p, runs, a.duration)
+                if a.space == "race":
+                    p["min_speed"] = min(p["min_speed"], p["max_speed"])
+                    p["race_slow_above"] = max(p["race_slow_above"], p["race_fast_below"] + 0.05)
+                res = cs.evaluate(pool, a.mode, cfg, p, runs, a.duration)
                 sc, m = score(res)
                 scored.append((sc, vec, m))
                 if sc > best_s:

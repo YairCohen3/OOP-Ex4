@@ -172,7 +172,7 @@ def board_masks(bev_bgr: np.ndarray, valid: np.ndarray, bev, spec: dict):
         board = board_pixels(lab, spec, ref)
         if ref is not None:
             # this frame's brightness of the board, right in front of the car (exposure wanders)
-            c0, r0 = bev.to_px(np.array([-0.7, 0.7]), np.array([bev.y_near + 1.6, bev.y_near + 0.2]))
+            c0, r0 = bev.to_px(np.array([-0.7, 0.7]), np.array([bev.y_near + 2.2, bev.y_near + 0.8]))   # above the LED glow (D70)
             y0, y1 = int(np.clip(min(r0), 0, L.shape[0] - 1)), int(np.clip(max(r0), 0, L.shape[0] - 1))
             x0, x1 = int(np.clip(min(c0), 0, L.shape[1] - 1)), int(np.clip(max(c0), 0, L.shape[1] - 1))
             near = board[y0:y1 + 1, x0:x1 + 1] & (valid[y0:y1 + 1, x0:x1 + 1] > 0)
@@ -229,7 +229,7 @@ def learn_board(bev_bgr: np.ndarray, valid: np.ndarray, bev, ref=None, rate: flo
     """The board's color (Lab) from the patch right in front of the car - the car is put down on
     the board - leaving out the marker (dark) pixels. ref: the color so far (updated slowly).
     accept(L, a, b): a known board's color class (D70) - a patch of another color is not learned."""
-    c0, r0 = bev.to_px(np.array([-0.7, 0.7]), np.array([bev.y_near + 1.6, bev.y_near + 0.2]))
+    c0, r0 = bev.to_px(np.array([-0.7, 0.7]), np.array([bev.y_near + 2.2, bev.y_near + 0.8]))   # above the LED glow (D70)
     H, W = valid.shape
     x0, x1 = int(np.clip(min(c0), 0, W - 1)), int(np.clip(max(c0), 0, W - 1))
     y0, y1 = int(np.clip(min(r0), 0, H - 1)), int(np.clip(max(r0), 0, H - 1))

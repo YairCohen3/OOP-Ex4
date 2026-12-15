@@ -10,7 +10,7 @@ from ..camera import CameraModel
 from .memory import move_points, LineMemory
 from .outer_edge import center_from_outer_edge, edge_ahead, turn_of
 from .edge_extend import extend_with_edges
-from .corridor import Corridor, board_masks, color_class, detect_lines, learn_board, off_board
+from .corridor import Corridor, _resample, board_masks, color_class, detect_lines, learn_board, off_board
 from .centerline import (center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve,
                          validate_chain)
 from .markings import Blob, RoadColor, classify, find_blobs, floor_ahead, floor_mask, floor_on_arc, markings_mask, road_around
@@ -37,6 +37,7 @@ class RoadView:
     lane_switch: bool = False             # the line seen jumped about a lane sideways (D59)
     extended: float = 0.0                 # length added to the dash line from an edge line (D64)
     lines: list = field(default_factory=list)   # dark thin strokes found this frame (D67, for drawing)
+    line_map: np.ndarray | None = None          # edge-line points seen lately, moved with the car (D71)
     walls: list = field(default_factory=list)   # the corridor's walls: the edge lines left and right (D67)
     left_wall: np.ndarray | None = None
     right_wall: np.ndarray | None = None
@@ -80,6 +81,11 @@ class Perception:
         self.board_spec = p.get("board")                              # D68: a known board (boards/*.yaml)
         self.board_ref = None                                         # ...its color, when learned
         self._color_board = bool(self.board_spec) and self.board_spec.get("kind") == "color"   # D70
+        # D71: every edge-line point seen in the last map_keep frames, moved with the car - in a
+        # U-turn the inside edge line leaves the picture while the car is still going round it
+        self.map_keep = int(p.get("line_map_keep", 0))
+        self._map = np.zeros((0, 3))                                  # x, y, frame seen
+        self._frame = 0
         self.corridor = Corridor(default_width=float(p.get("corridor_width", 3.5)),
                                  keep_frames=int(p.get("corridor_keep", 12)),
                                  rear_axle=p.get("rear_axle", 1.125))
@@ -130,6 +136,27 @@ class Perception:
         self.period = None
         self.dash_area = None
         self.dash_len = None
+
+    def _update_line_map(self, curves, motion):
+        self._frame += 1
+        m = self._map
+        if len(m) and motion is not None:
+            m = np.column_stack([move_points(m[:, :2], motion[0], motion[1], self.corridor.rear_axle), m[:, 2]])
+        new = [c for c in curves if c is not None and len(c) >= 2]
+        if new:
+            pts = np.vstack([_resample(np.asarray(c, float), 0.15) for c in new])
+            m = np.vstack([m, np.column_stack([pts, np.full(len(pts), self._frame)])]) if len(m) else \
+                np.column_stack([pts, np.full(len(pts), self._frame)])
+        if len(m):
+            keep = (self._frame - m[:, 2] < self.map_keep) & (np.hypot(m[:, 0], m[:, 1]) < 9.0)
+            m = m[keep]
+            # one point per 0.1 x 0.1 cell, the newest
+            order = np.argsort(-m[:, 2])
+            m = m[order]
+            _, first = np.unique(np.round(m[:, :2] / 0.1).astype(np.int64), axis=0, return_index=True)
+            m = m[np.sort(first)]
+        self._map = m
+        return m[:, :2] if len(m) else None
 
     def process(self, frame: np.ndarray, dt: float | None = None, hint=None) -> RoadView:
         if frame.shape[1] != self.cam.width or frame.shape[0] != self.cam.height:
@@ -354,6 +381,8 @@ class Perception:
                 curves = detect_lines(bev_img, self.valid, self.bev, self.corridor_threshold, exclude=exclude,
                                       board=board)
             view.lines = curves
+            if self.map_keep > 0:
+                view.line_map = self._update_line_map(curves, cmotion)
             left, right = self.corridor.update(curves, cmotion)
             # the dashed line helps where only one wall is seen: it lies half a road from it
             fresh = [w for w, age in ((left, self.corridor.left_age), (right, self.corridor.right_age)) if age == 0]

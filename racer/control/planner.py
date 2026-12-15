@@ -205,3 +205,216 @@ def plan_wide(center: np.ndarray, half_band: float, k_left: float, k_right: floa
         if best is None or res.cost < best.cost:
             best = res
     return path_of(best.x)[1:]
+
+
+def _dist_to(points: np.ndarray, wall) -> np.ndarray:
+    """Distance from each point to the nearest point of a wall (inf if no wall)."""
+    if wall is None or len(wall) < 2:
+        return np.full(len(points), np.inf)
+    w = _resample(np.asarray(wall, float), 0.1)
+    return np.min(np.hypot(points[:, None, 0] - w[None, :, 0], points[:, None, 1] - w[None, :, 1]), axis=1)
+
+
+def _sides(c, t, nrm, walls, half, cloud=None):
+    """How far the lane reaches to each side of each point of its middle (D71): the nearest edge-line
+    point straight beside it (within a short way along the road), on that side - whichever wall
+    it belongs to, so a mislabeled or a neighbouring road's line still bounds the lane. Where
+    nothing is seen beside a point: half the lane width."""
+    dl = np.full(len(c), np.inf)
+    dr = np.full(len(c), np.inf)
+    pts = [np.asarray(w, float) for w in walls if w is not None and len(w)]
+    if pts or (cloud is not None and len(cloud)):
+        W = _resample_many(pts, 0.1) if pts else np.zeros((0, 2))
+        if cloud is not None and len(cloud):
+            W = np.vstack([W, np.asarray(cloud, float)])
+        rel = W[None, :, :] - c[:, None, :]
+        along = np.einsum("ijk,ik->ij", rel, t)
+        lat = np.einsum("ijk,ik->ij", rel, nrm)                      # + right
+        near = np.abs(along) < 0.35
+        far = half * 1.6
+        r = np.where(near & (lat > 0.15) & (lat < far), lat, np.inf)
+        l_ = np.where(near & (lat < -0.15) & (lat > -far), -lat, np.inf)
+        dr, dl = r.min(axis=1), l_.min(axis=1)
+    return dl, dr
+
+
+def _resample_many(walls, spacing):
+    out = []
+    for w in walls:
+        out.append(_resample(w, spacing) if len(w) >= 2 else w)
+    return np.vstack(out)
+
+
+def plan_race(center: np.ndarray, left_wall, right_wall, road_width: float, car_half: float,
+              margin: float, k_left: float, k_right: float, horizon: float = 8.0, spacing: float = 0.25,
+              knot: float = 1.0, aim: float = 0.6, bend: float = 0.05, end_center: float = 0.3,
+              warm=None, max_nfev: int = 60, extend: float = 4.0, middle: float = 0.05, walls=None, unseen: float = 0.75, from_walls: bool = True,
+              outside: float = 0.0, outside_k: float = 0.25, cloud=None, worst: bool = False):
+    """The corner-hugging line (D71): the path through the lane that turns as gently as it can - wide
+    into a turn, close to the inside edge line at its middle, wide out of it - keeping `margin`
+    camera heights (plus half the car) from both edge lines. As a driver takes a corner: the turn's
+    radius grows, so a car whose tightest turn is wider than the road's turns still gets round.
+
+    center: the lane's middle ahead (N x 2, X right, Y forward), near to far; left_wall/right_wall:
+    the edge lines where seen (the corridor), else road_width says where they are.
+    The path is the middle moved sideways by a smooth spline (a knot every `knot`), starting at the
+    car. Cost: every point that needs more than `aim` of the car's tightest turn that way (car1
+    turns tighter to the right) - squared, so the sharpest bend is what is cut down; a little for any
+    bend; leaving the lane (margin kept) costs a lot; the far end is pulled toward the middle
+    (end_center: beyond it the road is unknown). warm: the last plan's weights, to start from.
+    Returns (path from the car (M x 2), weights, (distance along it, share of the car's tightest turn
+    needed there) for each point)."""
+    from scipy.optimize import least_squares
+
+    def ahead(line):
+        line = np.asarray(line, float)
+        if len(line) < 2:
+            return line
+        # from the point beside the car onward (a remembered line also runs behind the car)
+        line = line[int(np.argmin(np.hypot(line[:, 0], line[:, 1] - 0.3))):]
+        return line[(np.hypot(line[:, 0], line[:, 1]) >= 0.3) & (line[:, 1] > 0.0)]
+
+    def length(line):
+        return float(np.linalg.norm(np.diff(line, axis=0), axis=1).sum()) if len(line) >= 2 else 0.0
+
+    c = ahead(center)
+    if from_walls:
+        # the middle as far round as an edge line is seen (D71): in a turn the outside edge line is
+        # seen much further round than the middle the corridor makes of both
+        from racer.perception.corridor import _inward
+        for wall, to_right in ((left_wall, True), (right_wall, False)):
+            if wall is None or len(wall) < 4:
+                continue
+            m = ahead(_inward(_resample(np.asarray(wall, float), 0.2), road_width / 2, to_right))
+            if length(m) > length(c) + 1.0:
+                c = m
+    if len(c) < 2:
+        return np.vstack([[0.0, 0.0], center]), None, np.zeros((0, 2))
+    c = _resample(c, spacing)
+    along = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))])
+    keep = along <= horizon
+    c, along = c[keep], along[keep]
+    if len(c) < 8:
+        return np.vstack([[0.0, 0.0], c]), None, np.zeros((0, 2))
+    if extend > 0 and along[-1] < horizon:
+        # beyond what is seen, the road is taken to keep turning as its seen end turns (D71): a turn
+        # that runs out of the picture may be a U-turn, and the way into a U-turn starts wide
+        seg = np.diff(c, axis=0)
+        hd = np.unwrap(np.arctan2(seg[:, 0], seg[:, 1]))
+        n_end = max(int(1.5 / spacing), 3)
+        k_end = (hd[-1] - hd[-n_end]) / max(spacing * (n_end - 1), 1e-6) if len(hd) > n_end else 0.0
+        total = float(hd[-1] - hd[0])
+        if worst and abs(total) > np.radians(30):
+            # the worst case (D71): a turn seen to run out of the picture goes on at its sharpest
+            # bend seen, round to a U-turn - the way into a U-turn must start wide and slow
+            win = max(int(1.0 / spacing), 2)
+            kk = (hd[win:] - hd[:-win]) / (spacing * win)
+            k_w = float(np.max(np.abs(kk))) if len(kk) else abs(k_end)
+            k_end = np.sign(total) * max(k_w, abs(k_end))
+        h0 = float(np.arctan2(*(c[1] - c[0])))
+        h = float(hd[-1])
+        pts = [c[-1]]
+        for _ in range(int(min(extend, horizon - along[-1]) / spacing)):
+            if abs(h - h0) < np.pi:              # no further round than a U-turn
+                h += k_end * spacing
+            pts.append(pts[-1] + spacing * np.array([np.sin(h), np.cos(h)]))
+        if len(pts) > 1:
+            c = np.vstack([c, np.array(pts[1:])])
+        along = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))])
+    d = np.gradient(c, axis=0)
+    t = d / (np.linalg.norm(d, axis=1, keepdims=True) + 1e-12)
+    nrm = np.column_stack([t[:, 1], -t[:, 0]])        # to the right of travel
+    half = road_width / 2
+    dl, dr = _sides(c, t, nrm, walls if walls is not None else [w for w in (left_wall, right_wall) if w is not None],
+                    half, cloud=cloud)
+    # where no edge line is seen beside the middle, it may be nearer than half a lane (the middle
+    # itself is a guess there): the plan keeps closer to the middle on that side
+    dl = np.where(np.isfinite(dl), dl, half * unseen)
+    dr = np.where(np.isfinite(dr), dr, half * unseen)
+    lo = -(dl - car_half - margin)
+    hi = dr - car_half - margin
+    bad = lo > hi
+    mid = (lo + hi) / 2
+    lo, hi = np.where(bad, mid, lo), np.where(bad, mid, hi)
+    knots = np.arange(0.0, along[-1] + knot, knot)
+    B = _bspline2(along, knots)
+    m = len(knots) + 1
+    car = np.array([[0.0, -0.5], [0.0, 0.0]])
+    # the outside of the turns (D71): where the middle bends hard, the plan is pulled to its outside -
+    # a turn that runs out of the picture may be a U-turn, whose widest line is along its outside
+    hd_m = np.unwrap(np.arctan2(t[:, 0], t[:, 1]))
+    k_mid = np.gradient(hd_m) / spacing                        # + = right
+    k_mid = np.convolve(np.pad(k_mid, 4, mode="edge"), np.ones(9) / 9, "valid")
+    o_out = np.where(k_mid > 0, lo, hi)
+    w_out = outside * (np.abs(k_mid) > outside_k)
+
+    def path_of(w):
+        return np.vstack([car, c + nrm * (B @ w)[:, None]])
+
+    def shares(p):
+        seg = np.diff(p, axis=0)
+        ln = np.linalg.norm(seg, axis=1) + 1e-9
+        hd = np.unwrap(np.arctan2(seg[:, 0], seg[:, 1]))
+        k = (hd[4:] - hd[:-4]) / np.convolve(ln, np.ones(4), "valid")[1:]      # + = right
+        return np.abs(k) / np.where(k >= 0, k_right, k_left)
+
+    def residuals(w):
+        p = path_of(w)
+        sh = shares(p)
+        o = B @ w
+        return np.concatenate([np.maximum(sh - aim, 0.0) * 4.0, bend * sh,
+                               (np.maximum(lo - o, 0.0) + np.maximum(o - hi, 0.0)) * 20.0,
+                               middle * o, w_out * (o - o_out), [end_center * o[-1]]])
+
+    lim = float(max(np.max(np.abs(lo)), np.max(np.abs(hi)), 0.05))
+    starts = [np.zeros(m)]
+    if warm is not None:
+        wv = np.interp(np.arange(m), np.arange(len(warm)), warm)
+        starts.insert(0, np.clip(wv, -lim, lim))
+    best = None
+    for x0 in starts:
+        r = least_squares(residuals, x0, bounds=(-lim - 1e-6, lim + 1e-6), method="trf", diff_step=1e-3,
+                          xtol=1e-3, ftol=1e-3, max_nfev=max_nfev)
+        if best is None or r.cost < best.cost:
+            best = r
+    p = path_of(best.x)
+    sh = shares(p)
+    # where along the path each share is (the middle of its 4-segment window), for the speed
+    sp = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]) - 0.5
+    at = sp[2:-2] if len(sp) >= 5 else np.zeros(len(sh))
+    race_shares = np.column_stack([at[:len(sh)], sh]) if len(sh) else np.zeros((0, 2))
+    return p[1:], best.x, race_shares
+
+
+def plan_outer(center: np.ndarray, left_wall, right_wall, road_width: float, car_half: float,
+               margin: float, side_prev: int = 0, turn_min: float = 0.25, look: float = 4.0):
+    """Along the outside of the turn (D71): the edge line on the outside of the turn ahead, moved in
+    by half the car and `margin`. The turn's widest radius is along its outside, and in a turn the
+    camera sees the outside edge line - the inside one leaves the picture first. Right turns: the
+    left edge line; left turns: the right one; on a straight the side of the last turn is kept
+    (the way into the next turn starts wide). Returns (path from the car, side: -1 left wall,
+    +1 right wall, 0 middle)."""
+    from racer.perception.corridor import _inward
+
+    c = np.asarray(center, float)
+    side = side_prev
+    if len(c) >= 4:
+        near = c[np.hypot(c[:, 0], c[:, 1]) <= look]
+        if len(near) >= 4:
+            seg = np.diff(near, axis=0)
+            hd = np.unwrap(np.arctan2(seg[:, 0], seg[:, 1]))
+            turn = float(hd[-1] - hd[0])                       # + = right
+            if abs(turn) >= turn_min:
+                side = -1 if turn > 0 else 1                   # right turn: follow the left wall
+    wall = left_wall if side < 0 else right_wall if side > 0 else None
+    if wall is None or len(wall) < 4:
+        return np.vstack([[0.0, 0.0], c]), side
+    w = np.asarray(wall, float)
+    w = w[int(np.argmin(np.hypot(w[:, 0], w[:, 1] - 0.5))):]
+    w = w[w[:, 1] > -0.3]
+    if len(w) < 4:
+        return np.vstack([[0.0, 0.0], c]), side
+    w = _resample(w, 0.2)
+    shift = min(car_half + margin, 0.5 * road_width)
+    path = _inward(w, shift, to_right=(side < 0))
+    return np.vstack([[0.0, 0.0], path]), side

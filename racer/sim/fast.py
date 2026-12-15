@@ -67,6 +67,7 @@ class FastPerception:
         self.floor_lock = tuple(p.get("floor_lock", (0.2, 0.3)))
         self.rear_axle = float(p.get("rear_axle", 1.125))
         self.wall_keep = float((params or {}).get("corridor_keep", 12)) / 25.7
+        self.wall_ahead = float((params or {}).get("fast_wall_ahead", 8.0))   # study only: how far the truth reaches
 
     def _walls(self, sim, pose, view, sim_cam=None):
         """The two edge lines near the car, as the corridor would report them: the parts the camera
@@ -80,7 +81,7 @@ class FastPerception:
         idx, _, _ = t.locate(np.array([[cx, cy]]))
         n = len(t.center)
         step = t.length / n
-        ids = (idx[0] + np.arange(int(-1.5 / step), int(8.0 / step))) % n
+        ids = (idx[0] + np.arange(int(-1.5 / step), int(self.wall_ahead / step))) % n
         hl = t.half_left[ids] if t.half_left is not None else np.full(len(ids), t.road_width / 2)
         hr = t.half_right[ids] if t.half_right is not None else np.full(len(ids), t.road_width / 2)
         if not hasattr(self, "_wall_seen"):
@@ -101,7 +102,7 @@ class FastPerception:
                 keep = np.ones(len(w), bool)
             known |= keep
             w = w[keep][::3]
-            walls.append(w[(w[:, 1] > -1.5) & (w[:, 1] < 8.0)])
+            walls.append(w[(w[:, 1] > -1.5) & (w[:, 1] < self.wall_ahead)])
         # which is on the left: the one with the smaller x near the car
         walls.sort(key=lambda w: float(w[np.argmin(np.abs(w[:, 1] - 1.0)), 0]) if len(w) else 0.0)
         view.walls = [w for w in walls if len(w) >= 2]
@@ -111,11 +112,16 @@ class FastPerception:
         # also where no dash is in view, D67)
         mid = t.center[ids][known] - np.array([cx, cy])
         mid = np.column_stack([mid @ r, mid @ f])
-        mid = mid[(mid[:, 1] > -0.5) & (mid[:, 1] < 8.0)][::4]
+        mid = mid[(mid[:, 1] > -0.5) & (np.hypot(mid[:, 0], mid[:, 1]) < self.wall_ahead)][::4]
         if len(mid) >= 3:
+            # (no polynomial fit here: the corridor's middle follows any shape, U-turns and S's too)
             d = np.hypot(mid[:, 0], mid[:, 1])
             mid = mid + self.rng.normal(0, 1, mid.shape) * (self.noise * (1 + d / 3))[:, None]
-            view.center, view.confidence = smooth_curve(mid), 0.9
+            if len(mid) >= 5:
+                k = np.ones(3) / 3
+                mid = np.column_stack([np.convolve(np.pad(mid[:, 0], 1, mode="edge"), k, "valid"),
+                                       np.convolve(np.pad(mid[:, 1], 1, mode="edge"), k, "valid")])
+            view.center, view.confidence = mid, 0.9
             view.visible_length = float(np.hypot(*view.center[0]) +
                                         np.linalg.norm(np.diff(view.center, axis=0), axis=1).sum())
         if view.center is not None:

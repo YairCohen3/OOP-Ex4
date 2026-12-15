@@ -35,7 +35,7 @@ import numpy as np
 from ..perception.memory import move_points
 from .methods import (SamplingMPC, corner_setup, speed_profile, steer_feedback, steer_pursuit,
                       steer_stanley, resample)
-from .planner import curvature, plan_path, plan_wide
+from .planner import curvature, plan_outer, plan_path, plan_race, plan_wide
 
 
 @dataclass
@@ -50,6 +50,28 @@ class ControlParams:
     # path in the lane (D38)
     use_planner: bool = False       # measured: no better than the center line yet (D38)
     planner: str = "points"         # "points" (D38) or "wide": smooth sideways shifts (D64)
+    outer_margin: float = 0.2       # outer planner (D71): kept from the outside edge line, besides half the car
+    outer_turn: float = 0.25        # ...a turn of at least this (radians) within outer_look picks the side
+    outer_look: float = 4.0
+    race_margin: float = 0.15       # race planner (D71): camera heights kept from the edge lines (besides half the car)
+    race_horizon: float = 8.0       # ...camera heights of the line planned
+    race_aim: float = 0.6           # ...share of the car's tightest turn the plan uses freely
+    race_end: float = 0.3           # ...pull of the plan's far end toward the middle (the road beyond is unknown)
+    race_nfev: int = 60             # ...work per plan
+    race_extend: float = 4.0        # ...camera heights the road is taken to go on turning beyond what is seen
+    race_center: float = 0.05       # ...pull toward the middle where the turn does not need the room (straights)
+    race_border: bool = True        # ...the board's own edge bounds the lane too (D68)
+    race_unseen: float = 0.75       # ...where no edge line is seen beside the middle: this share of half a lane
+    race_outside: float = 0.0       # ...pull to the outside where the middle bends more than race_outside_k (U-turns)
+    race_outside_k: float = 0.25
+    race_worst: bool = False        # ...a turn running out of the picture goes on round to a U-turn at its sharpest bend
+    speed_on_path: bool = False     # speed from the planned line (D71), not the middle line
+    race_speed: bool = False        # speed from the race line's need (D71): max_speed below...
+    race_fast_below: float = 0.4    # ...this share of the car's tightest turn,
+    race_slow_above: float = 0.85   # ...min_speed above this
+    plan_from: float = 0.0          # steering "plan" (D71): the plan's bend from here along it...
+    plan_len: float = 1.0           # ...over this far (camera heights)
+    plan_gain: float = 0.5          # ...and this share of Pure Pursuit to its end (back onto the plan)
     wide_bend: float = 2.0          # wide planner: weight of bending at all (higher: wider through turns)
     wide_knot: float = 1.0          # wide planner: camera heights between the spline's knots
     wide_horizon: float = 14.0      # wide planner: camera heights of the line planned
@@ -197,12 +219,39 @@ class Command:
     # explanation, for the overlay and the logs
     target: tuple | None = None
     path: np.ndarray | None = None  # planned path in the lane (camera floor coordinates)
+    race_need: float = 0.0          # share of the car's tightest turn the corner-hugging line needs (D71)
     setup: int = 0                  # setting up wide for a turn ahead: +1 right, -1 left (D46)
     clearance: float | None = None  # corridor steering (D67): how near the chosen turn comes to a wall
     turn_deg: float = 0.0
     limit: str = "stopped"
     speed_target: float = 0.0       # camera heights per second
     speed_measured: float | None = None
+
+
+def plan_kappa(path: np.ndarray, start: float, length: float, rear_axle: float, gain: float) -> float:
+    """The curvature to steer to follow a planned path (D71): the path's own bend between `start`
+    and `start + length` along it from the point nearest the car, plus a pull toward it (Pure Pursuit
+    on a point `length` ahead, weighted by `gain`) that brings the car back if beside it."""
+    path = np.asarray(path, float)
+    if len(path) < 3:
+        return 0.0
+    i0 = int(np.argmin(np.hypot(path[:, 0], path[:, 1])))
+    q = path[i0:]
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))])
+    if s[-1] < start + 0.3:
+        return 0.0
+    a, b = np.searchsorted(s, start), np.searchsorted(s, min(start + length, s[-1]))
+    b = max(b, a + 2)
+    b = min(b, len(q) - 1)
+    a = min(a, b - 1)
+    h1 = np.arctan2(*(q[a + 1] - q[a]))
+    h2 = np.arctan2(*(q[b] - q[b - 1]))
+    dh = (h2 - h1 + np.pi) % (2 * np.pi) - np.pi
+    k_ff = dh / max(s[b] - s[a], 1e-3)                      # + = right
+    tx, ty = q[b][0], q[b][1] + rear_axle
+    ld = max(np.hypot(tx, ty), 1e-3)
+    k_pp = 2 * np.sin(np.arctan2(tx, ty)) / ld
+    return float(k_ff + gain * (k_pp - k_ff))
 
 
 def point_at_distance(curve: np.ndarray, dist: float) -> np.ndarray:
@@ -271,6 +320,9 @@ class Controller:
         self.escapes = 0
         self.normal_time = 0.0
         self.wheel = 50.0
+        self.race_w = None                # the corner-hugging plan's last weights (D71)
+        self.race_sh = None               # ...and the share of the car's turn it needs along it
+        self.outer_side = 0               # the wall followed by the "outer" planner (D71)
         self.speed = 0.0                  # Speed % sent
         self.v_est = 0.0                  # the car's speed, from what was sent (D70, active braking)
         self.integral = 0.0 if self.p.feedforward else self.p.start_output
@@ -582,7 +634,25 @@ class Controller:
                 lane = view.road_width if (getattr(view, "road_width", None) and 2.0 < view.road_width < 6.0) \
                     else p.default_lane_width
                 band = max(0.0, lane / 2 - p.car_half_width - p.lane_margin)
-                if p.planner == "wide":
+                if p.planner == "outer":
+                    # along the outside of the turn (D71)
+                    path, self.outer_side = plan_outer(
+                        curve, getattr(view, "left_wall", None), getattr(view, "right_wall", None), lane,
+                        p.car_half_width, p.outer_margin, self.outer_side, p.outer_turn, p.outer_look)
+                elif p.planner == "race":
+                    # the corner-hugging line (D71), between the edge lines the corridor sees
+                    path, self.race_w, race_sh = plan_race(
+                        curve, getattr(view, "left_wall", None), getattr(view, "right_wall", None), lane,
+                        p.car_half_width, p.race_margin, self.kmax["left"], self.kmax["right"],
+                        horizon=p.race_horizon, aim=p.race_aim, end_center=p.race_end, warm=self.race_w,
+                        max_nfev=p.race_nfev, extend=p.race_extend, middle=p.race_center,
+                        walls=list(getattr(view, "walls", None) or []) + ([view.border] if p.race_border and
+                              getattr(view, "border", None) is not None and len(view.border) else []),
+                        unseen=p.race_unseen, outside=p.race_outside, outside_k=p.race_outside_k,
+                        cloud=getattr(view, "line_map", None), worst=p.race_worst)
+                    cmd.race_need = float(race_sh[:, 1].max()) if len(race_sh) else 0.0
+                    self.race_sh = race_sh
+                elif p.planner == "wide":
                     # the widest line through turns tighter than the car can turn (D64)
                     path = plan_wide(curve, band, p.turn_reserve * self.kmax["left"],
                                      p.turn_reserve * self.kmax["right"], center_weight=p.center_weight,
@@ -607,7 +677,12 @@ class Controller:
             L = p.lookahead_base + p.lookahead_time * (v_meas or 0.0)
             target = point_at_distance(path, L)
             kappa = None
-            if p.steering == "stanley":
+            if p.steering == "plan":
+                # follow the plan itself (D71): the plan starts where the car is, as it is heading, so
+                # its own bend just ahead is the turn to make now; and a pull back onto it if the car
+                # (after the video's delay) is beside it
+                kappa = plan_kappa(path, p.plan_from, p.plan_len, p.rear_axle, p.plan_gain)
+            elif p.steering == "stanley":
                 kappa = steer_stanley(path, v_meas, p)
             elif p.steering == "feedback":
                 kappa = steer_feedback(path, v_meas, p)
@@ -634,12 +709,28 @@ class Controller:
             # is in view, and a turn often turns out longer than it looked - so slow down for the
             # line as it is drawn (measured in closed loop: planning speed on the path left the track)
             line_now = self._predict(curve, v_meas, dt)
+            if p.speed_on_path and p.use_planner:
+                line_now = path             # D71: the speed the planned line allows, not the middle's
             if p.speed_mode == "profile":
                 v_target, cmd.limit = speed_profile(np.vstack([[0.0, 0.0], line_now]), v_meas, p,
                                                     self.kmax["left"], self.kmax["right"])
                 cmd.turn_deg = turn_ahead_deg(line_now, L)
             else:
                 v_target, cmd.limit, cmd.turn_deg = self._speed_target(view, line_now, L, v_meas)
+            if p.race_speed and p.use_planner and p.planner == "race":
+                # D71: the corner-hugging line's own need decides the speed - fast while the line
+                # ahead needs little of the car's turn, slow where it needs nearly all of it
+                # each point of the line allows a speed by the share of the car's turn it needs; the
+                # car must be able to slow to it by then (decel_rate), so the nearest tight bend rules
+                sh = getattr(self, "race_sh", None)
+                if sh is not None and len(sh):
+                    f = np.clip((sh[:, 1] - p.race_fast_below) / max(p.race_slow_above - p.race_fast_below, 1e-3),
+                                0.0, 1.0)
+                    v_pt = p.max_speed - (p.max_speed - p.min_speed) * f
+                    d_pt = np.maximum(sh[:, 0] - (v_meas or 0.0) * p.latency, 0.0)
+                    v_now = np.sqrt(v_pt ** 2 + 2.0 * p.decel_rate * d_pt)
+                    v_target = float(min(np.min(v_now), p.max_speed))
+                    cmd.limit = "race" if v_target < p.max_speed - 1e-3 else "race fast"
             if p.fear_speed and cmd.clearance is not None and cmd.clearance < (p.fear_slow or p.fear_soft):
                 v_target, cmd.limit = min(v_target, p.min_speed), "fear"      # near a wall: crawl (D67)
             if p.memory_crawl and getattr(view, "source", "") == "memory" and view.confidence < p.crawl_below:
