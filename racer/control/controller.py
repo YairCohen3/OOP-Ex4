@@ -138,10 +138,15 @@ class ControlParams:
     wall_cross: float = 1000.0      # ...the cost of a plan that crosses an edge line (D69: finite - a hairpin may need it)
     brake_time: float = 0.0         # on a border/floor stop: this long backward at brake_pct (0: off; D69)
     brake_pct: float = 30.0
+    active_brake: float = 0.0       # brake (backward pulses) when this much faster than the target, camera heights/s (D70; 0: off)
+    active_brake_pct: float = 40.0  # ...Speed % backward while braking
+    brake_decel: float = 6.0        # ...how fast that slows the car (camera heights/s^2), for the speed estimate
+    motor_tau: float = 0.8          # s: how fast the car's speed follows the throttle (car1: 0.8)
     border_stop: float = 0.0        # stop when a known board's border is this near straight ahead (0: off; D69)
     border_hard: float = 0.25       # ...nearer the board's border than this is ruled out
     border_any_arc: bool = True     # stop only if no turn (current, full left, full right) keeps off the border (D70)
     corridor_change: float = 0.05   # ...a cost for changing the steering (calm, no back and forth)
+    progress_reach: float = 1.2     # ...progress counted only this far along the road, x the distance driven (D70; 0: off)
     fear_slow: float = 0.0          # ...below this clearance (0: fear_soft)
     fear_speed: bool = True         # ...and the car slows to min_speed while the chosen turn is near a wall
     car_front: float = 0.25         # the car's front, ahead of the camera (camera heights)
@@ -267,6 +272,7 @@ class Controller:
         self.normal_time = 0.0
         self.wheel = 50.0
         self.speed = 0.0                  # Speed % sent
+        self.v_est = 0.0                  # the car's speed, from what was sent (D70, active braking)
         self.integral = 0.0 if self.p.feedforward else self.p.start_output
         self.lost_time = 0.0
         self.last_side = 0.0
@@ -403,6 +409,13 @@ class Controller:
             ex = X[:, :, -1] + p.rear_axle * np.sin(H[:, :, -1])
             ey = Y[:, :, -1] + p.rear_axle * np.cos(H[:, :, -1])
             d2 = (ex[..., None] - line[None, None, :, 0]) ** 2 + (ey[..., None] - line[None, None, :, 1]) ** 2
+            if p.progress_reach > 0:
+                # D70: no credit for "progress" the plan did not drive. In a U-turn the road's far leg
+                # lies one road width beside the near one; the nearest point of the middle line to a
+                # plan that cuts across is on the far leg, far round the road - and cutting across
+                # (over the edge lines, into the next lane) looked like the best plan
+                reach = float(np.hypot(*line[0])) + p.progress_reach * S + 0.5
+                d2 = np.where(sl[None, None, :] <= reach, d2, np.inf)
             j = np.argmin(d2, axis=2)
             off = np.sqrt(np.take_along_axis(d2, j[..., None], axis=2)[..., 0])
             tang = line[np.minimum(j + 1, len(line) - 1)] - line[np.maximum(j - 1, 0)]
@@ -807,10 +820,15 @@ class Controller:
                     wheel_goal, cmd.limit = away, "border turn"
                     speed_goal = min(speed_goal, max(self.moving_pct or 0.0, self.ff_zero))
             self.border_frames = self.border_frames + 1 if near >= 3 else 0
-            if self.border_frames >= p.floor_frames and not self.floor_stopped:
-                self.floor_stopped = p.floor_latch
+            if self.border_frames >= p.floor_frames and not self.floor_stopped and self.escape is None:
                 speed_goal, cmd.limit = 0.0, "border stop"
                 self.speed = 0.0
+                if p.reverse_escape and self.escapes < p.escape_tries:
+                    # D70: as at the floor (D56) - back up, the nose swinging the way it was turning
+                    self.escape = {"phase": "stop", "t": 0.0, "away": 1.0 if self.wheel >= 50.0 else -1.0}
+                    self.escapes += 1
+                else:
+                    self.floor_stopped = p.floor_latch
         else:
             self.border_frames = 0
         if self.floor_stopped:                             # held until G (D59)
@@ -872,6 +890,20 @@ class Controller:
         if self.brake_left > 0:
             self.brake_left -= dt
             cmd.speed = -float(p.brake_pct)
+        # active braking (D70): the motor only coasts down (about 0.8 s), too slow to shed speed before
+        # a turn the camera saw late. Running it backward for a moment brakes. The car's speed is
+        # estimated from what was sent (the camera's speed is not trusted on the real boards, D61)
+        braking = False
+        if p.active_brake > 0 and enabled and self.escape is None and not self.floor_stopped \
+                and self.brake_left <= 0 and cmd.speed >= 0:
+            if self.v_est > cmd.speed_target + p.active_brake and self.v_est > 1.0:
+                cmd.speed, braking = -float(p.active_brake_pct), True
+        if braking:
+            self.v_est = max(0.0, self.v_est - p.brake_decel * dt)
+        elif cmd.speed > 0:
+            self.v_est += (self._v_of(cmd.speed) - self.v_est) * min(1.0, dt / max(p.motor_tau, 1e-3))
+        else:
+            self.v_est += (0.0 - self.v_est) * min(1.0, dt / max(p.motor_tau, 1e-3))
         self.wheel_history.append(cmd.wheel)
         self.speed_history.append(cmd.speed)
         return cmd

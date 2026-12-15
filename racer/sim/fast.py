@@ -87,6 +87,7 @@ class FastPerception:
             self._wall_seen = {1.0: np.full(n, -np.inf), -1.0: np.full(n, -np.inf)}
         now = sim.frame_time
         walls = []
+        known = np.zeros(len(ids), bool)
         for sign, half in ((1.0, hl), (-1.0, hr)):
             world = t.center[ids] + sign * t.normal[ids] * half[:, None]
             pts = world - np.array([cx, cy])
@@ -98,6 +99,7 @@ class FastPerception:
                 keep = (now - self._wall_seen[sign][ids]) <= self.wall_keep
             else:
                 keep = np.ones(len(w), bool)
+            known |= keep
             w = w[keep][::3]
             walls.append(w[(w[:, 1] > -1.5) & (w[:, 1] < 8.0)])
         # which is on the left: the one with the smaller x near the car
@@ -105,6 +107,17 @@ class FastPerception:
         view.walls = [w for w in walls if len(w) >= 2]
         if len(walls) == 2:
             view.left_wall, view.right_wall = walls
+        # the corridor's middle where a wall is known (Perception: the middle replaces the dash line,
+        # also where no dash is in view, D67)
+        mid = t.center[ids][known] - np.array([cx, cy])
+        mid = np.column_stack([mid @ r, mid @ f])
+        mid = mid[(mid[:, 1] > -0.5) & (mid[:, 1] < 8.0)][::4]
+        if len(mid) >= 3:
+            d = np.hypot(mid[:, 0], mid[:, 1])
+            mid = mid + self.rng.normal(0, 1, mid.shape) * (self.noise * (1 + d / 3))[:, None]
+            view.center, view.confidence = smooth_curve(mid), 0.9
+            view.visible_length = float(np.hypot(*view.center[0]) +
+                                        np.linalg.norm(np.diff(view.center, axis=0), axis=1).sum())
         if view.center is not None:
             view.source = "corridor"
 

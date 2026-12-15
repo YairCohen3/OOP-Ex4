@@ -114,11 +114,11 @@ def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float =
 # the board may be; `accept`: what a learned color must look like to count as this board's color.
 COLOR_CLASSES = {
     "pink":  {"ref": (160.0, 160.0, 124.0), "ab_tol": 14.0, "l_drop": 50.0,
-              "accept": lambda L, a, b: a - 128 >= 12 and a - 128 >= abs(b - 128)},
-    "white": {"ref": (180.0, 128.0, 126.0), "ab_tol": 9.0, "l_drop": 55.0,
-              "accept": lambda L, a, b: np.hypot(a - 128, b - 128) <= 10 and L >= 120},
+              "accept": lambda L, a, b: ((a - 128) >= 12) & ((a - 128) >= np.abs(b - 128))},
+    "white": {"ref": (180.0, 128.0, 126.0), "ab_tol": 9.0, "l_drop": 35.0,
+              "accept": lambda L, a, b: (np.hypot(a - 128, b - 128) <= 10) & (L >= 120)},
     "green": {"ref": (150.0, 100.0, 145.0), "ab_tol": 14.0, "l_drop": 50.0,
-              "accept": lambda L, a, b: 128 - a >= 10},
+              "accept": lambda L, a, b: (128 - a) >= 10},
 }
 
 
@@ -128,14 +128,19 @@ def color_class(spec: dict) -> dict:
     return {**base, **{k: spec[k] for k in ("ab_tol", "l_drop") if k in spec}}
 
 
-def board_pixels(lab: np.ndarray, spec: dict, ref=None) -> np.ndarray:
-    """Pixels in the board's own color (kind "color", D70): hue and chroma near the board's color,
-    not much darker than it (shade). Lighter is fine: glare on a board is still the board."""
+def board_pixels(lab: np.ndarray, spec: dict, ref=None, l_now: float | None = None) -> np.ndarray:
+    """Pixels in the board's own color (kind "color", D70). Once the board's color is learned (ref):
+    hue and chroma near it, and not much darker than the board is in this frame (l_now: the camera's
+    exposure wanders) - shade is allowed, glare too. Before: anything of the board's kind of color."""
     cls = color_class(spec)
-    r = np.asarray(ref if ref is not None else cls["ref"], np.float32)
     lab = lab.astype(np.float32)
-    dab = np.hypot(lab[..., 1] - r[1], lab[..., 2] - r[2])
-    return (dab < cls["ab_tol"]) & (lab[..., 0] > r[0] - cls["l_drop"])
+    L, a, b = lab[..., 0], lab[..., 1], lab[..., 2]
+    if ref is None:
+        r = cls["ref"]
+        return cls["accept"](L, a, b) & (L > r[0] - cls["l_drop"] - 20)
+    r = np.asarray(ref, np.float32)
+    dab = np.hypot(a - r[1], b - r[2])
+    return (dab < cls["ab_tol"]) & (L > (r[0] if l_now is None else l_now) - cls["l_drop"])
 
 
 def off_board(region: np.ndarray, valid: np.ndarray, bev, big_area: float = 2.0) -> np.ndarray:
@@ -163,7 +168,17 @@ def board_masks(bev_bgr: np.ndarray, valid: np.ndarray, bev, spec: dict):
     ok = valid > 0
     kind = spec.get("kind", "pink")
     if kind == "color":
-        board = board_pixels(lab, spec, spec.get("_ref"))
+        ref = spec.get("_ref")
+        board = board_pixels(lab, spec, ref)
+        if ref is not None:
+            # this frame's brightness of the board, right in front of the car (exposure wanders)
+            c0, r0 = bev.to_px(np.array([-0.7, 0.7]), np.array([bev.y_near + 1.6, bev.y_near + 0.2]))
+            y0, y1 = int(np.clip(min(r0), 0, L.shape[0] - 1)), int(np.clip(max(r0), 0, L.shape[0] - 1))
+            x0, x1 = int(np.clip(min(c0), 0, L.shape[1] - 1)), int(np.clip(max(c0), 0, L.shape[1] - 1))
+            near = board[y0:y1 + 1, x0:x1 + 1] & (valid[y0:y1 + 1, x0:x1 + 1] > 0)
+            if near.sum() >= 50:
+                l_now = float(np.median(L[y0:y1 + 1, x0:x1 + 1][near]))
+                board = board_pixels(lab, spec, ref, l_now=float(np.clip(l_now, ref[0] - 40, ref[0] + 40)))
     elif kind == "pink":
         board = (a >= spec.get("a_min", 140)) & (L >= spec.get("l_min", 60))
     elif kind == "learn":
