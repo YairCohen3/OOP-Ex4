@@ -1,0 +1,2 @@
+# Board "green" with the race driving style (D73, boards/race.yaml). Drive: run_green_race.cmd
+base: [green, race]

@@ -1,0 +1,2 @@
+# Board "white" with the race driving style (D73, boards/race.yaml). Drive: run_white_race.cmd
+base: [white, race]

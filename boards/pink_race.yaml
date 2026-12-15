@@ -1,0 +1,2 @@
+# Board "pink" with the race driving style (D73, boards/race.yaml). Drive: run_pink_race.cmd
+base: [pink, race]

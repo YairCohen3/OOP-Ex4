@@ -1,0 +1,29 @@
+# The race driving style (D73), not a board: use it through <board>_race.yaml (run_<board>_race.cmd).
+# The corner-hugging line from what the camera sees (D71), steered so the car's body keeps off the edge
+# lines (D67), and a three-point turn where no turn keeps off them (a hairpin tighter than the car's turn):
+# stop, back up a little with the wheel the other way, go on at full lock.
+# Full simulator, clockwise, the pink board's three real shapes (6 x 100 s): 1.83 laps/min, no falls,
+# 1.17 edge-line crossings a minute; random shapes: 16-25 s a lap, none. The default style: 0.75 laps/min.
+control:
+  steering: corridor
+  use_planner: true
+  planner: race
+  race_margin: 0.25
+  race_center: 0.15
+  race_horizon: 12
+  race_nfev: 20
+  race_speed: true
+  speed_on_path: true
+  lookahead_base: 1.0
+  lookahead_time: 0.3
+  latency: 0.2
+  wheel_limit: 50
+  slow_by_wheel: false
+  max_speed: 4.5
+  min_speed: 3.5
+  decel_rate: 2.0
+  line_escape: true
+  line_stop_clear: 0.25
+  reverse_pct: 30      # backward Speed %: watch the first three-point turn on the real car - if it does not move back, raise it
+perception:
+  corridor_keep: 40
