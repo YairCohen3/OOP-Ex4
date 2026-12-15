@@ -209,6 +209,10 @@ class ControlParams:
     reverse_time: float = 1.5       # s backing up, at most
     escape_out_time: float = 1.5    # s driving away at full lock, at a crawl, after backing up
     escape_tries: int = 4           # then it stays stopped
+    line_escape: bool = False       # D73: three-point turn before an edge line no turn avoids
+    line_stop_clear: float = 0.12   # ...the chosen turn's clearance (ch) that stops the car
+    line_back_time: float = 0.7     # ...s backing up with the wheel the other way
+    line_out_min: float = 0.5       # ...s at full lock after it, at least
     turn_latch: bool = False        # in a turn, only a steady seen line may steer the other way (D50: measured, worse)
     turn_hold: bool = False         # keep a hard turn while the line is not well seen (D64)
     hold_from: float = 30.0         # Wheel % away from straight that counts as a hard turn
@@ -339,6 +343,7 @@ class Controller:
         self.escape = None                # the reverse maneuver in progress (D56)
         self.floor_stopped = False        # a floor stop, held until G (D59)
         self.escapes = 0
+        self.escapes_line = 0
         self.normal_time = 0.0
         self.wheel = 50.0
         self.race_w = None                # the corner-hugging plan's last weights (D71)
@@ -582,11 +587,20 @@ class Controller:
             return self.wheel, 0.0
         if e["phase"] == "back":
             cmd.limit = "escape: back"
-            if e["t"] > p.reverse_time or (e["t"] > 0.6 and ahead < p.floor_slow):
+            if e["t"] > e.get("back", p.reverse_time) or (not e.get("line") and e["t"] > 0.6 and ahead < p.floor_slow):
                 e["phase"], e["t"] = "out", 0.0
                 self.speed = 0.0
             return 50.0 - 50.0 * away, -p.reverse_pct
         cmd.limit = "escape: out"                                    # driving away
+        if e.get("line"):
+            # after a three-point turn's backing up: on at full lock, at a crawl, until the turn
+            # chosen ahead keeps off the lines again (the usual steering then takes over)
+            if e["t"] > p.line_out_min and (cmd.clearance is None or cmd.clearance > p.line_stop_clear + 0.2):
+                self.escape = None
+            elif e["t"] > p.escape_out_time:
+                self.escape = None
+            crawl = max(self.moving_pct or 0.0, self.ff_zero + p.recovery_margin)
+            return 50.0 + 50.0 * away, crawl
         if ahead >= p.floor_stop:                                    # the border again: start over
             self.escape = None
             return self.wheel, 0.0
@@ -943,6 +957,20 @@ class Controller:
                     self.floor_stopped = p.floor_latch
         else:
             self.border_frames = 0
+        if p.line_escape and self.escape is None and not self.floor_stopped and has_line \
+                and cmd.clearance is not None and cmd.clearance < p.line_stop_clear \
+                and self.escapes_line < p.escape_tries:
+            # D73: an edge line close ahead and no turn keeps off it (a hairpin tighter than the
+            # car's turn): stop, back up with the wheel the other way, and go on at full lock - a
+            # three-point turn, instead of driving over the line
+            side = 1.0 if self.wheel >= 50.0 else -1.0
+            self.escape = {"phase": "stop", "t": 0.0, "away": side, "back": p.line_back_time, "line": True}
+            self.escapes_line += 1
+            self.speed = 0.0
+            if p.brake_time > 0 and self.v_est > 0.5:
+                self.brake_left = p.brake_time      # stop where it is: a pulse backward (D69)
+        if self.escape is None and cmd.clearance is not None and cmd.clearance > p.line_stop_clear + 0.3:
+            self.escapes_line = 0
         if self.floor_stopped:                             # held until G (D59)
             wheel_goal, speed_goal, cmd.limit = self.wheel, 0.0, "floor stop"
         elif self.escape is not None:
@@ -987,6 +1015,8 @@ class Controller:
             wheel_goal = self.wheel + a * (wheel_goal - self.wheel)
         self.wheel += float(np.clip(wheel_goal - self.wheel, -p.wheel_rate * dt, p.wheel_rate * dt))
         self.speed += float(np.clip(speed_goal - self.speed, -p.decel * dt, p.accel * dt))
+        if self.escape is not None and self.escape.get("line") and enabled:
+            self.speed = float(speed_goal)          # D73: a three-point turn's moves are not ramped
         if not enabled or (not has_line and self.lost_time >= p.lost_timeout + p.recovery_time):
             self.speed = 0.0
             if not enabled:
