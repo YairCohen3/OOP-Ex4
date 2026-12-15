@@ -27,6 +27,7 @@ from ..camera import CameraModel
 from ..perception.centerline import smooth_curve
 from ..perception.memory import LineMemory
 from ..perception.perception import RoadView
+from ..control.lap_map import make_controller
 
 
 TICK = 0.01        # s: the loop checks for a new frame this often (physics runs finer inside)
@@ -329,7 +330,7 @@ def run_fast(cfg: dict, track, seed: int = 0, duration: float = 30.0, params: di
         sim.reset(int(start.get("index", 0)) % len(track.center), float(start.get("offset", 0.0)))
         sim.turn(np.radians(start.get("heading_deg", 0.0)))
     per = FastPerception(cam, track, {**cfg.get("perception", {}), **(perception_params or {})}, seed=seed)
-    ctrl = Controller(ControlParams.from_dict(params if params is not None else cfg.get("control")))
+    ctrl = make_controller(params if params is not None else cfg.get("control"))
     tick = TICK
     last = None
     back_at = None                      # for start scenarios: when the car was back on the track

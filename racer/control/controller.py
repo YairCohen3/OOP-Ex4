@@ -50,6 +50,27 @@ class ControlParams:
     # path in the lane (D38)
     use_planner: bool = False       # measured: no better than the center line yet (D38)
     planner: str = "points"         # "points" (D38) or "wide": smooth sideways shifts (D64)
+    lap_map: bool = False           # D72: lap 1 maps the road, then the race line worked out on the map
+    map_steering: str = "pursuit"   # ...how the race line is followed
+    map_max_speed: float = 4.5      # ...speeds on it (camera heights/s)
+    map_min_speed: float = 2.5
+    map_lookahead: float = 1.2
+    map_lookahead_time: float = 0.25
+    map_min_lap: float = 30.0       # ...no lap is shorter than this (camera heights)
+    map_delay: float = 0.19         # ...the video's delay: the middle seen belongs to where the car was then
+    map_step_xy: float = 0.15       # ...the most one picture may move the pose on the map (ch)
+    map_step_h: float = 0.04        # ...and turn it (rad)
+    map_path: str = "hybrid"         # ...racing: 'map' (the race line by the pose) or 'hybrid' (laid on the middle seen)
+    map_live: float = 2.0           # ...hybrid: how far the middle seen is used (ch)
+    map_recover_after: float = 1.0  # ...racing stopped this long (s): the usual controller takes over
+    map_recover_drive: float = 1.5  # ...until it has driven on this long (s)
+    map_latency: float = 0.05       # ...racing: the pose is already brought to now; only the wheel's own lag is left
+    map_margin: float = 0.12        # ...race line: kept from the edge lines, besides half the car
+    map_aim: float = 0.6            # ...share of the car's tightest turn used freely
+    map_correct: float = 0.5        # ...how much of the fit of the middle seen onto the map is taken, per frame
+    map_fit_ok: float = 0.6         # ...a fit worse than this (camera heights, rms) is not taken
+    map_seen: float = 3.0           # ...the middle seen this far ahead is laid onto the map
+    map_horizon: float = 8.0        # ...race line handed to the follower this far ahead
     outer_margin: float = 0.2       # outer planner (D71): kept from the outside edge line, besides half the car
     outer_turn: float = 0.25        # ...a turn of at least this (radians) within outer_look picks the side
     outer_look: float = 4.0

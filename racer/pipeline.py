@@ -13,6 +13,7 @@ import numpy as np
 
 from .config import load_profile
 from .control import ControlParams, Controller
+from .control.lap_map import make_controller
 from .overlay import draw_overlay
 from .perception import Perception
 from .recorder import Recorder
@@ -25,7 +26,7 @@ def run_video(path: str, cfg: dict, show: bool | None = None, record: bool = Tru
     src = VideoFileSource(path)
     cam = load_profile(cfg.get("camera_profile", "auto"), *src.size)
     perception = Perception(cam, cfg.get("perception"))
-    controller = Controller(ControlParams.from_dict(cfg.get("control")))
+    controller = make_controller(cfg.get("control"))
     show = cfg.get("show_window", True) if show is None else show
     debug = cfg.get("debug_overlay", True)
     rec = Recorder(cfg.get("recordings_folder", "runs"), src.fps, name=_stem(path)) if record else None
@@ -123,7 +124,7 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
         car, fx, cam_err = CarParams.from_dict(sim_cfg.get("car")), Effects(), (0.0, 0.0)
     sim = Simulator(track, cam, car, fx, fps=fps, seed=seed, camera_error=cam_err)
     perception = Perception(cam, cfg.get("perception"))
-    controller = Controller(ControlParams.from_dict(params if params is not None else cfg.get("control")))
+    controller = make_controller(params if params is not None else cfg.get("control"))
     show = cfg.get("show_window", True) if show is None else show
     debug = cfg.get("debug_overlay", False)
     rec = Recorder(cfg.get("recordings_folder", "runs"), sim.fps, name=f"sim_{track.name}") if record else None
@@ -242,7 +243,7 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
     link.start()
     cam = load_profile(cfg.get("camera_profile", "auto"), *src.size)
     perception = Perception(cam, cfg.get("perception"))
-    controller = Controller(ControlParams.from_dict(cfg.get("control")))
+    controller = make_controller(cfg.get("control"))
     drive = None
     if mode == "calibrate":
         from .car_calibration import CalibrationDrive
