@@ -6,8 +6,9 @@ base: [pink, race]
 # turns it can't make" is ticked - in the simulator, without them the car left the road at the
 # first U-turn in every run; with them, at this speed, 3 of 3 runs drove 1.1-1.5 laps clean.
 control:
-  min_speed: 2.0
-  max_speed: 2.5
+  min_speed: 1.0         # 18 December: as slow as the car drives steadily - 11-12% throttle,
+  max_speed: 1.2         # about 3.5 cm/s (was 2.0-2.5: 18%, 8 cm/s)
+  reverse_pct: 16        # backing up (when ticked) slowly too (was 30)
   line_escape: false
 perception:
   corridor_only: true
