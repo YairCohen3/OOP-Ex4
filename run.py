@@ -60,9 +60,8 @@ def main(argv=None) -> int:
     c.add_argument("--no-record", action="store_true", help="do not save the run")
     c.add_argument("--debug", action="store_true", help="show the bird's-eye view and status text")
 
-    w = sub.add_parser("web", help="drive the real car from a web page (and film it from above with a phone)")
-    w.add_argument("--port", type=int, default=8000, help="the page on this laptop (default 8000)")
-    w.add_argument("--https-port", type=int, default=8443, help="the phone's page, https (default 8443)")
+    w = sub.add_parser("web", help="drive the real car from a web page on this laptop")
+    w.add_argument("--port", type=int, default=8000, help="the page's port (default 8000)")
     w.add_argument("--dry-run", action="store_true", help="send nothing to the car")
     w.add_argument("--video", default=None, help="a recorded video instead of the car's stream (implies --dry-run)")
     w.add_argument("--profile", default=None, help="camera profile file (default: auto)")
@@ -120,7 +119,7 @@ def main(argv=None) -> int:
             cfg["camera_profile"] = args.profile
         if args.debug:
             cfg["debug_overlay"] = True
-        serve(cfg, board=args.board, port=args.port, https_port=args.https_port,
+        serve(cfg, board=args.board, port=args.port,
               dry_run=args.dry_run or bool(args.video), video=args.video, open_browser=not args.no_browser)
         return 0
     if args.mode == "car":

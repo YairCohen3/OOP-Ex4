@@ -3,5 +3,4 @@ numpy>=1.24
 scipy>=1.10
 PyYAML>=6.0
 Flask>=3.0
-cryptography>=41  # the https certificate for the phone page
 pytest>=7.0

@@ -1,13 +1,14 @@
-// The driver's page: the car's camera, the instruments, GO / STOP, and a heartbeat that keeps the
+// The driver's page: the car's camera, the instruments, Go / Stop, and a heartbeat that keeps the
 // car allowed to drive (the car stops 1.5 s after this page stops answering).
 "use strict";
 const $ = (id) => document.getElementById(id);
 const SPEED_MAX = 16;          // cm/s at the end of the speedometer
 const ARC_FROM = -120, ARC_TO = 120;
 const WHEELBASE_PX = 58;       // the front-wheels widget: front axle to rear axle
-let info = {};
-let active = false;            // a session is running
+let boards = [];
+let connected = false;         // a session is running (connecting, stopped or driving)
 let lastEventTime = 0;
+let state = "idle";
 
 // --- the speedometer's face ------------------------------------------------------------------
 function polar(deg, r) {
@@ -15,7 +16,6 @@ function polar(deg, r) {
   return [120 + r * Math.cos(a), 120 + r * Math.sin(a)];
 }
 function buildSpeedo() {
-  const g = $("speedo-ticks");
   let html = "";
   for (let v = 0; v <= SPEED_MAX; v += 1) {
     const deg = ARC_FROM + (ARC_TO - ARC_FROM) * v / SPEED_MAX;
@@ -28,172 +28,211 @@ function buildSpeedo() {
       html += `<text x="${tx}" y="${ty}">${v}</text>`;
     }
   }
-  g.innerHTML = html;
+  $("speedo-ticks").innerHTML = html;
 }
 function arcPath(toDeg) {
   const [x1, y1] = polar(ARC_FROM, 104);
   const [x2, y2] = polar(toDeg, 104);
-  const large = toDeg - ARC_FROM > 180 ? 1 : 0;
-  return `M${x1} ${y1} A104 104 0 ${large} 1 ${x2} ${y2}`;
+  return `M${x1} ${y1} A104 104 0 ${toDeg - ARC_FROM > 180 ? 1 : 0} 1 ${x2} ${y2}`;
 }
 
-// --- talking to the laptop's program ---------------------------------------------------------
+// --- talking to the program on this laptop ------------------------------------------------------
 async function post(url, body) {
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-  return r.json().catch(() => ({}));
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    return await r.json();
+  } catch (e) {
+    return { ok: false, error: "The program on this laptop is not answering. Is its window still open?" };
+  }
 }
 const key = (k) => post("/api/key", { key: k });
 
 // The heartbeat runs in a worker: a page's own timers slow down when its tab is in the background.
-const beat = new Worker(URL.createObjectURL(new Blob([
+new Worker(URL.createObjectURL(new Blob([
   `setInterval(() => fetch("${location.origin}/api/heartbeat", {method: "POST"}).catch(() => {}), 300);`
 ], { type: "text/javascript" })));
 
 async function loadInfo() {
-  info = await (await fetch("/api/info")).json();
-  const sel = $("board");
-  sel.innerHTML = info.boards.filter((b) => !b.endsWith("_race") && b !== "race")
-    .concat(info.boards.filter((b) => b.endsWith("_race") || b === "race"))
-    .map((b) => `<option ${b === info.board ? "selected" : ""}>${b}</option>`).join("");
-  $("phone-urls").innerHTML = (info.ips.length ? info.ips : ["<כתובת המחשב>"])
-    .map((ip) => `<li>https://${ip}:${info.https_port}/phone</li>`).join("");
-  if (info.dry_run || info.video) {
-    $("state-text").textContent = info.video ? "ניסיון על סרטון" : "ניסיון בלי לשלוח לרכב";
-  }
+  const info = await (await fetch("/api/info")).json();
+  boards = info.boards;
+  $("boards").innerHTML = boards.map((b) =>
+    `<label><input type="radio" name="board" value="${b.id}" ${b.id === info.board ? "checked" : ""}>` +
+    `<span><i class="swatch swatch-${b.id}"></i>${b.name}</span></label>`).join("");
+  $("trial").hidden = !info.trial;
 }
+const picked = (name) => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
+const boardOf = (id) => boards.find((b) => b.id === id) || { name: id || "board", direction: "clockwise" };
 
 $("setup").addEventListener("submit", async (e) => {
   e.preventDefault();
-  $("btn-start").disabled = true;
-  const r = await post("/api/session", { board: $("board").value, mode: $("mode").value, duration: $("duration").value });
-  if (!r.ok) { $("btn-start").disabled = false; addLocalEvent("error", r.error || "הסשן לא התחיל"); }
+  $("btn-connect").disabled = true;
+  const r = await post("/api/session", { board: picked("board"), mode: picked("mode"), duration: picked("dur") });
+  if (!r.ok) {
+    $("btn-connect").disabled = false;
+    addEvent("error", r.error || "Couldn't connect.");
+    return;
+  }
   $("fpv").src = "/stream.mjpg?" + Date.now();
 });
 $("btn-go").onclick = () => key("g");
 $("btn-stop").onclick = () => key("space");
-$("btn-end").onclick = () => key("q");
+$("btn-finish").onclick = () => key("q");
+$("btn-folder").onclick = async () => {
+  const r = await post("/api/open-folder");
+  if (!r.ok) addEvent("error", "Couldn't open the folder: " + (r.error || ""));
+};
 
-const MANUAL = { w: "w", s: "s", a: "a", d: "d", x: "x", c: "c" };
+const MANUAL = new Set(["w", "a", "s", "d", "x", "c"]);
 document.addEventListener("keydown", (e) => {
-  if (e.target.matches("input, select") || e.repeat && e.key !== " ") return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === " ") { e.preventDefault(); if (active) key("space"); return; }
-  if (!active) return;
+  if (k === " ") {                         // Space always stops, wherever the focus is
+    e.preventDefault();
+    if (connected) key("space");
+    return;
+  }
+  if (!connected || e.repeat) return;
   if (k === "g") key("g");
   else if (k === "q" || k === "escape") key("q");
-  else if ($("mode").value === "manual" && MANUAL[k]) key(MANUAL[k]);
+  else if (picked("mode") === "manual" && MANUAL.has(k)) key(k);
 });
 
-// --- drawing what came --------------------------------------------------------------------
-function setMeter(id, valId, v, full, warn, bad) {
-  const bar = $(id);
-  if (v === null || v === undefined) { bar.style.width = "0"; $(valId).textContent = "—"; return; }
-  bar.style.width = Math.max(0, Math.min(1, v / full)) * 100 + "%";
-  bar.dataset.level = v < bad ? "bad" : v < warn ? "warn" : "ok";
-  $(valId).textContent = (v * 3.2).toFixed(1) + " ס״מ";
-}
-// How much of the way the car is turning is floor, not board (0 = all board).
-function setFloor(v) {
-  const bar = $("m-floor");
-  if (v === null || v === undefined) { bar.style.width = "0"; $("v-floor").textContent = "—"; return; }
-  bar.style.width = Math.min(1, v) * 100 + "%";
-  bar.dataset.level = v > 0.3 ? "bad" : v > 0.1 ? "warn" : "ok";
-  $("v-floor").textContent = Math.round(v * 100) + "%";
-}
-
-const LIMITS = {
-  "floor stop": "שפת הלוח לפניו: עצר", "border stop": "שפת הלוח לפניו: עצר",
-  "lost line": "לא רואה את הדרך", "lane_switch": "עבר נתיב",
+// --- drawing what came ---------------------------------------------------------------------
+const STATE_TEXT = {
+  idle: "Not connected", connecting: "Connecting to the car…", stopped: "Connected, stopped",
+  driving: "Driving", error: "Problem",
 };
-const STATE_TEXT = { idle: "אין סשן", stopped: "עומד, מחכה ל-G", driving: "נוסע" };
+const LIMITS = {
+  "floor stop": "Stopped: the board's edge is ahead", "border stop": "Stopped: the board's edge is ahead",
+  "lost line": "Can't see the road", "lane_switch": "Changed lane",
+};
+
+function guide(s) {
+  const b = boardOf((s.session && s.session.board) || picked("board"));
+  switch (s.state) {
+    case "connecting": return ["Connecting to the car…", "This takes a few seconds."];
+    case "stopped": return [`Place the car on the ${b.name.toLowerCase()}, facing ${b.direction}.`,
+      `Then press Go. ${s.mode === "manual" ? "Drive with W A S D." : "It drives by itself; Space stops it."}`];
+    case "error": return ["Something went wrong.", s.error || "See the list below."];
+    case "driving": return null;
+    default: return ["Choose a board below and press Connect.", "The car won't move until you press Go."];
+  }
+}
 
 function draw(s) {
-  active = s.state === "driving" || s.state === "stopped";
-  $("state").dataset.state = s.state || "idle";
-  $("state-text").textContent = STATE_TEXT[s.state] || s.state;
-  $("btn-start").disabled = active;
-  $("btn-go").disabled = !active || s.state === "driving";
-  $("btn-stop").disabled = !active;
-  $("btn-end").disabled = !active;
-  $("screen-empty").hidden = active;
-  $("manual-help").hidden = !(active && s.mode === "manual");
-  $("f-board").textContent = (s.session && s.session.board) || $("board").value || "—";
-  $("f-time").textContent = (s.run_time || 0).toFixed(1);
-  $("f-fps").textContent = (s.fps || 0).toFixed(0);
-  const ph = $("f-phone");
-  ph.dataset.on = s.phone_alive ? "1" : "0";
-  ph.querySelector("b").textContent = !s.phone_alive ? "לא מחובר" :
-    ({ recording: "מצלם", uploading: "שולח סרטון", saved: "הסרטון נשמר" }[s.phone] || "מחובר")
-    + (s.phone_pages > 1 ? ` (${s.phone_pages} דפים פתוחים)` : "");
+  state = s.state || "idle";
+  connected = ["connecting", "stopped", "driving"].includes(state);
+  $("state").dataset.state = state;
+  $("state-text").textContent = STATE_TEXT[state] || state;
 
-  const v = s.state === "driving" ? (s.speed_cm_s || 0) : 0;
+  $("setup").hidden = connected;
+  $("drive").hidden = !connected;
+  $("btn-connect").disabled = connected;
+  $("btn-go").disabled = state !== "stopped";
+  $("btn-stop").disabled = state !== "driving";
+  $("manual-help").hidden = !(connected && s.mode === "manual");
+
+  const g = guide(s);
+  $("guide").hidden = !g;
+  $("guide").dataset.kind = state;
+  if (g) { $("guide-title").textContent = g[0]; $("guide-text").textContent = g[1]; }
+  $("fpv").classList.toggle("dim", state !== "driving");
+
+  const t = s.run_time || 0;
+  $("f-time").textContent = t.toFixed(1) + " s";
+  const dur = s.session && s.session.duration;
+  $("f-left-wrap").hidden = !(connected && dur);
+  if (dur) $("f-left").textContent = Math.max(0, dur - t).toFixed(0) + " s";
+
+  const live = state === "driving" || state === "stopped";
+  const v = state === "driving" ? (s.speed_cm_s || 0) : 0;
   const deg = ARC_FROM + (ARC_TO - ARC_FROM) * Math.min(v, SPEED_MAX) / SPEED_MAX;
   $("needle").style.transform = `rotate(${deg}deg)`;
   $("speedo-arc").setAttribute("d", v > 0.05 ? arcPath(deg) : "");
   $("speed-num").textContent = v.toFixed(1);
-  $("throttle").textContent = Math.round(Math.abs(s.speed || 0));
-  if (s.limits && s.limits.speed_cap !== undefined) $("cap").textContent = Math.round(s.limits.speed_cap);
+  $("throttle").textContent = live ? Math.round(Math.abs(s.speed || 0)) : 0;
 
-  const wheel = s.wheel ?? 50;
+  const wheel = live ? (s.wheel ?? 50) : 50;
   $("wheel").style.transform = `rotate(${(wheel - 50) / 50 * 135}deg)`;
-  $("wheel-pct").textContent = Math.round(wheel);
-  const sd = s.steer_deg || 0;
-  $("steer-deg").textContent = (sd > 0 ? "ימינה " : sd < 0 ? "שמאלה " : "") + Math.abs(sd).toFixed(1);
+  const sd = live ? (s.steer_deg || 0) : 0;
+  $("steer-deg").textContent = Math.abs(sd) < 0.5 ? "Straight" : `${Math.abs(sd).toFixed(0)}° ${sd > 0 ? "right" : "left"}`;
   $("fl").style.transform = $("fr").style.transform = `rotate(${sd}deg)`;
   drawPath(sd);
 
-  setMeter("m-clear", "v-clear", s.clearance, 1.5, 0.6, 0.3);
-  setFloor(s.floor);
+  meter("m-clear", "v-clear", live ? s.clearance : null, (x) => Math.min(1, x / 1.5),
+    (x) => x < 0.3 ? "bad" : x < 0.6 ? "warn" : "ok", (x) => (x * 3.2).toFixed(1) + " cm");
+  meter("m-floor", "v-floor", live ? s.floor : null, (x) => Math.min(1, x),
+    (x) => x > 0.3 ? "bad" : x > 0.1 ? "warn" : "ok", (x) => Math.round(x * 100) + "%");
   $("r-limit").textContent = s.limit || "—";
   $("r-source").textContent = s.source || "—";
   $("r-walls").textContent = s.walls ?? "—";
+  $("r-fps").textContent = s.fps ? s.fps.toFixed(0) : "—";
   $("r-lost").textContent = s.lost_frames ?? 0;
-  const lim = $("limit");
+  $("r-cmd").textContent = s.wheel !== undefined ? `${Math.round(s.wheel)}% / ${Math.round(s.speed || 0)}%` : "—";
+
   const msg = LIMITS[s.limit];
-  lim.hidden = !(active && msg);
-  if (msg) lim.textContent = msg;
-  $("folder").textContent = s.folder || "—";
+  $("limit").hidden = !(connected && msg);
+  if (msg) $("limit").textContent = msg;
+
+  $("folder").textContent = s.folder || "A folder is made for each run when you connect.";
+  $("btn-folder").disabled = !s.folder;
   drawEvents(s.events || []);
+}
+
+function meter(barId, valId, v, fill, level, text) {
+  const bar = $(barId);
+  if (v === null || v === undefined) { bar.style.width = "0"; $(valId).textContent = "—"; return; }
+  bar.style.width = fill(v) * 100 + "%";
+  bar.dataset.level = level(v);
+  $(valId).textContent = text(v);
 }
 
 // The path the front wheels point along: a circle through the rear axle (the bicycle model).
 function drawPath(deg) {
   const rear = [60, 119], front = [60, 61];
   const el = $("path-arc");
-  if (Math.abs(deg) < 0.5) { el.setAttribute("d", `M60 61 L60 0`); return; }
+  if (Math.abs(deg) < 0.5) { el.setAttribute("d", "M60 61 L60 0"); return; }
   const R = WHEELBASE_PX / Math.tan(Math.abs(deg) * Math.PI / 180);
   const side = deg > 0 ? 1 : -1;
   const cx = rear[0] + side * R, cy = rear[1];
-  const sweep = Math.min(1.6, 70 / R);                       // how much of the circle to draw
-  const a0 = Math.atan2(front[1] - cy, front[0] - cx);
-  const a1 = a0 + side * sweep;
   const r0 = Math.hypot(front[0] - cx, front[1] - cy);
+  const a1 = Math.atan2(front[1] - cy, front[0] - cx) + side * Math.min(1.6, 70 / R);
   el.setAttribute("d", `M${front[0]} ${front[1]} A${r0} ${r0} 0 0 ${side > 0 ? 1 : 0} ${cx + r0 * Math.cos(a1)} ${cy + r0 * Math.sin(a1)}`);
 }
 
-const EVENT_TEXT = { go: "סע", stop: "עצר", end: "סוף", session: "סשן חדש", phone: "טלפון", error: "שגיאה", "run folder": "תיקייה" };
+const EVENT_TEXT = { go: "Go", stop: "Stopped", end: "Run over", session: "Connected", error: "Problem" };
+const STOP_TEXT = {
+  "the board's border is ahead": "the board's edge was ahead",
+  "the web page stopped answering": "this page stopped answering",
+  "SPACE": "you pressed Stop",
+};
 function drawEvents(events) {
-  const list = $("events");
   for (const e of events) {
-    if (e.time <= lastEventTime) continue;
+    if (e.time <= lastEventTime || e.kind === "run folder") continue;
     lastEventTime = e.time;
-    addLocalEvent(e.kind, e.text, e.time);
+    addEvent(e.kind, STOP_TEXT[e.text] || e.text, e.time);
   }
 }
-function addLocalEvent(kind, text, t) {
+function addEvent(kind, text, t) {
+  const list = $("events");
+  const empty = list.querySelector(".empty");
+  if (empty) empty.remove();
   const li = document.createElement("li");
   li.dataset.kind = kind;
-  const time = new Date((t || Date.now() / 1000) * 1000).toLocaleTimeString("he-IL");
-  li.innerHTML = `<time></time><span></span>`;
-  li.querySelector("time").textContent = time;
-  li.querySelector("span").textContent = (EVENT_TEXT[kind] || kind) + (text ? ": " + text : "");
-  $("events").prepend(li);
+  li.innerHTML = "<time></time><span></span>";
+  li.querySelector("time").textContent = new Date((t || Date.now() / 1000) * 1000).toLocaleTimeString("en-GB");
+  const label = EVENT_TEXT[kind] || kind;
+  li.querySelector("span").textContent = text ? `${label}: ${text}` : label;
+  list.prepend(li);
 }
 
 function listen() {
   const es = new EventSource("/events");
   es.onmessage = (m) => draw(JSON.parse(m.data));
-  es.onerror = () => { $("state").dataset.state = "error"; $("state-text").textContent = "אין קשר לתוכנה במחשב"; };
+  es.onerror = () => {
+    $("state").dataset.state = "error";
+    $("state-text").textContent = "The program on this laptop is not answering";
+  };
 }
 
 buildSpeedo();

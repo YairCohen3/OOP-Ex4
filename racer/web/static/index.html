@@ -1,84 +1,97 @@
 <!DOCTYPE html>
-<html lang="he" dir="rtl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Amazing Race · עמדת נהיגה</title>
+<title>Amazing Race</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header class="bar">
   <div class="brand">
     <svg viewBox="0 0 40 24" class="brand-mark" aria-hidden="true"><path d="M3 18 Q8 4 20 6 T37 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="4 3"/><circle cx="37" cy="18" r="3" fill="var(--red)"/></svg>
-    <span>Amazing Race</span><small>car1</small>
+    <span>Amazing Race</span>
   </div>
-  <div class="state" id="state" data-state="idle"><i></i><span id="state-text">אין סשן</span></div>
+  <div class="state" id="state" data-state="idle" role="status" aria-live="polite"><i></i><span id="state-text">Not connected</span></div>
+  <span class="trial" id="trial" hidden>Trial on a recorded video: nothing is sent to the car</span>
   <div class="facts">
-    <span>לוח <b id="f-board">—</b></span>
-    <span>זמן <b id="f-time">0.0</b> ש׳</span>
-    <span>פריימים <b id="f-fps">0</b>/ש׳</span>
-    <span id="f-phone" data-on="0">טלפון <b>לא מחובר</b></span>
+    <span>Driving time <b id="f-time">0.0 s</b></span>
+    <span id="f-left-wrap" hidden>Time left <b id="f-left">—</b></span>
   </div>
 </header>
 
 <main class="cockpit">
   <section class="view">
     <div class="screen">
-      <img id="fpv" alt="מצלמת הרכב עם שכבת הסימולציה">
-      <div class="screen-empty" id="screen-empty">
-        <p>התמונה מהרכב תופיע כאן.</p>
-        <p class="muted">בחר לוח למטה ולחץ "התחל סשן". הרכב לא זז עד שתלחץ GO.</p>
+      <img id="fpv" alt="The car's camera, with what the program sees drawn on it">
+      <div class="guide" id="guide">
+        <p id="guide-title">Choose a board below and press Connect.</p>
+        <p id="guide-text" class="muted">The car won't move until you press Go.</p>
       </div>
       <div class="limit" id="limit" hidden></div>
     </div>
 
     <div class="controls">
       <form class="setup" id="setup">
-        <label>לוח<select id="board"></select></label>
-        <label>מצב<select id="mode">
-          <option value="auto">נהיגה אוטונומית</option>
-          <option value="manual">נהיגה ידנית</option>
-          <option value="calibrate">נסיעת כיול</option>
-        </select></label>
-        <label>הגבלת זמן<span class="with-unit"><input id="duration" type="number" min="0" step="5" value="60"><em>ש׳</em></span></label>
-        <button type="submit" class="btn btn-start" id="btn-start">התחל סשן</button>
+        <fieldset>
+          <legend>Board</legend>
+          <div class="seg" id="boards"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Time limit</legend>
+          <div class="seg" id="durations">
+            <label><input type="radio" name="dur" value="30"><span>30 s</span></label>
+            <label><input type="radio" name="dur" value="60" checked><span>1 min</span></label>
+            <label><input type="radio" name="dur" value="120"><span>2 min</span></label>
+            <label><input type="radio" name="dur" value="0"><span>None</span></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Driving</legend>
+          <div class="seg">
+            <label><input type="radio" name="mode" value="auto" checked><span>Self-driving</span></label>
+            <label><input type="radio" name="mode" value="manual"><span>Manual</span></label>
+          </div>
+        </fieldset>
+        <button type="submit" class="btn btn-connect" id="btn-connect">Connect to the car</button>
       </form>
-      <div class="drive">
-        <button class="btn btn-go" id="btn-go" disabled><kbd>G</kbd>סע</button>
-        <button class="btn btn-stop" id="btn-stop" disabled><kbd>רווח</kbd>עצור</button>
-        <button class="btn btn-end" id="btn-end" disabled><kbd>Q</kbd>סיים סשן</button>
+
+      <div class="drive" id="drive" hidden>
+        <button class="btn btn-go" id="btn-go">Go <kbd>G</kbd></button>
+        <button class="btn btn-stop" id="btn-stop">Stop <kbd>Space</kbd></button>
+        <button class="btn btn-finish" id="btn-finish">Finish <kbd>Q</kbd></button>
+        <p class="manual-help" id="manual-help" hidden>Manual: <kbd>A</kbd> <kbd>D</kbd> steer, <kbd>W</kbd> <kbd>S</kbd> speed up / down, <kbd>C</kbd> wheels straight, <kbd>X</kbd> stop</p>
       </div>
-      <p class="manual-help" id="manual-help" hidden>ידני: <kbd>A</kbd>/<kbd>D</kbd> הגה, <kbd>W</kbd>/<kbd>S</kbd> מהירות, <kbd>C</kbd> הגה ישר, <kbd>X</kbd> עצירה</p>
     </div>
   </section>
 
   <aside class="cluster">
-    <figure class="gauge" aria-label="מד מהירות">
+    <figure class="gauge" aria-label="Speedometer">
       <svg viewBox="0 0 240 196" id="speedo">
         <g id="speedo-ticks"></g>
         <path id="speedo-arc" fill="none" stroke-width="9" stroke-linecap="round"/>
         <g id="needle"><path d="M120 128 L117 120 L120 34 L123 120 Z"/><circle cx="120" cy="120" r="9"/></g>
         <text x="120" y="170" class="g-big" id="speed-num">0.0</text>
-        <text x="120" y="188" class="g-unit">ס״מ לשנייה</text>
+        <text x="120" y="188" class="g-unit">cm per second</text>
       </svg>
-      <figcaption><span>מצערת <b id="throttle">0</b>%</span><span>תקרה <b id="cap">—</b>%</span></figcaption>
+      <figcaption><span>Throttle <b id="throttle">0</b>%</span></figcaption>
     </figure>
 
     <div class="steer">
-      <figure class="gauge wheel-g" aria-label="הגה">
+      <figure class="gauge wheel-g" aria-label="Steering wheel">
         <svg viewBox="0 0 160 160">
           <g id="wheel">
             <circle cx="80" cy="80" r="62" class="rim"/>
-            <circle cx="80" cy="80" r="62" class="rim-grip" />
+            <circle cx="80" cy="80" r="62" class="rim-grip"/>
             <path d="M24 86 Q80 70 136 86" class="spoke"/>
             <path d="M80 92 L80 140" class="spoke"/>
             <circle cx="80" cy="86" r="15" class="hub"/>
             <rect x="76" y="14" width="8" height="12" rx="2" class="top-mark"/>
           </g>
         </svg>
-        <figcaption>הגה <b id="wheel-pct">50</b>%</figcaption>
+        <figcaption>Steering</figcaption>
       </figure>
-      <figure class="gauge wheels-g" aria-label="זווית הגלגלים הקדמיים">
+      <figure class="gauge wheels-g" aria-label="Front wheels seen from above">
         <svg viewBox="0 0 120 160">
           <path id="path-arc" fill="none" class="arc"/>
           <rect x="38" y="46" width="44" height="92" rx="10" class="body"/>
@@ -87,33 +100,37 @@
           <rect x="25" y="108" width="11" height="22" rx="3" class="tyre"/>
           <rect x="84" y="108" width="11" height="22" rx="3" class="tyre"/>
         </svg>
-        <figcaption>גלגלים <b id="steer-deg">0.0</b>°</figcaption>
+        <figcaption id="steer-deg">Straight</figcaption>
       </figure>
     </div>
 
     <div class="meters">
-      <div class="meter"><span>מרחק מהקו הקרוב</span><div class="track"><i id="m-clear"></i></div><b id="v-clear">—</b></div>
-      <div class="meter"><span>רצפה בדרך שלו</span><div class="track"><i id="m-floor"></i></div><b id="v-floor">—</b></div>
-      <dl class="readout">
-        <div><dt>מה מגביל עכשיו</dt><dd id="r-limit">—</dd></div>
-        <div><dt>מקור הדרך</dt><dd id="r-source">—</dd></div>
-        <div><dt>קווים שנראים</dt><dd id="r-walls">—</dd></div>
-        <div><dt>פריימים שאבדו</dt><dd id="r-lost">0</dd></div>
-      </dl>
+      <div class="meter"><span>Room to the nearest line</span><div class="track"><i id="m-clear"></i></div><b id="v-clear">—</b></div>
+      <div class="meter"><span>Floor on its way</span><div class="track"><i id="m-floor"></i></div><b id="v-floor">—</b></div>
+      <details>
+        <summary>Details for debugging</summary>
+        <dl class="readout">
+          <div><dt>What limits the car now</dt><dd id="r-limit">—</dd></div>
+          <div><dt>Road found by</dt><dd id="r-source">—</dd></div>
+          <div><dt>Edge lines seen</dt><dd id="r-walls">—</dd></div>
+          <div><dt>Frames per second</dt><dd id="r-fps">—</dd></div>
+          <div><dt>Frames lost</dt><dd id="r-lost">0</dd></div>
+          <div><dt>Wheel / speed sent</dt><dd id="r-cmd">—</dd></div>
+        </dl>
+      </details>
     </div>
   </aside>
 
   <section class="log">
-    <h2>מה קרה</h2>
-    <ol id="events"></ol>
+    <h2>What happened</h2>
+    <ol id="events"><li class="empty">Nothing yet. Connect to the car to start a run.</li></ol>
   </section>
 
-  <section class="phone">
-    <h2>צילום מלמעלה</h2>
-    <p>פתח בטלפון את הכתובת הזאת. הטלפון צריך להיות על אותה רשת Wi-Fi כמו המחשב, למשל רשת הרכב.</p>
-    <ul id="phone-urls" class="urls"></ul>
-    <p class="muted">הדפדפן יזהיר שהחיבור לא מאובטח (התעודה נוצרה במחשב שלך): בחר "מתקדם" ואז "המשך". הטלפון מתחיל לצלם כשלוחצים סע ושולח את הסרטון לתיקיית הנסיעה כשהסשן נגמר.</p>
-    <p class="folder">תיקיית הנסיעה: <b id="folder">—</b></p>
+  <section class="files">
+    <h2>This run's files</h2>
+    <p class="folder" id="folder">A folder is made for each run when you connect.</p>
+    <button class="btn" id="btn-folder" disabled>Open the folder</button>
+    <p class="muted">To keep a top-down video you filmed with your phone, copy it into this folder and name it <b>topdown.mp4</b>.</p>
   </section>
 </main>
 

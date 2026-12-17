@@ -21,10 +21,7 @@ class Hub:
         self.jpeg_width = jpeg_width
         self.jpeg_quality = jpeg_quality
         self.heartbeat_timeout = heartbeat_timeout
-        self.last_beat = 0.0             # the driver's page (not the phone)
-        self.phone_seen = 0.0
-        self.phones = {}                 # phone page id -> (its state, when it last said so)
-        self.phone_state = "none"        # none / ready / recording / uploading / saved
+        self.last_beat = 0.0             # the page's last heartbeat
         self.run_folder = None
         self.session = None              # the session settings (board, mode, duration)
         self.limits = {}                 # the car's steering angles and throttle cap
@@ -94,8 +91,7 @@ class Hub:
 
     def snapshot(self) -> dict:
         with self.lock:
-            return {**self.telemetry, "phone": self.phone_state,
-                    "phone_alive": time.monotonic() - self.phone_seen < 3.0, "phone_pages": len(self.phones),
+            return {**self.telemetry,
                     "driver_alive": not self.stale() and self.last_beat > 0,
                     "folder": str(self.run_folder) if self.run_folder else None,
                     "session": self.session, "limits": self.limits, "events": list(self.events)[-12:]}
