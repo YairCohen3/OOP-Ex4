@@ -234,10 +234,16 @@ def make_app(cfg: dict, board: str | None = None, dry_run: bool = False, video: 
     def phone_state():
         body = request.get_json(force=True, silent=True) or {}
         hub.phone_seen = time.monotonic()
-        st = body.get("state")
-        if st and st != hub.phone_state:
+        # each phone page says its own state; the page shows the busiest one (two open pages
+        # must not make the state flip back and forth)
+        hub.phones[str(body.get("id", "?"))] = (str(body.get("state", "ready")), time.monotonic())
+        alive = {k: v for k, v in hub.phones.items() if time.monotonic() - v[1] < 3.0}
+        hub.phones = alive
+        states = [v[0] for v in alive.values()]
+        st = next((x for x in ("uploading", "recording", "saved", "ready", "no camera") if x in states), "ready")
+        if st != hub.phone_state:
             hub.phone_state = st
-            hub.event("phone", st)
+            hub.event("phone", st + (f" ({len(alive)} phone pages open)" if len(alive) > 1 else ""))
         return jsonify({"ok": True, "server_time": time.time()})
 
     @app.post("/api/phone/upload")

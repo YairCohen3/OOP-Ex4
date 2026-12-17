@@ -123,7 +123,8 @@ function draw(s) {
   const ph = $("f-phone");
   ph.dataset.on = s.phone_alive ? "1" : "0";
   ph.querySelector("b").textContent = !s.phone_alive ? "לא מחובר" :
-    { recording: "מצלם", uploading: "שולח סרטון", saved: "הסרטון נשמר" }[s.phone] || "מחובר";
+    ({ recording: "מצלם", uploading: "שולח סרטון", saved: "הסרטון נשמר" }[s.phone] || "מחובר")
+    + (s.phone_pages > 1 ? ` (${s.phone_pages} דפים פתוחים)` : "");
 
   const v = s.state === "driving" ? (s.speed_cm_s || 0) : 0;
   const deg = ARC_FROM + (ARC_TO - ARC_FROM) * Math.min(v, SPEED_MAX) / SPEED_MAX;

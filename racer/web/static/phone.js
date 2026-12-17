@@ -7,6 +7,7 @@ let stream = null, recorder = null, chunks = [], recStart = 0, recStartServer = 
 let offset = 0;                // laptop clock - phone clock, seconds
 let folder = null, lastState = "idle", sawDriving = false, wakeLock = null;
 let mime = "";
+const pageId = Math.random().toString(36).slice(2, 10);
 
 function now() { return Date.now() / 1000; }
 function serverNow() { return now() + offset; }
@@ -15,7 +16,7 @@ async function ping(state) {
   const t0 = now();
   try {
     const r = await (await fetch("/api/phone/state", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ state }) })).json();
+      body: JSON.stringify({ state, id: pageId }) })).json();
     const t1 = now();
     if (t1 - t0 < 0.3) offset = r.server_time - (t0 + t1) / 2;   // only quick answers set the clock
   } catch (e) { /* the laptop is away: try again */ }
