@@ -66,7 +66,7 @@ const boardOf = (id) => boards.find((b) => b.id === id) || { name: id || "board"
 $("setup").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("btn-connect").disabled = true;
-  const r = await post("/api/session", { board: picked("board"), mode: picked("mode"), duration: picked("dur") });
+  const r = await post("/api/session", { board: picked("board"), mode: picked("mode"), duration: picked("dur"), reverse: $("reverse").checked });
   if (!r.ok) {
     $("btn-connect").disabled = false;
     addEvent("error", r.error || "Couldn't connect.");
@@ -105,6 +105,7 @@ const STATE_TEXT = {
 const LIMITS = {
   "floor stop": "Stopped: the board's edge is ahead", "border stop": "Stopped: the board's edge is ahead",
   "lost line": "Can't see the road", "lane_switch": "Changed lane",
+  "escape: stop": "Backing up to try the turn again", "escape: back": "Backing up to try the turn again",
 };
 
 function guide(s) {

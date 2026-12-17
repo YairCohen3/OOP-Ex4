@@ -76,6 +76,7 @@ class Perception:
         self.dash_surround = float(p.get("dash_surround", 0.0))      # D51
         self.edge_extend = bool(p.get("edge_extend", False))         # D64
         self.use_corridor = bool(p.get("use_corridor", False))       # D67: the road between its edge lines
+        self.corridor_only = bool(p.get("corridor_only", False))     # no corridor: no road (no dash line)
         self.corridor_threshold = float(p.get("corridor_threshold", 10.0))
         self.corridor_board = float(p.get("corridor_board", 30.0))    # Lab distance from the board's color
         self.board_spec = p.get("board")                              # D68: a known board (boards/*.yaml)
@@ -400,6 +401,11 @@ class Perception:
                 view.center, view.source = mid, "corridor"
                 view.confidence = 0.9 if (self.corridor.left_age == 0 or self.corridor.right_age == 0) else 0.6
                 view.n_seen = len(mid)
+            elif self.corridor_only:
+                # no corridor: no road at all, rather than a line made of dashes. On the pink board
+                # (17 December 2026) the dashes' line was the outer edge line seen across the road at
+                # a corner, and the car turned full left after it, off the board
+                view.center, view.source, view.confidence = None, "none", 0.0
 
         if seen is not None and len(seen) >= 2:
             self.prior = seen

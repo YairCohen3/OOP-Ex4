@@ -179,16 +179,19 @@ def make_app(cfg: dict, board: str | None = None, dry_run: bool = False, video: 
         except (TypeError, ValueError):
             return jsonify({"ok": False, "error": "The time limit must be a number of seconds."}), 400
         run_cfg = apply_board(dict(cfg), SETTINGS[b])
+        reverse = bool(body.get("reverse"))
+        run_cfg["control"] = {**run_cfg.get("control", {}), "line_escape": reverse}
         state["board"] = b
         with hub.lock:
             hub.keys.clear()
             hub.run_folder = None
             hub.telemetry = {"state": "connecting"}
-            hub.session = {"board": b, "board_name": BOARDS[b], "mode": mode, "duration": dur,
+            hub.session = {"board": b, "board_name": BOARDS[b], "mode": mode, "duration": dur, "reverse": reverse,
                            "direction": board_direction(b), "started": time.time()}
         hub.beat()
         hub.event("session", f"{BOARDS[b]}, {'self-driving' if mode == 'auto' else 'manual'}, "
-                             + (f"{dur:g} s limit" if dur else "no time limit"))
+                             + (f"{dur:g} s limit" if dur else "no time limit")
+                             + (", backs up at tight turns" if reverse else ""))
         s = Session(run_cfg, hub, mode, dur, dry_run or bool(body.get("dry_run")), video)
         state["session"] = s
         s.start()

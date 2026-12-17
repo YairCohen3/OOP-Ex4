@@ -338,10 +338,14 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                 if blind_for > lost_stop:                # the line is gone: stop and wait (D58)
                     driving, t_go = False, None
                     print(f"STOPPED: no line for {blind_for:.1f} s. Put the car back on the line, press G.")
+                    if ui is not None:
+                        ui.event("stop", "the road's edge lines were lost")
                     blind_for = 0.0
             if driving and mode != "manual" and getattr(view, "lane_switch", False):
                 driving, t_go = False, None              # another lane's line: stop, wait for G (D59)
                 print("STOPPED: the line jumped sideways (another lane?). Put the car back on its line, press G.")
+                if ui is not None:
+                    ui.event("stop", "the road line jumped sideways")
             if driving and mode != "manual" and cmd.limit in ("floor stop", "border stop"):
                 driving, t_go = False, None              # the board's border ahead: stop, wait for G (D59)
                 print("STOPPED: the board's border is ahead. Put the car back on the line, press G.")

@@ -1,2 +1,13 @@
 # Board "pink" with the race driving style (D73, boards/race.yaml). Drive: run_pink_race.cmd
 base: [pink, race]
+# 17 December 2026: first a full lap without leaving the road, at any speed. Slower (17-20%
+# throttle), and no road when the edge lines are lost (the car turned full left after the outer
+# edge line taken for the dashes' line). No three-point turns unless the web app's "Back up at
+# turns it can't make" is ticked - in the simulator, without them the car left the road at the
+# first U-turn in every run; with them, at this speed, 3 of 3 runs drove 1.1-1.5 laps clean.
+control:
+  min_speed: 2.0
+  max_speed: 2.5
+  line_escape: false
+perception:
+  corridor_only: true
