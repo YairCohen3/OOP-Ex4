@@ -14,6 +14,8 @@ class Hub:
     def __init__(self, jpeg_width: int = 960, jpeg_quality: int = 72, heartbeat_timeout: float = 1.5):
         self.lock = threading.Condition()
         self.jpeg = None                 # the overlay picture, JPEG bytes
+        self.frame = None                # ...and as it came from the driving loop
+        self._jpeg_id = -1
         self.frame_id = 0
         self.telemetry: dict = {"state": "idle"}
         self.keys = deque()
@@ -38,14 +40,11 @@ class Hub:
         return self.last_beat > 0 and time.monotonic() - self.last_beat > self.heartbeat_timeout
 
     def publish(self, overlay, telemetry: dict):
-        h, w = overlay.shape[:2]
-        if w > self.jpeg_width:
-            overlay = cv2.resize(overlay, (self.jpeg_width, int(h * self.jpeg_width / w)), interpolation=cv2.INTER_AREA)
-        ok, buf = cv2.imencode(".jpg", overlay, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality])
+        # the picture is kept as it is: it is made into a JPEG on the web server's thread, only
+        # when a page asks for it (not in the driving loop)
         with self.lock:
-            if ok:
-                self.jpeg = buf.tobytes()
-                self.frame_id += 1
+            self.frame = overlay
+            self.frame_id += 1
             self.telemetry = {**telemetry, "server_time": time.time()}
             folder = self.run_folder
             self.lock.notify_all()
@@ -84,10 +83,23 @@ class Hub:
         self.last_beat = time.monotonic()
 
     def wait_frame(self, last_id: int, timeout: float = 1.0):
+        """The newest picture as a JPEG (made once per picture, whoever asks)."""
         with self.lock:
             if self.frame_id == last_id:
                 self.lock.wait(timeout)
-            return self.frame_id, self.jpeg
+            fid, frame = self.frame_id, self.frame
+            if fid == self._jpeg_id:
+                return fid, self.jpeg
+        if frame is None:
+            return fid, None
+        h, w = frame.shape[:2]
+        if w > self.jpeg_width:
+            frame = cv2.resize(frame, (self.jpeg_width, int(h * self.jpeg_width / w)), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality])
+        with self.lock:
+            if ok:
+                self.jpeg, self._jpeg_id = buf.tobytes(), fid
+            return fid, self.jpeg
 
     def snapshot(self) -> dict:
         with self.lock:

@@ -30,6 +30,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, fields
 
+import cv2
 import numpy as np
 
 from ..perception.memory import move_points
@@ -171,6 +172,7 @@ class ControlParams:
     goal_offset: float = 0.3        # ...of ending away from its middle
     goal_heading: float = 1.0       # ...of ending not along it
     goal_effort: float = 1.0        # ...of turning at all (calm on straights)
+    corridor_grid: float = 0.04         # distance map step for the corridor's clearances (0: exact, slow)
     corridor_n2: int = 11           # ...and turns tried after them
     fear_first: float = 0.4         # ...the share of the distance driven with the first turn
     fear_base: float = 1.0          # ...each driven this far (camera heights)
@@ -329,6 +331,38 @@ class SpeedMeter:
         return self.value
 
 
+_GRID_X = (-7.0, 7.0)
+_GRID_Y = (-2.5, 10.0)
+
+
+def _grid_clearance(q: np.ndarray, BX: np.ndarray, BY: np.ndarray, res: float) -> np.ndarray:
+    """Distance from each point (BX, BY) to the nearest of the points q, read from a distance map
+    with cells of `res` camera heights. inf where there are no points q."""
+    if len(q) == 0:
+        return np.full(BX.shape, np.inf)
+    w = int(round((_GRID_X[1] - _GRID_X[0]) / res)) + 1
+    h = int(round((_GRID_Y[1] - _GRID_Y[0]) / res)) + 1
+    grid = np.full((h, w), 255, np.uint8)
+    qx = np.round((q[:, 0] - _GRID_X[0]) / res).astype(int)
+    qy = np.round((q[:, 1] - _GRID_Y[0]) / res).astype(int)
+    inside = (qx >= 0) & (qx < w) & (qy >= 0) & (qy < h)
+    if not inside.any():
+        far = np.full(BX.shape, np.inf)
+        for x, y in q:                                   # all outside the map: measure directly
+            far = np.minimum(far, np.hypot(BX - x, BY - y))
+        return far
+    grid[qy[inside], qx[inside]] = 0
+    dist = cv2.distanceTransform(grid, cv2.DIST_L2, cv2.DIST_MASK_PRECISE) * res
+    fx = (BX - _GRID_X[0]) / res
+    fy = (BY - _GRID_Y[0]) / res
+    ix = np.clip(np.round(fx).astype(int), 0, w - 1)
+    iy = np.clip(np.round(fy).astype(int), 0, h - 1)
+    out = dist[iy, ix]
+    # a body point outside the map: at least as far as the map's edge, plus the way beyond it
+    beyond = np.hypot(np.maximum(np.abs(fx - ix), 0), np.maximum(np.abs(fy - iy), 0)) * res
+    return out + beyond
+
+
 class Controller:
     def __init__(self, params: ControlParams | None = None):
         self.p = params or ControlParams()
@@ -403,7 +437,9 @@ class Controller:
         the car, for a second or so; the walls are moved to where the car will be when the command
         acts. Returns (curvature, the clearance of the chosen turn)."""
         p = self.p
-        pts = [resample(np.asarray(w, float), 0.25) if len(w) >= 2 else np.asarray(w, float) for w in walls]
+        res = float(p.corridor_grid)
+        step_w = 0.25 if res <= 0 else min(0.25, res)          # dense enough to draw lines on the grid
+        pts = [resample(np.asarray(w, float), step_w) if len(w) >= 2 else np.asarray(w, float) for w in walls]
         pts = np.vstack(pts) if pts else np.zeros((0, 2))
         nb = 0
         if border is not None and len(border):
@@ -457,17 +493,25 @@ class Controller:
                 BY.append(fy - side * p.car_half_width * sh)
         BX = np.stack(BX, axis=-1).reshape(n1, n2, -1)
         BY = np.stack(BY, axis=-1).reshape(n1, n2, -1)
-        wall_c = np.full((n1, n2), np.inf)                    # nearest edge line
-        bord_c = np.full((n1, n2), np.inf)                    # nearest point of the board's border
-        for j in range(0, len(pts), 64):                      # in chunks: n1 x n2 x points x chunk
-            q = pts[j:j + 64]
-            d = np.sqrt((BX[..., None] - q[None, None, None, :, 0]) ** 2 + (BY[..., None] - q[None, None, None, :, 1]) ** 2)
-            dm = d.min(axis=2)                                # n1 x n2 x chunk
-            qb = is_border[j:j + 64]
-            if (~qb).any():
-                wall_c = np.minimum(wall_c, dm[..., ~qb].min(axis=2))
-            if qb.any():
-                bord_c = np.minimum(bord_c, dm[..., qb].min(axis=2))
+        if res > 0:
+            # a distance map of the floor around the car, made once per frame, read at every body
+            # point of every plan: the same answer as measuring to every point (to within the
+            # grid's step), at a small part of the cost - the car's laptop ran at 7 frames a
+            # second while driving, with this function the largest part of each frame
+            wall_c = _grid_clearance(pts[~is_border], BX, BY, res).min(axis=2)
+            bord_c = _grid_clearance(pts[is_border], BX, BY, res).min(axis=2)
+        else:
+            wall_c = np.full((n1, n2), np.inf)                    # nearest edge line
+            bord_c = np.full((n1, n2), np.inf)                    # nearest point of the board's border
+            for j in range(0, len(pts), 64):                      # in chunks: n1 x n2 x points x chunk
+                q = pts[j:j + 64]
+                d = np.sqrt((BX[..., None] - q[None, None, None, :, 0]) ** 2 + (BY[..., None] - q[None, None, None, :, 1]) ** 2)
+                dm = d.min(axis=2)                                # n1 x n2 x chunk
+                qb = is_border[j:j + 64]
+                if (~qb).any():
+                    wall_c = np.minimum(wall_c, dm[..., ~qb].min(axis=2))
+                if qb.any():
+                    bord_c = np.minimum(bord_c, dm[..., qb].min(axis=2))
         clear12 = np.minimum(wall_c, bord_c)
         k_now = self._kappa_of(self.wheel)
         # the edge lines are feared; crossing one costs a lot but is possible (leaving the lane is

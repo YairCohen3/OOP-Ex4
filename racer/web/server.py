@@ -28,14 +28,19 @@ from .hub import Hub
 STATIC = Path(__file__).resolve().parent / "static"
 BOARDS_DIR = Path(__file__).resolve().parents[2] / "boards"
 
-# The boards offered on the page: settings file in boards/ -> the name shown
+# The boards offered on the page: id -> the name shown
 BOARDS = {"white": "White board", "pink": "Pink board"}
+# ...and the settings file in boards/ each one drives with. Pink: the race style (corner-hugging
+# line, three-point turn when no turn fits): in the simulator, on the real pink board clockwise
+# and with the laptop's processing time, 6 of 8 runs drove 1-1.9 laps with no exit, where the
+# plain corridor style left the road at the first U-turn in every run (17 December 2026)
+SETTINGS = {"white": "white", "pink": "pink_race"}
 
 
 def board_direction(name: str) -> str:
     """The driving direction written in the board's file ("# Direction: clockwise ...")."""
     try:
-        text = (BOARDS_DIR / f"{name}.yaml").read_text(encoding="utf-8")
+        text = (BOARDS_DIR / f"{SETTINGS.get(name, name).split('_')[0]}.yaml").read_text(encoding="utf-8")
     except OSError:
         return "clockwise"
     for line in text.splitlines():
@@ -173,7 +178,7 @@ def make_app(cfg: dict, board: str | None = None, dry_run: bool = False, video: 
             dur = float(dur) if dur not in (None, "", 0, "0") else None
         except (TypeError, ValueError):
             return jsonify({"ok": False, "error": "The time limit must be a number of seconds."}), 400
-        run_cfg = apply_board(dict(cfg), b)
+        run_cfg = apply_board(dict(cfg), SETTINGS[b])
         state["board"] = b
         with hub.lock:
             hub.keys.clear()

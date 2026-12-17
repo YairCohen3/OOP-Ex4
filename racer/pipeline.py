@@ -131,6 +131,10 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
     rec = Recorder(cfg.get("recordings_folder", "runs"), sim.fps, name=f"sim_{track.name}") if record else None
 
     tick = 0.01                    # the loop checks for a new frame this often; physics runs finer
+    process_time = float(sim_cfg.get("process_time", 0.0))
+    # or this many times this computer's own processing time: the car's laptop took about 4 times
+    # as long as the development machine for the same frames (17 December 2026)
+    process_scale = float(sim_cfg.get("process_scale", 0.0))
     last = None
     times, sources = [], []
     wall0 = time.perf_counter()
@@ -151,6 +155,14 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
             cmd = controller.step(view, max(dt, 1e-3))
             times.append(time.perf_counter() - t0)
             sources.append(view.source)
+            pt = process_time + process_scale * times[-1]
+            if pt > 0:
+                # the laptop's processing time: the car drives on with the last command meanwhile,
+                # and the next frame is the newest one when processing ends (frames in between are
+                # never seen) - the real car was processed at 7 frames a second while driving
+                sim.advance(pt)
+                if sim.lost:
+                    break
             sim.send(cmd.wheel, cmd.speed)
             if rec or show:
                 over = draw_overlay(frame, cam, view, cmd, debug=debug)

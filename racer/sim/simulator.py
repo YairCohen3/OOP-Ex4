@@ -481,6 +481,9 @@ class Simulator:
         return {
             "time": round(self.t, 2),
             "laps": self.laps,
+            # how far round the road (in laps) the car got before its first exit
+            "clean_progress": round(float((self.progress_at_exit if self.exited else self.progress)
+                                          / self.track.length), 3),
             "laps_per_min": round(float(self.progress / self.track.length / minutes), 2),
             "exited": self.exited,
             "exits": self.exits,

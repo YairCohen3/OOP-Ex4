@@ -31,6 +31,18 @@ _TRACKS = {}
 def get_track(name: str):
     """'board1', 'board1_r' (reversed), or 'rand:SEED'; '@k' at the end scales the board k times
     (D64: 'board1_r@1.23' is board 1 reversed with lanes as wide as the real boards')."""
+    if name not in _TRACKS and "+" in name:
+        # '+S': the same loop starting S camera heights further round (a start on a straight,
+        # like the real car's, not in the middle of a U-turn)
+        import dataclasses
+        base, shift = name.rsplit("+", 1)
+        t = get_track(base)
+        c = t.center
+        seg = np.linalg.norm(np.diff(c, axis=0), axis=1)
+        i = int(np.searchsorted(np.concatenate([[0.0], np.cumsum(seg)]), float(shift)))
+        roll = (lambda a: None if a is None else np.roll(a, -i, axis=0))
+        _TRACKS[name] = dataclasses.replace(t, center=roll(t.center), half_left=roll(t.half_left),
+                                            half_right=roll(t.half_right), name=f"{t.name}+{shift}")
     if name not in _TRACKS and "@" in name:
         base, k = name.rsplit("@", 1)
         _TRACKS[name] = get_track(base).scaled(float(k))

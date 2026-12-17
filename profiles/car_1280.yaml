@@ -11,5 +11,5 @@ name: car_1280
 bev:
   x_half: 6.0
   y_near: 1.0
-  y_far: 14.0
+  y_far: 10.5
   px_per_unit: 30.0
