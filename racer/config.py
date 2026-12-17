@@ -57,3 +57,31 @@ def load_profile(setting: str, width: int, height: int) -> CameraModel:
     raise FileNotFoundError(
         f"No camera profile for {width}x{height} video. Create one with: "
         f"python tools/calibrate.py <video>")
+
+
+def boards_folder() -> Path:
+    return Path(__file__).resolve().parent.parent / "boards"
+
+
+def list_boards() -> list:
+    return sorted(p.stem for p in boards_folder().glob("*.yaml"))
+
+
+def apply_board(cfg: dict, name: str) -> dict:
+    """Merge boards/<name>.yaml over the settings (its perception, control, car and sim sections; D68)."""
+    path = boards_folder() / f"{name}.yaml"
+    if not path.exists():
+        raise SystemExit(f"No board '{name}'. Known boards: {', '.join(list_boards())}")
+    with open(path, encoding="utf-8") as f:
+        b = yaml.safe_load(f) or {}
+    cfg = dict(cfg)
+    bases = b.get("base") or []
+    for base in ([bases] if isinstance(bases, str) else bases):
+        # a board in another board's colors (D70), or a driving style (D73): those first
+        cfg = apply_board(cfg, base)
+    for section in ("perception", "control", "car", "sim"):
+        if section in b:
+            cfg[section] = {**cfg.get(section, {}), **b[section]}
+    cfg["board_name"] = name
+    print(f"Board: {name} ({path.name})")
+    return cfg

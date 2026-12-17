@@ -22,27 +22,6 @@ from racer.config import load_config
 from racer.pipeline import run_car, run_sim, run_video
 
 
-def apply_board(cfg: dict, name: str) -> dict:
-    """Merge boards/<name>.yaml over the settings (its perception, control, car and sim sections)."""
-    import yaml
-    path = Path(__file__).resolve().parent / "boards" / f"{name}.yaml"
-    if not path.exists():
-        known = sorted(p.stem for p in path.parent.glob("*.yaml"))
-        raise SystemExit(f"No board '{name}'. Known boards: {', '.join(known)}")
-    with open(path, encoding="utf-8") as f:
-        b = yaml.safe_load(f) or {}
-    bases = b.get("base") or []
-    for base in ([bases] if isinstance(bases, str) else bases):
-        # a board in another board's colors (D70), or a driving style (D73): those first
-        cfg = apply_board(cfg, base)
-    for section in ("perception", "control", "car", "sim"):
-        if section in b:
-            cfg[section] = {**cfg.get(section, {}), **b[section]}
-    cfg["board_name"] = name
-    print(f"Board: {name} ({path.name})")
-    return cfg
-
-
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Autonomous FPV RC car")
     parser.add_argument("--config", default=None, help="settings file (default: config.yaml)")
@@ -81,13 +60,23 @@ def main(argv=None) -> int:
     c.add_argument("--no-record", action="store_true", help="do not save the run")
     c.add_argument("--debug", action="store_true", help="show the bird's-eye view and status text")
 
-    for sp in (v, s, c):
+    w = sub.add_parser("web", help="drive the real car from a web page (and film it from above with a phone)")
+    w.add_argument("--port", type=int, default=8000, help="the page on this laptop (default 8000)")
+    w.add_argument("--https-port", type=int, default=8443, help="the phone's page, https (default 8443)")
+    w.add_argument("--dry-run", action="store_true", help="send nothing to the car")
+    w.add_argument("--video", default=None, help="a recorded video instead of the car's stream (implies --dry-run)")
+    w.add_argument("--profile", default=None, help="camera profile file (default: auto)")
+    w.add_argument("--debug", action="store_true", help="the bird's-eye view and status text in the picture")
+    w.add_argument("--no-browser", action="store_true", help="do not open the page")
+
+    for sp in (v, s, c, w):
         sp.add_argument("--board", default=None,
                         help="a board's settings from boards/<name>.yaml (D68), e.g. pink, board1, board2")
 
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
-    if getattr(args, "board", None):
+    if getattr(args, "board", None) and args.mode != "web":
+        from racer.config import apply_board
         cfg = apply_board(cfg, args.board)
 
     if args.mode == "video":
@@ -125,6 +114,15 @@ def main(argv=None) -> int:
         print(f"No line seen in {r['no_line_pct']}% of frames.  Processing {r['median_ms']:.1f} ms per frame")
         if r["folder"]:
             print(f"Saved to: {r['folder']}")
+    if args.mode == "web":
+        from racer.web.server import serve
+        if args.profile:
+            cfg["camera_profile"] = args.profile
+        if args.debug:
+            cfg["debug_overlay"] = True
+        serve(cfg, board=args.board, port=args.port, https_port=args.https_port,
+              dry_run=args.dry_run or bool(args.video), video=args.video, open_browser=not args.no_browser)
+        return 0
     if args.mode == "car":
         if args.profile:
             cfg["camera_profile"] = args.profile

@@ -7,6 +7,7 @@ video over RTSP, commands over UDP, as the course's starting point connects to i
 from __future__ import annotations
 
 import time
+from collections import deque
 
 import cv2
 import numpy as np
@@ -221,7 +222,7 @@ def _terminal_key() -> int:
 
 def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | None = None,
             record: bool = True, duration: float | None = None, go: bool = False,
-            dry_run: bool = False) -> dict:
+            dry_run: bool = False, ui=None) -> dict:
     """Drive the real car (SRS 2.2, Real car mode; D44): the car's RTSP video in, UDP commands out,
     exactly as the course's starting point connects to it, with our perception and controller.
 
@@ -230,6 +231,8 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                       at the end the car stops and its fitted numbers are printed and saved;
           "manual"    keyboard driving (as in the starting point), with the overlay and recording.
     source / link: for tests (a recorded video, a dry-run link). dry_run: no packets are sent.
+    ui: the web app's hub (web app): its keys are read like the keyboard's, each frame's overlay and
+    telemetry go to it, and the car stops if the driver's page stops answering.
     Safety (FR-7): the car starts stopped and waits for G; it stops when no new frame has come
     for `car.video_timeout` seconds, when processing fails, and always on exit.
     """
@@ -260,6 +263,15 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
     speed_cap = float(car_cfg.get("speed_cap_pct", 100.0))
     lost_stop = float(car_cfg.get("lost_line_stop_s", 0.0))
     blind_for = 0.0
+    if ui is not None and rec is not None:
+        ui.started(rec.folder)
+    v_of = getattr(getattr(controller, "base", controller), "_v_of", None)
+    cp = getattr(controller, "p", None)
+    steer_l = float(getattr(cp, "max_steer_left_deg", 20.0))
+    steer_r = float(getattr(cp, "max_steer_right_deg", 20.0))
+    if ui is not None:
+        ui.limits = {"steer_left_deg": steer_l, "steer_right_deg": steer_r, "speed_cap": speed_cap}
+    fps_t = deque(maxlen=30)
 
     driving = bool(go)
     t_go = None
@@ -283,6 +295,8 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                 key = cv2.waitKey(1) & 0xFF if show else 255
                 if key == 255:
                     key = _terminal_key()
+                if key == 255 and ui is not None:
+                    key = ui.key()
                 if key in (ord("q"), 27):
                     break
                 if key == ord(" "):                      # stop even between frames (D58)
@@ -316,9 +330,15 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
             if driving and mode != "manual" and getattr(view, "lane_switch", False):
                 driving, t_go = False, None              # another lane's line: stop, wait for G (D59)
                 print("STOPPED: the line jumped sideways (another lane?). Put the car back on its line, press G.")
-            if driving and mode != "manual" and cmd.limit == "floor stop":
+            if driving and mode != "manual" and cmd.limit in ("floor stop", "border stop"):
                 driving, t_go = False, None              # the board's border ahead: stop, wait for G (D59)
                 print("STOPPED: the board's border is ahead. Put the car back on the line, press G.")
+                if ui is not None:
+                    ui.event("stop", "the board's border is ahead")
+            if driving and ui is not None and ui.stale():
+                driving, t_go = False, None              # the driver's page is gone: stop (web app)
+                print("STOPPED: the web page stopped answering.")
+                ui.event("stop", "the web page stopped answering")
             if mode == "manual":
                 wheel, speed = manual_wheel, manual_speed if driving else 0.0
             elif driving:
@@ -329,7 +349,7 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
             speed = float(np.clip(speed, -speed_cap, speed_cap))
             link.send(wheel, speed)
 
-            if rec or show:
+            if rec or show or ui is not None:
                 cmd.wheel, cmd.speed = wheel, speed      # the overlay shows what was sent
                 over = draw_overlay(frame, cam, view, cmd, debug=debug)
                 state = {"auto": "DRIVING", "calibrate": "CALIBRATING", "manual": "MANUAL"}[mode] \
@@ -339,17 +359,39 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                             (60, 220, 60) if driving else (0, 0, 255), 2)
                 if rec:
                     rec.write(ft, src.index, frame, over, wheel, speed, dt, view.moved, view.turned)
+                if ui is not None:
+                    fps_t.append(now)
+                    fl = getattr(view, "floor", None)
+                    v_hs = float(v_of(abs(speed))) if (v_of and speed) else 0.0
+                    ui.publish(over, {
+                        "state": ("driving" if driving else "stopped"), "mode": mode,
+                        "run_time": round(run_t, 2), "wheel": round(wheel, 1), "speed": round(speed, 1),
+                        "speed_cm_s": round(v_hs * 3.2, 1), "speed_h_s": round(v_hs, 2),
+                        "steer_deg": round((wheel - 50) / 50 * (steer_r if wheel >= 50 else steer_l), 1),
+                        "limit": cmd.limit, "source": view.source,
+                        "clearance": None if getattr(cmd, "clearance", None) is None else round(cmd.clearance, 2),
+                        "floor": None if fl is None else round(float(fl[0]), 2),
+                        "walls": len(getattr(view, "walls", []) or []),
+                        "fps": round((len(fps_t) - 1) / (fps_t[-1] - fps_t[0]), 1) if len(fps_t) > 2 else 0.0,
+                        "lost_frames": getattr(src, "lost", 0), "duration": duration,
+                        "folder": str(rec.folder) if rec else None})
                 key = 255
                 if show:
                     cv2.imshow("Amazing Race - real car (G go, SPACE stop, Q quit)", over)
                     key = cv2.waitKey(1) & 0xFF
                 if key == 255:
                     key = _terminal_key()
+                if key == 255 and ui is not None:
+                    key = ui.key()
                 if key in (ord("q"), 27):
                     break
                 if key == ord("g"):
+                    if not driving and ui is not None:
+                        ui.event("go")
                     driving = True
                 elif key == ord(" "):
+                    if driving and ui is not None:
+                        ui.event("stop", "SPACE")
                     driving, t_go = False, None
                     link.stop_car()
                 elif mode == "manual":
@@ -367,6 +409,8 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                         manual_wheel, manual_speed = 50.0, 0.0
             if duration is not None and t_go is not None and run_t >= duration:
                 stopped_reason = "time up"
+                if ui is not None:
+                    ui.event("end", "time up")
                 break
     except Exception:
         link.stop_car()                                  # processing failed: stop first (FR-7)

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Amazing Race · צילום מלמעלה</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  body { display: flex; flex-direction: column; min-height: 100svh; }
+  .cam { position: relative; flex: 1; background: #15181B; min-height: 55svh; }
+  .cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .rec { position: absolute; inset-block-start: .8rem; inset-inline-start: .8rem; display: flex; gap: .5rem; align-items: center;
+         background: rgba(0,0,0,.55); padding: .35rem .8rem; border-radius: 99px; font-weight: 600; }
+  .rec i { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+  .rec[data-on="1"] i { background: var(--red); animation: pulse 1s infinite; }
+  .hint { position: absolute; inset-block-end: .8rem; inset-inline: .8rem; text-align: center; background: rgba(0,0,0,.55); padding: .4rem; border-radius: var(--radius-s); }
+  .panel { padding: 1rem 1.1rem calc(1rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: .8rem; }
+  .row { display: flex; gap: .6rem; }
+  .row .btn { flex: 1; justify-content: center; font-size: 1.1rem; padding: .9rem; }
+  .status { display: flex; justify-content: space-between; color: var(--muted); }
+  .status b { color: var(--text); }
+  .auto { display: flex; gap: .5rem; align-items: center; color: var(--muted); }
+  .auto input { min-width: 0; width: 1.3rem; height: 1.3rem; }
+  .upload { color: var(--muted); font-size: .9rem; }
+  .upload input { min-width: 0; width: 100%; margin-top: .3rem; }
+  @keyframes pulse { 50% { opacity: .3; } }
+</style>
+</head>
+<body>
+<div class="cam">
+  <video id="preview" playsinline muted autoplay></video>
+  <div class="rec" id="rec" data-on="0"><i></i><span id="rec-text">לא מצלם</span></div>
+  <p class="hint" id="hint">החזק את הטלפון מעל הלוח כך שכל הלוח בתמונה.</p>
+</div>
+<div class="panel">
+  <div class="status"><span>הרכב <b id="car">—</b></span><span>זמן <b id="t">0.0</b> ש׳</span><span>הקלטה <b id="dur">0:00</b></span></div>
+  <label class="auto"><input type="checkbox" id="auto" checked> להתחיל לצלם כשהרכב יוצא ולשלוח כשהסשן נגמר</label>
+  <div class="row">
+    <button class="btn btn-go" id="start">התחל לצלם</button>
+    <button class="btn btn-stop" id="stop" disabled>עצור ושלח</button>
+  </div>
+  <label class="upload" id="fallback" hidden>הדפדפן לא מאפשר לצלם מהדף. צלם במצלמה ושלח את הקובץ:
+    <input type="file" accept="video/*" capture="environment" id="file">
+  </label>
+</div>
+<script src="/static/phone.js"></script>
+</body>
+</html>
