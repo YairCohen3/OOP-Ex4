@@ -1,0 +1,20 @@
+# EXPERIMENTAL, not used by the web app: in the simulator worse than the race style (0 of 4 pink boards clean).
+# Board "pink", driven along the middle of the road (18 December 2026): the race style swings out
+# to the far side before every turn (a racing line), and on the pink board the outer line is 1 cm
+# from the board's edge - in both runs of 18 December it swung left before the first right-hand
+# corner, over the outer line, and off the board. Here: stay in the middle, turn with the road,
+# slowest steady speed, no three-point turns (the web app's box turns them on).
+base: pink
+control:
+  steering: pursuit      # follow the middle line, aiming at a point on it this far ahead:
+  lookahead_base: 4.0    # far, for gentle corrections (at 0.6 off the middle: a few % of wheel)
+  lookahead_time: 0.0
+  use_planner: false     # the middle line itself, no racing line
+  lap_map: false
+  corner_setup: false
+  min_speed: 1.0         # 11-12% throttle, about 3.5 cm/s
+  max_speed: 1.2
+  line_escape: false
+  reverse_pct: 16
+perception:
+  corridor_only: true
