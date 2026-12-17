@@ -13,3 +13,4 @@ perception:
     color: pink       # racer/perception/corridor.py COLOR_CLASSES: what pink is, learned in front of the car
     line_dark: 40     # the marker is at least this much darker than the board
     fill: 0.45        # lines up to this wide (camera heights) are filled into the board
+    accept_class: true  # any pink is the board, not only pinks near the one learned in front (glare)

@@ -140,7 +140,14 @@ def board_pixels(lab: np.ndarray, spec: dict, ref=None, l_now: float | None = No
         return cls["accept"](L, a, b) & (L > r[0] - cls["l_drop"] - 20)
     r = np.asarray(ref, np.float32)
     dab = np.hypot(a - r[1], b - r[2])
-    return (dab < cls["ab_tol"]) & (L > (r[0] if l_now is None else l_now) - cls["l_drop"])
+    near = (dab < cls["ab_tol"]) & (L > (r[0] if l_now is None else l_now) - cls["l_drop"])
+    if spec.get("accept_class"):
+        # ...or anything of the board's kind of color: on the real pink board, the far side under
+        # the lamp's glare is a paler pink (a* 158 against 179 in front of the car), farther from
+        # the learned color than any tolerance that keeps the floor out - and the board ended there,
+        # with a "border" in the middle of it (18 December 2026). A pink is a pink.
+        near |= cls["accept"](L, a, b) & (L > (r[0] if l_now is None else l_now) - cls["l_drop"])
+    return near
 
 
 def off_board(region: np.ndarray, valid: np.ndarray, bev, big_area: float = 2.0) -> np.ndarray:
@@ -215,6 +222,19 @@ def board_masks(bev_bgr: np.ndarray, valid: np.ndarray, bev, spec: dict):
     # (only well inside the picture: at the edge of the seen area the board's mask is cut, not ended)
     inner = cv2.erode(ok.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
     outside = (inner & (region == 0)).astype(np.uint8)
+    # the floor is a wide patch, not a stroke: a not-board patch no wider than a line is a line the
+    # closing did not fill (far off, a line is blurred to several times its width) - on the real
+    # pink board the border was found all along the edge lines, and the free road looked closed
+    # where it was open (18 December 2026)
+    min_w = spec.get("floor_min_width", 0.5) * ppu
+    if min_w > 0 and outside.any():
+        n_o, lab_o, _, _ = cv2.connectedComponentsWithStats(outside, connectivity=8)
+        dt = cv2.distanceTransform(outside, cv2.DIST_L2, 3)
+        widest = np.zeros(n_o, np.float32)
+        np.maximum.at(widest, lab_o.ravel(), dt.ravel())
+        wide = widest * 2.0 >= min_w
+        wide[0] = False
+        outside = wide[lab_o].astype(np.uint8)
     edge = (region > 0) & inner & (cv2.dilate(outside, np.ones((3, 3), np.uint8)) > 0)
     ys, xs = np.nonzero(edge)
     if len(xs):
