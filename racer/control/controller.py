@@ -337,6 +337,25 @@ class SpeedMeter:
         return self.value
 
 
+def _path_sane(path, mid, lane) -> bool:
+    """A planned line goes on along the middle line (never back along it) and stays on the road."""
+    if path is None or mid is None or len(path) < 3 or len(mid) < 2:
+        return path is not None
+    P, M = np.asarray(path, float)[:, :2], np.asarray(mid, float)[:, :2]
+    seg = np.linalg.norm(np.diff(M, axis=0), axis=1)
+    s_m = np.concatenate([[0.0], np.cumsum(seg)])
+    d = np.linalg.norm(P[:, None, :] - M[None, :, :], axis=2)
+    j = np.argmin(d, axis=1)
+    off = d[np.arange(len(P)), j]
+    along = s_m[j]
+    inside = P[:, 1] > M[0, 1]                         # beyond the middle line's near end
+    half = (lane or 3.7) / 2
+    if np.any(off[inside] > half):                     # off the road
+        return False
+    a = along[inside]
+    return not (len(a) > 1 and np.any(np.maximum.accumulate(a) - a > 0.6))   # back along the road
+
+
 _GRID_X = (-7.0, 7.0)
 _GRID_Y = (-2.5, 10.0)
 
@@ -848,6 +867,12 @@ class Controller:
                         cloud=getattr(view, "line_map", None), worst=p.race_worst)
                     cmd.race_need = float(race_sh[:, 1].max()) if len(race_sh) else 0.0
                     self.race_sh = race_sh
+                    if not _path_sane(path, curve, lane):
+                        # the optimizer's line folds back on itself or leaves the road: follow the
+                        # middle instead. On the real pink board (18 December) a race line looped
+                        # back at a corner, the car steered full left after its first part, off the board
+                        path, self.race_w = curve, None
+                        cmd.limit = "race line rejected"
                 elif p.planner == "wide":
                     # the widest line through turns tighter than the car can turn (D64)
                     path = plan_wide(curve, band, p.turn_reserve * self.kmax["left"],

@@ -29,7 +29,8 @@ def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float =
                  kernel: float = 0.43, min_length: float = 1.8, max_thickness: float = 0.3,
                  max_y: float = 9.0, near_y: float = 4.5, exclude: np.ndarray | None = None,
                  max_gaps: float | None = 0.08, board: np.ndarray | None = None,
-                 min_board: float = 0.5, line_mask: np.ndarray | None = None, order_step: float = 0.6) -> list:
+                 min_board: float = 0.5, line_mask: np.ndarray | None = None, order_step: float = 0.6,
+                 join_far: float = 1.0) -> list:
     """Long dark thin strokes in the bird's-eye view, each as an ordered curve (near to far).
     line_mask: the marker's pixels already found (a known board, D68); else a black-hat filter."""
     ppu = bev.px_per_unit
@@ -51,6 +52,7 @@ def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float =
     n, labels, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
     dist = cv2.distanceTransform(m, cv2.DIST_L2, 3)
     curves = []
+    far_pieces = []
     for i in range(1, n):
         area = stats[i, cv2.CC_STAT_AREA]
         if area < 25:
@@ -66,7 +68,13 @@ def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float =
             continue
         X, Y = bev.to_floor(xs + 0.5, ys + 0.5)
         pts = _thin(np.column_stack([X, Y]), 0.15)
-        if len(pts) < 8 or pts[:, 1].min() > near_y:
+        if len(pts) < 8:
+            continue
+        if pts[:, 1].min() > near_y:
+            # a far piece: kept aside, joined below to a line it goes on from (a line's far part
+            # is often cut off from its near part by a lighter patch - on the real pink board the
+            # inner line's bend into a corner, the one thing that shows the road turns, 18 Dec.)
+            far_pieces.append(pts)
             continue
         pts = _thin(pts, 0.25)                      # one point across the stroke
         curve = _order(pts, int(np.argmin(pts[:, 1])), max_step=order_step)
@@ -103,6 +111,21 @@ def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float =
             if min(ok_sides) < min_board:
                 continue
         curves.append(curve)
+    if join_far > 0:
+        for pts in far_pieces:
+            for j, c in enumerate(curves):
+                d = np.linalg.norm(pts - c[-1], axis=1)
+                k = int(np.argmin(d))
+                if d[k] > join_far:
+                    continue
+                # it must go on the way the line was going, not double back along it
+                head = c[-1] - c[max(len(c) - 4, 0)]
+                piece = _order(_thin(pts, 0.25), k if len(pts) == len(_thin(pts, 0.25)) else
+                               int(np.argmin(np.linalg.norm(_thin(pts, 0.25) - c[-1], axis=1))), max_step=order_step)
+                if len(piece) < 4 or np.dot(piece[min(3, len(piece) - 1)] - c[-1], head) <= 0:
+                    continue
+                curves[j] = _smooth(np.vstack([c, piece]), 2)
+                break
     return curves
 
 
@@ -218,6 +241,14 @@ def board_masks(bev_bgr: np.ndarray, valid: np.ndarray, bev, spec: dict):
     region = (lab_cc == keep).astype(np.uint8)
     ref = float(np.median(L[(region > 0) & board])) if ((region > 0) & board).any() else 128.0
     marker = (region > 0) & ~board & (L < ref - spec.get("line_dark", 40))
+    if spec.get("line_local"):
+        # ...or darker than the board right around it: far off, and under glare, a line is
+        # blurred lighter than the board's darkness test allows - the inner line's bend into a
+        # corner on the real pink board was missed, and the turn seen only when close (18 Dec.)
+        kk = max(5, int(round(0.45 * ppu)) | 1)
+        bh = cv2.morphologyEx(L.astype(np.uint8), cv2.MORPH_BLACKHAT,
+                              cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kk, kk)))
+        marker |= (region > 0) & (bh > spec["line_local"])
     # the border: board pixels next to seen pixels that are not board
     # (only well inside the picture: at the edge of the seen area the board's mask is cut, not ended)
     inner = cv2.erode(ok.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
