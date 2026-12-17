@@ -1,0 +1,2 @@
+# Board "pink" in the free-road style (boards/free.yaml).
+base: [pink, free]

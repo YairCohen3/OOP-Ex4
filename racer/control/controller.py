@@ -172,6 +172,11 @@ class ControlParams:
     goal_offset: float = 0.3        # ...of ending away from its middle
     goal_heading: float = 1.0       # ...of ending not along it
     goal_effort: float = 1.0        # ...of turning at all (calm on straights)
+    free_weight: float = 4.0        # "free" steering: cost per camera height of road free ahead
+    free_dir: float = 0.0           # +1 clockwise board (prefer right), -1 counter-clockwise, 0 none
+    free_dir_weight: float = 0.3
+    free_beyond: float = 0.0        # ...and how far a third, steady turn is tried after each plan
+    free_stop: float = 0.6          # ...less free road than this whichever way: stop    # ...how much: a tie-breaker, never more than a little free road
     corridor_grid: float = 0.04         # distance map step for the corridor's clearances (0: exact, slow)
     corridor_n2: int = 11           # ...and turns tried after them
     fear_first: float = 0.4         # ...the share of the distance driven with the first turn
@@ -248,6 +253,7 @@ class Command:
     path: np.ndarray | None = None  # planned path in the lane (camera floor coordinates)
     race_need: float = 0.0          # share of the car's tightest turn the corner-hugging line needs (D71)
     setup: int = 0                  # setting up wide for a turn ahead: +1 right, -1 left (D46)
+    free_blocked: bool = False      # free steering: no turn gets anywhere
     clearance: float | None = None  # corridor steering (D67): how near the chosen turn comes to a wall
     turn_deg: float = 0.0
     limit: str = "stopped"
@@ -391,6 +397,7 @@ class Controller:
         self.meter = SpeedMeter()
         self.mpc = SamplingMPC(int(self.p.mpc_n))
         self.floor = 0.0                  # lowest Speed % that moves the car (learned)
+        self.free_ahead = 9.0             # free steering: road free ahead on the chosen turn
         self.rec_boost = 0.0              # extra Speed % while recovering, if the car stands still
         self.rec_still = 0.0
         self.moving_pct = None            # Speed % that keeps the car rolling slowly (learned, D45)
@@ -429,6 +436,107 @@ class Controller:
         k = self.kmax[side] * (1 + p.steer_learn * (ratio - 1))
         nominal = self.kmax_nominal[side]
         self.kmax[side] = float(np.clip(k, 0.6 * nominal, 1.5 * nominal))
+
+    def _free_steer(self, lines, border, v, dt, cloud=None):
+        """Steering by free road (17 December 2026), for any board: every edge line seen (and
+        remembered) is an obstacle, without asking which is the left one and which the right one,
+        and the turn chosen is the one that drives farthest before the car's body comes near any
+        line - at a corner the line ahead blocks going straight, and the road goes on where the
+        free space does. The middle of the road (left and right wall, as the corridor assumes) is
+        not needed: at a 90-degree corner the outer line is seen across the road, and the
+        corridor took it for a side wall and turned the wrong way. Ties (a fork, an open board)
+        go the way the board is driven (free_dir). Returns (curvature, clearance)."""
+        p = self.p
+        res = float(p.corridor_grid) if p.corridor_grid > 0 else 0.04
+        pts = [resample(np.asarray(w, float)[:, :2], min(0.25, res)) if len(w) >= 2 else np.asarray(w, float)[:, :2]
+               for w in lines if len(w)]
+        pts = np.vstack(pts) if pts else np.zeros((0, 2))
+        if cloud is not None and len(cloud):
+            # remembered line points: a set of points (0.1 apart), not a line - never joined up
+            pts = np.vstack([pts, np.asarray(cloud, float)[:, :2]])
+        bpts = np.asarray(border, float)[:, :2] if border is not None and len(border) else np.zeros((0, 2))
+        pts = self._predict(pts, v, dt) if len(pts) else pts
+        bpts = self._predict(bpts, v, dt) if len(bpts) else bpts
+        kl, kr = self.kmax["left"], self.kmax["right"]
+        span = kl + kr
+        ks = np.linspace(-kl, kr, p.corridor_n)
+        k2s = np.linspace(-kl, kr, p.corridor_n2)
+        vv = max(v or 0.0, 0.5)
+        S = float(np.clip(p.fear_base + p.fear_time * vv, 1.5, 5.0))
+        s1 = min(p.fear_first * S, S)
+        step = 0.2
+        sa = np.arange(step, s1 + 1e-9, step)
+        sb = np.arange(step, max(S - s1, step) + 1e-9, step)
+        n1, n2 = len(ks), len(k2s)
+
+        def arc(x0, y0, h0, k, s):
+            h = h0 + k * s
+            small = np.abs(k) < 1e-5
+            kc = np.where(small, 1.0, k)
+            x = np.where(small, x0 + s * np.sin(h0), x0 + (np.cos(h0) - np.cos(h)) / kc)
+            y = np.where(small, y0 + s * np.cos(h0), y0 + (np.sin(h) - np.sin(h0)) / kc)
+            return x, y, h
+
+        K1 = ks[:, None]
+        xa, ya, ha = arc(0.0, -p.rear_axle, 0.0, K1, sa[None, :])
+        xe, ye, he = xa[:, -1:], ya[:, -1:], ha[:, -1:]
+        xb, yb, hb = arc(xe[:, :, None], ye[:, :, None], he[:, :, None], k2s[None, :, None], sb[None, None, :])
+        X = np.concatenate([np.repeat(xa[:, None, :], n2, axis=1), xb], axis=2)
+        Y = np.concatenate([np.repeat(ya[:, None, :], n2, axis=1), yb], axis=2)
+        H = np.concatenate([np.repeat(ha[:, None, :], n2, axis=1), hb], axis=2)
+        ns = X.shape[2]
+        sh, ch = np.sin(H), np.cos(H)
+        BX, BY = [], []
+        for ahead in (0.3, p.rear_axle + p.car_front):
+            fx, fy = X + ahead * sh, Y + ahead * ch
+            for side in (-1.0, 1.0):
+                BX.append(fx + side * p.car_half_width * ch)
+                BY.append(fy - side * p.car_half_width * sh)
+        BX = np.stack(BX, axis=-1)                                   # n1 x n2 x ns x 4
+        BY = np.stack(BY, axis=-1)
+        wall_s = _grid_clearance(pts, BX, BY, res).min(axis=3)       # n1 x n2 x ns
+        bord_s = _grid_clearance(bpts, BX, BY, res).min(axis=3)
+        blocked = (wall_s < p.fear_hard) | (bord_s < p.border_hard)
+        s_all = np.concatenate([sa, s1 + sb])[:ns]
+        first = np.where(blocked.any(axis=2), blocked.argmax(axis=2), ns)           # first blocked sample
+        free = np.where(first < ns, s_all[np.minimum(first, ns - 1)] - step, S)     # road free ahead
+        # beyond the plan: from its end, the farthest any steady turn then gets (a third leg). Two
+        # plans can both be free to their end, one in the middle of the road heading into a U-turn
+        # tighter than the car can turn from there, the other out wide where full lock gets round;
+        # only what comes after tells them apart (the simulator's pink board, 17 December 2026)
+        if p.free_beyond > 0:
+            sc = np.arange(step, p.free_beyond + 1e-9, step)
+            k3s = np.linspace(-kl, kr, 5)
+            x3, y3, h3 = arc(X[:, :, -1][..., None, None], Y[:, :, -1][..., None, None], H[:, :, -1][..., None, None],
+                             k3s[None, None, :, None], sc[None, None, None, :])            # n1 n2 n3 nc
+            s3, c3 = np.sin(h3), np.cos(h3)
+            B3X, B3Y = [], []
+            for ahead in (0.3, p.rear_axle + p.car_front):
+                fx, fy = x3 + ahead * s3, y3 + ahead * c3
+                for side in (-1.0, 1.0):
+                    B3X.append(fx + side * p.car_half_width * c3)
+                    B3Y.append(fy - side * p.car_half_width * s3)
+            B3X, B3Y = np.stack(B3X, axis=-1), np.stack(B3Y, axis=-1)
+            w3 = _grid_clearance(pts, B3X, B3Y, res).min(axis=4)
+            b3 = _grid_clearance(bpts, B3X, B3Y, res).min(axis=4)
+            blk3 = (w3 < p.fear_hard) | (b3 < p.border_hard)
+            nc = len(sc)
+            f3 = np.where(blk3.any(axis=3), blk3.argmax(axis=3), nc)
+            free3 = np.where(f3 < nc, sc[np.minimum(f3, nc - 1)] - step, p.free_beyond).max(axis=2)  # n1 n2
+            free = free + np.where(first >= ns, free3, 0.0)
+        # the nearest line along the free part only (what lies beyond a block is not driven)
+        idx = np.arange(ns)[None, None, :]
+        clear = np.where(idx < first[..., None], np.minimum(wall_s, bord_s), np.inf).min(axis=2)
+        clear = np.where(np.isfinite(clear), clear, 0.0)
+        k_now = self._kappa_of(self.wheel)
+        cost = -p.free_weight * free + p.fear_weight * np.maximum(p.fear_soft - clear, 0.0) ** 2 \
+            + p.goal_effort * ((K1 / span) ** 2 + (k2s[None, :] / span) ** 2) \
+            + p.free_dir_weight * np.maximum(-p.free_dir * K1 / span, 0.0)
+        best2 = np.argmin(cost, axis=1)
+        total = cost[np.arange(n1), best2] + p.corridor_change * ((ks - k_now) / span) ** 2
+        i = int(np.argmin(total))
+        self.free_ahead = float(free[i, best2[i]])
+        return float(ks[i]), float(clear[i, best2[i]])
 
     def _corridor_steer(self, walls, path, target, v, dt, border=None):
         """Steering in the corridor (D67): the turn toward the corridor's middle (Pure Pursuit), unless
@@ -702,6 +810,15 @@ class Controller:
         cmd.speed_measured = v_meas
         has_line = view is not None and view.center is not None and len(view.center) >= 2 \
             and view.confidence >= p.min_confidence
+        free_lines = p.steering == "free" and view is not None and (
+            bool(getattr(view, "lines", None)) or bool(getattr(view, "walls", None))
+            or (getattr(view, "line_map", None) is not None and len(view.line_map) > 0))
+        if free_lines and not has_line:
+            # free steering needs no middle line: the lines themselves are the road's shape. A
+            # straight stub stands for the middle line where the rest of the controller asks for one
+            view.center = np.array([[0.0, 0.5], [0.0, 3.0]])
+            view.confidence = max(getattr(view, "confidence", 0.0), p.min_confidence)
+            has_line = True
 
         self._learn_steering(view, dt) if view is not None else None
         if has_line:
@@ -767,6 +884,13 @@ class Controller:
                 kappa = steer_feedback(path, v_meas, p)
             elif p.steering == "mpc":
                 kappa = self.mpc(path, v_meas, p, self.kmax["left"], self.kmax["right"], self._kappa_of(self.wheel))
+            elif p.steering == "free":
+                lines = list(getattr(view, "lines", None) or getattr(view, "walls", None) or [])
+                cloud = getattr(view, "line_map", None)
+                kappa, cmd.clearance = self._free_steer(lines, getattr(view, "border", None), v_meas, dt,
+                                                        cloud=cloud)
+                if self.free_ahead < p.free_stop:
+                    cmd.free_blocked = True                  # no turn gets anywhere: stop (below)
             elif p.steering == "corridor" and getattr(view, "walls", None):
                 # a known board's own edge is feared too (D68)
                 kappa, cmd.clearance = self._corridor_steer(view.walls, path, target, v_meas, dt,
@@ -1050,6 +1174,8 @@ class Controller:
             speed_goal = p.fixed_speed_pct
         wheel_goal = float(np.clip(wheel_goal, 50.0 - p.wheel_limit, 50.0 + p.wheel_limit))
 
+        if cmd.free_blocked and enabled:
+            speed_goal, cmd.limit = 0.0, "blocked"
         if not enabled:
             speed_goal, cmd.limit = 0.0, "stopped"
 

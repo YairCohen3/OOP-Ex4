@@ -1,0 +1,19 @@
+# Driving style "free road" (17 December 2026), for any board: every edge line seen, and those
+# seen in the last 1.5 s (moved with the car), are obstacles; the car takes the turn that drives
+# farthest without its body coming near any of them. No middle line, no left/right wall: at a
+# 90-degree corner the outer line ahead blocks going straight and the free road shows the way.
+# One slow, fixed throttle; stops when no turn gets anywhere. No three-point turns.
+# EXPERIMENTAL (not used by the web app yet): on the real recordings the dashed middle line and
+# the inner edge line are still misread (dashes kept as a line, the board border found along the
+# inner line), and with those as obstacles it chose the wrong way at both real corners.
+control:
+  steering: free
+  use_planner: false
+  lap_map: false
+  line_escape: false
+  fixed_speed_pct: 17
+  pursuit_floor: false
+  free_dir: 1            # the board is driven clockwise: at a fork or on open board, prefer right
+perception:
+  use_corridor: true
+  line_map_keep: 15      # frames (1.5 s at 10 frames a second)
