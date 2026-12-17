@@ -50,3 +50,24 @@ def test_session_on_video(tmp_path):
     folder = next(tmp_path.glob("*_car_auto"))
     assert (folder / "telemetry.jsonl").exists() and (folder / "events.jsonl").exists()
     assert "the web page stopped answering" in (folder / "events.jsonl").read_text()
+
+
+def test_phone_video_in_pieces(tmp_path):
+    from racer.web.server import make_app
+    cfg = load_config(None)
+    cfg["recordings_folder"] = str(tmp_path)
+    run = tmp_path / "20261217_191236_car_auto"
+    run.mkdir()
+    app, hub, _ = make_app(cfg)
+    c = app.test_client()
+    data = bytes(range(256)) * 9000                          # 2.3 MB: three pieces
+    piece = 1 << 20
+    for off in range(0, len(data), piece):
+        assert c.post(f"/api/phone/chunk?id=abc1&offset={off}", data=data[off:off + piece]).get_json()["ok"]
+    c.post("/api/phone/chunk?id=abc1&offset=0", data=data[:piece])     # a piece sent twice
+    r = c.post("/api/phone/done", json={"id": "abc1", "size": len(data),
+                                         "meta": {"folder": "runs\\" + run.name, "mime": "video/mp4"}}).get_json()
+    assert r["ok"], r
+    assert (run / "topdown.mp4").read_bytes() == data and (run / "topdown.json").exists()
+    bad = c.post("/api/phone/done", json={"id": "nope", "size": 1, "meta": {"folder": "../../etc"}})
+    assert bad.status_code == 400

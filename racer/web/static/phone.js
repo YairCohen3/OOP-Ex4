@@ -5,7 +5,7 @@
 const $ = (id) => document.getElementById(id);
 let stream = null, recorder = null, chunks = [], recStart = 0, recStartServer = 0;
 let offset = 0;                // laptop clock - phone clock, seconds
-let folder = null, lastState = "idle", sawDriving = false, wakeLock = null;
+let folder = null, recFolder = null, lastState = "idle", sawDriving = false, wakeLock = null;
 let mime = "";
 const pageId = Math.random().toString(36).slice(2, 10);
 
@@ -45,7 +45,7 @@ async function startRec() {
   recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   recorder.onstop = send;
   recorder.start(1000);
-  recStart = now(); recStartServer = serverNow();
+  recStart = now(); recStartServer = serverNow(); recFolder = folder;
   $("rec").dataset.on = "1"; $("rec-text").textContent = "מצלם";
   $("start").disabled = true; $("stop").disabled = false;
   try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { /* not offered */ }
@@ -64,22 +64,54 @@ async function send() {
   await upload(blob, type, { start_server_time: recStartServer, end_server_time: serverNow(),
     seconds: now() - recStart, clock_offset: offset });
 }
+// Sent in pieces of 1 MB, each tried again a few times: the car's Wi-Fi is weak and busy with
+// the car's own video. The video stays on the phone until the laptop says it is saved.
+let pending = null;            // the last video not yet saved on the laptop
+const PIECE = 1 << 20;
+
 async function upload(blob, type, extra) {
-  $("rec-text").textContent = "שולח...";
+  pending = { blob, type, extra, folder: recFolder || folder };
+  $("again").hidden = true; $("keep").hidden = false;
+  const id = Date.now().toString(36) + pageId;
   ping("uploading");
-  const fd = new FormData();
-  fd.append("video", new File([blob], type.includes("mp4") ? "topdown.mp4" : "topdown.webm", { type }));
-  fd.append("meta", JSON.stringify({ folder, mime: type, user_agent: navigator.userAgent,
-    width: stream ? stream.getVideoTracks()[0].getSettings().width : null,
-    height: stream ? stream.getVideoTracks()[0].getSettings().height : null, ...extra }));
   try {
-    const r = await (await fetch("/api/phone/upload", { method: "POST", body: fd })).json();
-    $("rec-text").textContent = r.ok ? "נשמר במחשב" : "השליחה נכשלה";
+    for (let off = 0; off < blob.size; off += PIECE) {
+      $("rec-text").textContent = `שולח ${Math.round(100 * off / blob.size)}%`;
+      let ok = false;
+      for (let tryNo = 0; tryNo < 6 && !ok; tryNo++) {
+        try {
+          const r = await fetch(`/api/phone/chunk?id=${id}&offset=${off}`, { method: "POST", body: blob.slice(off, off + PIECE) });
+          ok = r.ok;
+        } catch (e) { /* try again */ }
+        if (!ok) await new Promise((res) => setTimeout(res, 1000 * (tryNo + 1)));
+      }
+      if (!ok) throw new Error("piece at " + off);
+    }
+    const meta = { folder: pending.folder, mime: type, user_agent: navigator.userAgent,
+      width: stream ? stream.getVideoTracks()[0].getSettings().width : null,
+      height: stream ? stream.getVideoTracks()[0].getSettings().height : null, ...extra };
+    const r = await (await fetch("/api/phone/done", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, size: blob.size, meta }) })).json();
+    if (!r.ok) throw new Error(r.error);
+    $("rec-text").textContent = "נשמר במחשב: " + r.file;
+    pending = null; $("keep").hidden = true;
   } catch (e) {
-    $("rec-text").textContent = "השליחה נכשלה, נסה שוב";
+    $("rec-text").textContent = "השליחה נכשלה. הסרטון עדיין בטלפון.";
+    $("again").hidden = false;
+    ping("ready");
   }
   $("start").disabled = !stream;
 }
+function keepOnPhone() {
+  if (!pending) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(pending.blob);
+  a.download = `topdown_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${pending.type.includes("mp4") ? "mp4" : "webm"}`;
+  a.click();
+}
+$("again").onclick = () => pending && upload(pending.blob, pending.type, pending.extra);
+$("keep").onclick = keepOnPhone;
+window.addEventListener("beforeunload", (e) => { if (pending || (recorder && recorder.state === "recording")) e.preventDefault(); });
 
 $("start").onclick = startRec;
 $("stop").onclick = stopRec;

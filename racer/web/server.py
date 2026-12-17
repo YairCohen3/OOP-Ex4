@@ -7,6 +7,7 @@ The laptop's page drives: pick the board, the mode and the time, START SESSION (
 car, nothing moves), GO / STOP, END. The phone's page (https://<laptop>:8443/phone - the address
 is shown on the laptop's page) films the run from above: it starts recording on GO and stops at the
 end of the run, then sends the video to the laptop, into the run's folder:
+    (sent over the same Wi-Fi in 1 MB pieces with retries; kept on the phone until saved)
     runs/<time>_car_auto/  original.mp4  overlay.mp4  commands.csv  telemetry.jsonl
                            events.jsonl  topdown.webm  topdown.json (when its recording started)
 
@@ -246,28 +247,60 @@ def make_app(cfg: dict, board: str | None = None, dry_run: bool = False, video: 
             hub.event("phone", st + (f" ({len(alive)} phone pages open)" if len(alive) > 1 else ""))
         return jsonify({"ok": True, "server_time": time.time()})
 
-    @app.post("/api/phone/upload")
-    def phone_upload():
-        f = request.files.get("video")
-        meta = json.loads(request.form.get("meta", "{}"))
+    def _phone_folder(name):
+        """The run folder a phone video goes into: the one the phone named when it started
+        filming (a folder right under runs/, also after the program was restarted), else the
+        latest run's, else a new phone_only folder."""
         root = Path(cfg.get("recordings_folder", "runs")).resolve()
-        folder = Path(hub.run_folder).resolve() if hub.run_folder else root / time.strftime("%Y%m%d_%H%M%S_phone_only")
-        if root not in folder.parents:      # only into a run's folder
-            return jsonify({"ok": False, "error": "bad folder"}), 400
+        if name:
+            cand = root / Path(str(name).replace("\\", "/")).name
+            if cand.is_dir():
+                return cand
+        if hub.run_folder:
+            return Path(hub.run_folder).resolve()
+        return root / time.strftime("%Y%m%d_%H%M%S_phone_only")
+
+    @app.post("/api/phone/chunk")
+    def phone_chunk():
+        """One piece of a phone video (about 1 MB). The pieces of one upload share an id and are
+        written at their offset, so a piece sent twice after a failed answer does no harm."""
+        uid = "".join(ch for ch in request.args.get("id", "") if ch.isalnum())[:32]
+        offset = int(request.args.get("offset", 0))
+        if not uid or offset < 0:
+            return jsonify({"ok": False, "error": "bad piece"}), 400
+        part = Path(cfg.get("recordings_folder", "runs")) / ".phone_parts" / f"{uid}.part"
+        part.parent.mkdir(parents=True, exist_ok=True)
+        with open(part, "r+b" if part.exists() else "wb") as f:
+            f.seek(offset)
+            f.write(request.get_data())
+        if hub.phone_state != "uploading":
+            hub.phone_state = "uploading"
+            hub.event("phone", "sending the video")
+        return jsonify({"ok": True, "size": part.stat().st_size})
+
+    @app.post("/api/phone/done")
+    def phone_done():
+        """The last call of an upload: the pieces become topdown.mp4 / .webm in the run folder."""
+        body = request.get_json(force=True, silent=True) or {}
+        uid = "".join(ch for ch in str(body.get("id", "")) if ch.isalnum())[:32]
+        part = Path(cfg.get("recordings_folder", "runs")) / ".phone_parts" / f"{uid}.part"
+        meta = body.get("meta") or {}
+        if not uid or not part.exists():
+            return jsonify({"ok": False, "error": "no such upload"}), 400
+        if part.stat().st_size != int(body.get("size", -1)):
+            return jsonify({"ok": False, "error": f"got {part.stat().st_size} of {body.get('size')} bytes"}), 400
+        folder = _phone_folder(meta.get("folder"))
         folder.mkdir(parents=True, exist_ok=True)
-        if f is None:
-            return jsonify({"ok": False, "error": "no video"}), 400
-        ext = ".mp4" if "mp4" in (f.mimetype or "") else ".webm"
-        n = 1
-        name = f"topdown{ext}"
+        ext = ".mp4" if "mp4" in str(meta.get("mime", "")) else ".webm"
+        n, name = 1, f"topdown{ext}"
         while (folder / name).exists():
             n += 1
             name = f"topdown_{n}{ext}"
-        f.save(folder / name)
+        part.replace(folder / name)
         (folder / (Path(name).stem + ".json")).write_text(json.dumps(meta, indent=1))
         hub.phone_state = "saved"
         hub.event("phone", f"video saved: {folder.name}/{name}")
-        return jsonify({"ok": True, "file": str(folder / name)})
+        return jsonify({"ok": True, "file": f"{folder.name}/{name}"})
 
     @app.get("/api/runs")
     def runs():
