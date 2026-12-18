@@ -62,11 +62,18 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
             cv2.polylines(out, [img_pts.astype(np.int32)], False, YELLOW, thick, cv2.LINE_AA)
     # the corridor (D67): its walls - the edge lines the car keeps away from - in red, its middle in yellow
     if view is not None and getattr(view, "walls", None):
+        inf = getattr(view, "inferred", [])
+        guesses = [w for side, w in (("left", view.left_wall), ("right", view.right_wall)) if side in inf and w is not None]
         for wall in view.walls:
             pts = wall[wall[:, 1] > 0.3] if (wall[:, 1] > 0.3).sum() >= 2 else None
             img_pts = _to_image(cam, pts, out.shape) if pts is not None else None
             if img_pts is not None and len(img_pts) >= 2:
-                cv2.polylines(out, [img_pts.astype(np.int32)], False, (0, 0, 255), thick + 1, cv2.LINE_AA)
+                if any(wall is g for g in guesses):
+                    # an edge guessed from the other edge and the dashes: thin, in dots
+                    for x, y in img_pts[::2]:
+                        cv2.circle(out, (int(x), int(y)), max(1, thick // 2), (130, 130, 255), -1, cv2.LINE_AA)
+                else:
+                    cv2.polylines(out, [img_pts.astype(np.int32)], False, (0, 0, 255), thick + 1, cv2.LINE_AA)
     # one dot on every dash of the middle line found in this frame (18 Dec.)
     blobs = getattr(view, "dash_blobs", None) if view is not None else None
     if blobs:

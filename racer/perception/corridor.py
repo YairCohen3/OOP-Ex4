@@ -331,6 +331,8 @@ class Corridor:
         self.wall_angle = wall_angle      # a new side wall starts within this angle of the car's way
         self.order_by_wall = False        # the middle in the walls' own order (see center)
         self.check_pair = False           # the two walls must be one road (see _check_pair)
+        self.infer_after = -1             # the missing edge from the dashes (-1 off; see _infer)
+        self.infer_reach = 7.0            # ...from the dashes along this much of the seen edge's near part
         self.local_sides = 0.0            # which edge a line is: by the dashes beside its first metres
         self.keep_frames = keep_frames
         self.rear_axle = rear_axle
@@ -340,6 +342,7 @@ class Corridor:
     def reset(self):
         self.left = self.right = None
         self.left_age = self.right_age = 0
+        self.left_inferred = self.right_inferred = False
         self.width = None
         self.fake = False
 
@@ -452,12 +455,15 @@ class Corridor:
             if new is not None:
                 setattr(self, side, new)
                 setattr(self, side + "_age", 0)
+                setattr(self, side + "_inferred", False)      # seen: what is certain wins
             else:
                 age = getattr(self, side + "_age") + 1
                 setattr(self, side + "_age", age)
                 if age > self.keep_frames:
                     setattr(self, side, None)
         self.fake = False
+        if self.infer_after >= 0 and dashes:
+            self._infer(dashes)
         if self.check_pair and dashes:
             # a wall (seen or remembered) that runs through two dashes is the dashed middle line
             D = np.array([[b.cx, b.cy] for b in dashes], float)
@@ -477,6 +483,65 @@ class Corridor:
                 if 2.0 < w < 6.0:
                     self.width = w if self.width is None else 0.9 * self.width + 0.1 * w
         return self.left, self.right
+
+    def _infer(self, dashes):
+        """The edge line not seen, from the one seen and the dashes (18 December 2026): the road is
+        edge | dashes | edge, so the missing edge is the seen one mirrored over the dashed line, as
+        far beyond the dashes as the seen edge is before them. Only a guess: it fills in where
+        nothing better is known (no line on that side, or one remembered longer than infer_after
+        frames), and the moment a line is seen on that side it replaces the guess."""
+        D = np.array([[b.cx, b.cy] for b in dashes], float)
+        if len(D) < 3:
+            return
+        lane = self.width or self.default_width
+        for side, other in (("left", "right"), ("right", "left")):
+            W = getattr(self, other)
+            if W is None or getattr(self, other + "_age") != 0 or getattr(self, other + "_inferred"):
+                continue                                  # mirror only an edge seen in this frame
+            mine = getattr(self, side)
+            if mine is not None and not getattr(self, side + "_inferred") \
+                    and getattr(self, side + "_age") <= self.infer_after:
+                continue                                  # a line seen lately: it stays
+            W = np.asarray(W, float)[:, :2]
+            if len(W) < 3:
+                continue
+            d = np.linalg.norm(D[:, None, :] - W[None, :, :], axis=2)
+            j = np.argmin(d, axis=1)
+            dist = d[np.arange(len(D)), j]
+            jj = np.clip(j, 1, len(W) - 1)
+            t = W[jj] - W[jj - 1]
+            t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-9
+            r = D - W[j]
+            cross = t[:, 0] * r[:, 1] - t[:, 1] * r[:, 0]
+            # only the part of the edge beside the car, taken the way the car goes (18 Dec.: the
+            # inner line round a U-turn's tip is one curve for both legs - its far leg's dashes
+            # gave a guess on the far leg's outside)
+            k0 = int(np.argmin(np.linalg.norm(W - np.array([0.0, 0.5]), axis=1)))
+            arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(W, axis=0), axis=1))])
+            fwd = W[min(k0 + 1, len(W) - 1)] - W[max(k0 - 1, 0)]
+            if fwd[1] < 0:
+                cross = -cross                            # the edge runs towards the car there
+            # the dashes on the road's side of the seen edge (right of a left edge), half a road off
+            inner = (cross < 0) if other == "left" else (cross > 0)
+            ok = inner & (dist > 0.3 * lane) & (dist < 0.75 * lane) & (np.abs(arc[j] - arc[k0]) < self.infer_reach)
+            if ok.sum() < 3:
+                continue
+            half = float(np.median(dist[ok]))
+            # one dashed line, the same distance from the edge all along (not the dashes of
+            # another stretch of road that happen to lie near)
+            ok &= np.abs(dist - half) < 0.2 * half
+            if ok.sum() < 3:
+                continue
+            half = float(np.median(dist[ok]))
+            P, F = D[ok], W[j[ok]]
+            away = (P - F) / (np.linalg.norm(P - F, axis=1, keepdims=True) + 1e-9)
+            guess = P + away * half
+            guess = guess[np.argsort(j[ok], kind="stable")]       # in the seen edge's near-to-far order
+            if len(guess) >= 3:
+                guess = _smooth(guess, 1)
+            setattr(self, side, guess)
+            setattr(self, side + "_age", 0)
+            setattr(self, side + "_inferred", True)
 
     def _check_pair(self, dashes, sides, curves):
         """Are the two walls one road (18 December 2026)? Not when they cross or run closer than

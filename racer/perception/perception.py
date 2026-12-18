@@ -48,6 +48,7 @@ class RoadView:
     dashes: list[Blob] = field(default_factory=list)
     dash_blobs: list[Blob] = field(default_factory=list)   # every dash found this frame (chained or not)
     smeared: list = field(default_factory=list)            # dashed strokes smeared together by blur
+    inferred: list = field(default_factory=list)   # edges guessed from the other edge and the dashes
     fake_lane: bool = False               # the two edge lines are not one road: no dash between them
     edges: list[np.ndarray] = field(default_factory=list)
     bev: np.ndarray | None = None
@@ -99,6 +100,7 @@ class Perception:
         self.corridor.order_by_wall = bool(p.get("mid_by_wall", False))
         self.corridor.check_pair = bool(p.get("pair_check", False))
         self.corridor.local_sides = float(p.get("local_sides", 0.0))
+        self.corridor.infer_after = int(p.get("infer_edge", -1))
         self.floor_arc = bool(p.get("floor_arc", False))             # D64
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
         self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at
@@ -411,7 +413,8 @@ class Perception:
             left, right = self.corridor.update(curves, cmotion,
                                                dashes=dashes if self.dash_sides else None)
             # the dashed line helps where only one wall is seen: it lies half a road from it
-            fresh = [w for w, age in ((left, self.corridor.left_age), (right, self.corridor.right_age)) if age == 0 and w is not None]
+            fresh = [w for w, age in ((left, self.corridor.left_age), (right, self.corridor.right_age)) if age == 0 and w is not None
+                     and not getattr(self.corridor, ("left" if w is left else "right") + "_inferred", False)]
             if len(fresh) == 1 and len(view.dashes) >= 3 and seen is not None:
                 d = np.min(np.linalg.norm(seen[:, None, :] - fresh[0][None, :, :], axis=2), axis=1)
                 half = float(np.median(d))
@@ -422,6 +425,7 @@ class Perception:
             view.left_wall, view.right_wall = self.corridor.left, self.corridor.right
             view.corridor_width = self.corridor.width
             view.fake_lane = self.corridor.fake
+            view.inferred = [side for side in ("left", "right") if getattr(self.corridor, side + "_inferred", False)]
             mid = self.corridor.center()
             if mid is not None:
                 view.center, view.source = mid, "corridor"

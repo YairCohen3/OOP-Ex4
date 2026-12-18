@@ -36,10 +36,11 @@ def draw(view, bev):
         cv2.polylines(img, [np.column_stack([x, y]).astype(np.int32)], False, col, t, cv2.LINE_AA)
     for c in view.lines:
         poly(c, (150, 150, 150), 1)
+    inf = getattr(view, "inferred", [])
     if view.left_wall is not None:
-        poly(view.left_wall, (255, 80, 0), 2)
+        poly(view.left_wall, (255, 200, 150) if "left" in inf else (255, 80, 0), 1 if "left" in inf else 2)
     if view.right_wall is not None:
-        poly(view.right_wall, (0, 0, 255), 2)
+        poly(view.right_wall, (160, 160, 255) if "right" in inf else (0, 0, 255), 1 if "right" in inf else 2)
     if view.center is not None:
         poly(view.center, (0, 230, 255), 1)
     for b in getattr(view, "dash_blobs", []):
@@ -67,15 +68,18 @@ def main():
         if not ok or i > last:
             break
         v = per.process(f, 0.1)
-        lf = v.left_wall is not None and per.corridor.left_age == 0
-        rf = v.right_wall is not None and per.corridor.right_age == 0
+        inf = getattr(v, "inferred", [])
+        lf = v.left_wall is not None and per.corridor.left_age == 0 and "left" not in inf
+        rf = v.right_wall is not None and per.corridor.right_age == 0 and "right" not in inf
+        lg = v.left_wall is not None and per.corridor.left_age == 0
+        rg = v.right_wall is not None and per.corridor.right_age == 0
         nb = len(v.dash_blobs)
         bw = [between(b, v.left_wall, v.right_wall) for b in v.dash_blobs] \
             if (v.left_wall is not None and v.right_wall is not None) else []
         bw = [x for x in bw if x is not None]
         inside = sum(bw) if len(bw) >= 2 else None
         sd = getattr(per.corridor, "sides", None) or []
-        rows.append(dict(i=i, flagged=bool(getattr(v, "fake_lane", False)), sides=sum(1 for x in sd if x),  lines=len(v.lines), left=lf, right=rf, dashes=nb, inside=inside,
+        rows.append(dict(i=i, both_now=bool(lg and rg), guessed=len(inf), flagged=bool(getattr(v, "fake_lane", False)), sides=sum(1 for x in sd if x),  lines=len(v.lines), left=lf, right=rf, dashes=nb, inside=inside,
                          width=None if v.corridor_width is None else round(v.corridor_width, 2), src=v.source))
         pick = __import__("os").environ.get("ONLY")
         want = (i % every == 0) if not pick else (pick == "fake" and inside == 0 and len(tiles) < 40)
@@ -86,7 +90,8 @@ def main():
     n = len(rows)
     both = sum(r["left"] and r["right"] for r in rows)
     fake = sum(1 for r in rows if r["inside"] == 0 and r["dashes"] >= 2)
-    print(json.dumps(dict(frames=n, both_edges=round(both / n, 3), any_edge=round(sum(r["left"] or r["right"] for r in rows) / n, 3),
+    print(json.dumps(dict(frames=n, both_edges=round(both / n, 3), both_with_guess=round(sum(r["both_now"] for r in rows) / n, 3),
+                          guessed_frames=sum(r["guessed"] > 0 for r in rows), any_edge=round(sum(r["left"] or r["right"] for r in rows) / n, 3),
                           with_dashes=round(sum(r["dashes"] > 0 for r in rows) / n, 3),
                           mean_dashes=round(np.mean([r["dashes"] for r in rows]), 2),
                           no_dash_between=fake, flagged_fake=sum(r["flagged"] for r in rows), line_sides_known=round(sum(r["sides"] for r in rows) / max(1, sum(r["lines"] for r in rows)), 3))))
