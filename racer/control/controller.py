@@ -178,7 +178,11 @@ class ControlParams:
     u_len: float = 0.6              # ...over at least this long
     u_look: float = 6.0             # ...within this far ahead
     u_hold: float = 1.0             # ...off after this long straighter, back between the lines
-    u_cross_cost: float = 3.0       # ...the cost of crossing its outer line (the border: never)
+    u_cross_cost: float = 3.0
+    u_script: bool = False          # ...as a fixed manoeuvre: out wide, then full lock
+    u_gap: float = 0.25             # ...out wide until the outside edge line is this close to the body
+    u_turn_at: float = 0.6          # ...or the bend is this near (camera heights)
+    u_setup: float = 0.5            # ...steering out at this share of full lock       # ...the cost of crossing its outer line (the border: never)
     free_weight: float = 4.0        # "free" steering: cost per camera height of road free ahead
     free_dir: float = 0.0           # +1 clockwise board (prefer right), -1 counter-clockwise, 0 none
     free_dir_weight: float = 0.3
@@ -213,6 +217,7 @@ class ControlParams:
     mpc_track_w: float = 1.0        # ...and the weight of that
     mpc_center: float = 1.0         # MPC: weight of keeping to the line inside the lane (D64)
     mpc_n: int = 11                 # MPC: steering choices per step (D61: finer steps, less twitching)
+    wheel_deadband: float = 0.0     # Wheel % changes smaller than this are not made (0 = off)
     wheel_tau: float = 0.0          # s: smooth the steering goal (D61: 0 = off)
     slow_by_wheel: bool = False     # also slow down as the steering turns: in a turn, min_speed (D60)
     fixed_speed_pct: float = 0.0    # > 0: drive at this Speed % throughout, no speed regulator (D59: first real drives)
@@ -425,6 +430,8 @@ class Controller:
         self.floor = 0.0                  # lowest Speed % that moves the car (learned)
         self.free_ahead = 9.0
         self.u_dir = 0                    # U-turn mode: +1 right, -1 left, 0 off
+        self.u_phase = "setup"            # ...out to the outside edge first, then "turn"
+        self.u_bend = 9.0                 # ...where the sharp bend starts ahead
         self.u_calm = 0.0             # free steering: road free ahead on the chosen turn
         self.rec_boost = 0.0              # extra Speed % while recovering, if the car stands still
         self.rec_still = 0.0
@@ -481,6 +488,7 @@ class Controller:
                 over = np.abs(k) > p.u_k
                 if over.sum() * 0.2 >= p.u_len:
                     sharp, k_dir = True, int(np.sign(np.sum(k[over])))
+                    self.u_bend = float(m[int(np.argmax(over)) + 1, 1])     # how far ahead it starts
         if sharp and k_dir:
             if not self.u_dir:
                 self.u_dir = k_dir
@@ -492,6 +500,8 @@ class Controller:
                 and np.asarray(lw)[0, 0] < -p.car_half_width and np.asarray(rw)[0, 0] > p.car_half_width
             if self.u_calm >= p.u_hold and between:
                 self.u_dir = 0
+                self.u_phase = "setup"
+                self.u_bend = 9.0
 
     def _free_steer(self, lines, border, v, dt, cloud=None):
         """Steering by free road (17 December 2026), for any board: every edge line seen (and
@@ -990,6 +1000,26 @@ class Controller:
                         cmd.limit = "U-turn"
                 kappa, cmd.clearance = self._corridor_steer(walls_now, path, target, v_meas, dt,
                                                             border=getattr(view, "border", None), outer=outer)
+                if self.u_dir and not back and p.u_script:
+                    # the U-turn as a fixed manoeuvre (18 Dec.): out to its outside edge first, then
+                    # full lock its way until round and back between the lines. A 180-degree turn
+                    # with a 20 cm circle in a 29.5 cm wide U only fits from its outside edge
+                    d = self.u_dir
+                    ow = getattr(view, "left_wall" if d > 0 else "right_wall", None)
+                    gap = 9.0
+                    if ow is not None and len(ow) >= 2:
+                        ow = np.asarray(ow, float)
+                        near = ow[(ow[:, 1] > 0.0) & (ow[:, 1] < 1.5)]
+                        if len(near):
+                            gap = float(np.min(np.abs(near[:, 0]))) - p.car_half_width
+                    if self.u_phase == "setup" and (gap <= p.u_gap or self.u_bend <= p.u_turn_at):
+                        self.u_phase = "turn"
+                    if self.u_phase == "setup":
+                        kappa = -d * p.u_setup * (self.kmax["left"] if d > 0 else self.kmax["right"])
+                        cmd.limit = "U-turn: out wide"
+                    else:
+                        kappa = d * (self.kmax["right"] if d > 0 else self.kmax["left"])
+                        cmd.limit = "U-turn: full lock"
                 turn_dir = back or self.u_dir
                 if turn_dir and kappa is not None:
                     kappa = max(kappa, 0.0) if turn_dir > 0 else min(kappa, 0.0)
@@ -1281,6 +1311,10 @@ class Controller:
         if p.wheel_tau > 0:
             a = min(1.0, dt / p.wheel_tau)
             wheel_goal = self.wheel + a * (wheel_goal - self.wheel)
+        if p.wheel_deadband > 0 and abs(wheel_goal - self.wheel) < p.wheel_deadband:
+            # small changes are not sent: the servo was heard working all the time over changes of
+            # a few % that do not change the car's way (18 December 2026)
+            wheel_goal = self.wheel
         self.wheel += float(np.clip(wheel_goal - self.wheel, -p.wheel_rate * dt, p.wheel_rate * dt))
         self.speed += float(np.clip(speed_goal - self.speed, -p.decel * dt, p.accel * dt))
         if self.escape is not None and self.escape.get("line") and enabled:

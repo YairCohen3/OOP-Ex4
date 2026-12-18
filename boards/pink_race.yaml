@@ -17,6 +17,10 @@ control:
                          # (the line 0.7 away set off the fear term) - now only nearer than 0.4
   race_outside: 2.0      # where the road bends sharper than a 90-degree corner (a U-turn): keep to
   race_outside_k: 0.5    # its outside before and through it, for the widest turn the car can make
+  wheel_deadband: 3      # 18 Dec.: changes under 3% are not made (the servo worked all the time)
+  u_script: true         # 18 Dec.: a U-turn as a fixed manoeuvre - out to its outside edge, then
+                         # full lock its way until back between the lines (the simulator's pink
+                         # board: through the first U-turn in 2 of 3 runs, before in none)
   u_cross: true          # 18 Dec.: in a U-turn only, its outer edge line may be crossed (never the
                          # board's border); the car keeps turning the U-turn's way until it is
                          # round and back between the lines
