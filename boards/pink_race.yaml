@@ -9,6 +9,10 @@ control:
   min_speed: 1.0         # 18 December: as slow as the car drives steadily - 11-12% throttle,
   max_speed: 1.2         # about 3.5 cm/s (was 2.0-2.5: 18%, 8 cm/s)
   reverse_pct: 16        # backing up (when ticked) slowly too (was 30)
+  fear_soft: 0.4         # 18 Dec.: 0.7 swerved the car hard left on a straight, 0.55 off the middle
+                         # (the line 0.7 away set off the fear term) - now only nearer than 0.4
+  race_outside: 2.0      # where the road bends sharper than a 90-degree corner (a U-turn): keep to
+  race_outside_k: 0.5    # its outside before and through it, for the widest turn the car can make
   line_escape: false
 perception:
   corridor_only: true
