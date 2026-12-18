@@ -136,6 +136,8 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
 def _inset(out, cam, view, cmd):
     """Small bird's-eye view in the top-right corner: markings, rays to the dashes, line, target."""
     bev = cam.bev
+    if view.mask is None:
+        return out
     m = np.zeros((*view.mask.shape, 3), np.uint8)
     m[view.mask > 0] = (90, 90, 90)
     car = tuple(int(v) for v in bev.to_px(0.0, bev.y_near))

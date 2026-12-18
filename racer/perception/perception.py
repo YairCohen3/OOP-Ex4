@@ -99,6 +99,7 @@ class Perception:
                                  wall_angle=float(p.get("wall_angle", 180.0)))
         self.corridor.order_by_wall = bool(p.get("mid_by_wall", False))
         self.corridor.check_pair = bool(p.get("pair_check", False))
+        self.corridor.keep_tracked = bool(p.get("keep_tracked", False))
         self.corridor.local_sides = float(p.get("local_sides", 0.0))
         self.corridor.infer_after = int(p.get("infer_edge", -1))
         self.floor_arc = bool(p.get("floor_arc", False))             # D64
@@ -176,18 +177,24 @@ class Perception:
         # steps 1-2: crop + undistort + bird's-eye view, in one lookup
         bev_img = cv2.remap(frame, self.map_x, self.map_y, cv2.INTER_LINEAR,
                             borderMode=cv2.BORDER_CONSTANT)
-        # step 3: markings mask
-        mask, _ = markings_mask(bev_img, self.valid, self.road, self.bev, self.min_contrast)
-        # step 4: blobs, sorted by shape
-        blobs, labels = find_blobs(mask, self.bev)
-        classify(blobs)
-        dashes = [b for b in blobs if b.kind == "dash" and b.cy <= self.max_range]
-        if self.dash_area is not None:   # only blobs the size of this track's dashes
-            dashes = [b for b in dashes if self.dash_area / 3 <= b.area <= self.dash_area * 3
-                      and b.length <= 2.0 * self.dash_len]
-        if self.dash_surround > 0:       # a dash has road all round it, not the board's border (D51)
-            dashes = [b for b in dashes if road_around(b, labels, mask, self.valid) >= self.dash_surround]
-        edges = [edge_points(b, labels, self.bev) for b in blobs if b.kind == "edge" or b.maybe_edge]
+        if self.marker_dashes and self.board_spec:
+            # a known board: dashes and lines come from its marker (below); the markings by road
+            # color are not needed - skipping them saves a fifth of the frame's time (18 Dec.: on
+            # the laptop the new dash finder took the car from 9.5 to 7 frames a second)
+            mask, dashes, edges = None, [], []
+        else:
+            # step 3: markings mask
+            mask, _ = markings_mask(bev_img, self.valid, self.road, self.bev, self.min_contrast)
+            # step 4: blobs, sorted by shape
+            blobs, labels = find_blobs(mask, self.bev)
+            classify(blobs)
+            dashes = [b for b in blobs if b.kind == "dash" and b.cy <= self.max_range]
+            if self.dash_area is not None:   # only blobs the size of this track's dashes
+                dashes = [b for b in dashes if self.dash_area / 3 <= b.area <= self.dash_area * 3
+                          and b.length <= 2.0 * self.dash_len]
+            if self.dash_surround > 0:       # a dash has road all round it, not the board's border (D51)
+                dashes = [b for b in dashes if road_around(b, labels, mask, self.valid) >= self.dash_surround]
+            edges = [edge_points(b, labels, self.bev) for b in blobs if b.kind == "edge" or b.maybe_edge]
 
         view = RoadView(dashes=[], edges=edges, bev=bev_img, mask=mask)
         view.dash_blobs = dashes
@@ -207,6 +214,8 @@ class Perception:
                 # smeared them together (18 Dec.)
                 dashes, view.smeared = marker_dashes(known[1], self.bev, bev_img, max_y=self.max_range)
                 view.dash_blobs = dashes
+                if view.mask is None:
+                    view.mask = known[1] * 255
         is_floor = None
         if self.use_floor and known is not None and self.board_spec.get("kind") == "color":
             is_floor = off_board(known[0], self.valid, self.bev)

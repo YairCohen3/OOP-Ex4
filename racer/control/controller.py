@@ -179,6 +179,7 @@ class ControlParams:
     fear_max: float = 5.0
     fear_all_lines: bool = False    # the corridor steering fears every line seen, not only the walls           # the longest plan the corridor steering tries (camera heights)
     u_one_wall: bool = False        # a U-turn may start with only its outer edge line in view
+    u_hold_end: float = 0.0         # ...full lock until this many degrees (0 = u_angle)
     u_hold_calm: float = 0.6        # ...but not once the road ahead has been straight this long (s)
                                     # with the car between its two lines: a corner, not a U-turn
     u_rest: float = 0.0             # s after a U-turn before another may start
@@ -1109,7 +1110,7 @@ class Controller:
                         kappa = d * (self.kmax["right"] if d > 0 else self.kmax["left"])
                         cmd.limit = "U-turn: full lock"
                 if self.u_dir and not back and p.u_hold_lock > 0 \
-                        and p.u_hold_lock <= abs(np.degrees(self.u_turned)) < p.u_angle \
+                        and p.u_hold_lock <= abs(np.degrees(self.u_turned)) < (p.u_hold_end or p.u_angle) \
                         and not (self.u_calm >= p.u_hold_calm and self.u_between):
                     # committed (18 Dec.): full lock its way to the end of the U-turn - the road's
                     # far side coming into view half way made it ease off and run wide off the road

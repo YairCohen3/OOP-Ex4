@@ -37,6 +37,9 @@ control:
   u_one_wall: true       # 18 Dec. 15:44: U-turn mode may start seeing only the outer line
   u_rest: 3.0            # ... but not within 3 s of the last U-turn
   u_hold_lock: 30        # ... and once 30 degrees round, full lock to the end of the U-turn
+  u_hold_end: 120        # 18 Dec. 17:29: ... only to 120 degrees as the car counts them: with more throttle
+                         # it turns farther than it counts, came out of the U-turn pointing ~30 degrees
+                         # into the inner line and could not unwind the wheel in time
   u_cross: true          # 18 Dec.: in a U-turn only, its outer edge line may be crossed (never the
                          # board's border); the car keeps turning the U-turn's way until it is
                          # round and back between the lines
@@ -50,6 +53,7 @@ perception:
   local_sides: 3.0       # ... which edge a line is: by the dashes beside its nearest 3 camera heights
   infer_edge: 6          # 18 Dec. 16:47: an edge not seen is guessed from the other edge and the dashes;
                          # a line seen on that side (now, or in the last 6 frames) always wins
+  keep_tracked: true     # 18 Dec. 17:29: the edge followed so far beats a farther line the dashes label
   wall_angle: 55         # 18 Dec.: a side wall starts within 55 degrees of the car's way (a line
                          # across the road ahead was taken for one at a U-turn's exit)
   dash_sides: true       # 18 Dec.: a solid line is the road's left or right edge by which side the

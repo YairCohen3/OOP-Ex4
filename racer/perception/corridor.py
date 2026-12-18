@@ -331,6 +331,7 @@ class Corridor:
         self.wall_angle = wall_angle      # a new side wall starts within this angle of the car's way
         self.order_by_wall = False        # the middle in the walls' own order (see center)
         self.check_pair = False           # the two walls must be one road (see _check_pair)
+        self.keep_tracked = False         # the wall followed so far wins over a farther labelled line
         self.infer_after = -1             # the missing edge from the dashes (-1 off; see _infer)
         self.infer_reach = 7.0            # ...from the dashes along this much of the seen edge's near part
         self.local_sides = 0.0            # which edge a line is: by the dashes beside its first metres
@@ -399,6 +400,18 @@ class Corridor:
             d = c[k] - c[0]
             return abs(np.degrees(np.arctan2(d[0], d[1]))) < 40.0
         known = [c for c, k in zip(curves, sides) if k == side and (side * _x_near(c) > 0 or beside(c))]
+        if self.keep_tracked and prev is not None and not getattr(self, ("left" if side < 0 else "right") + "_inferred", False):
+            # the line followed so far, still on its side of the car, wins over a farther line the
+            # dashes call this edge (18 Dec. 17:29: out of the U-turn the car's own dashes were out
+            # of view and the next leg's dashes, beyond the near line, made the far outer line "the
+            # right edge"; the car aimed between it and nothing, and crossed the near line)
+            lab = {id(c): k for c, k in zip(curves, sides)}
+            cont = [c for c in curves if _match(c, prev) < 0.6 and side * _x_near(c) > 0
+                    and lab.get(id(c), 0) != -side]           # not one the dashes call the other edge
+            if cont:
+                c0 = min(cont, key=lambda c: _match(c, prev))
+                if not known or min(abs(_x_near(c)) for c in known) > abs(_x_near(c0)) + 0.3:
+                    return c0
         if known:
             return min(known, key=lambda c: abs(_x_near(c)))
         def along(c):
@@ -539,6 +552,13 @@ class Corridor:
             guess = guess[np.argsort(j[ok], kind="stable")]       # in the seen edge's near-to-far order
             if len(guess) >= 3:
                 guess = _smooth(guess, 1)
+            # a guess fills in the road the car is on; it never says the car is off it - a left
+            # edge guessed on the car's right is the edge of another stretch of road (18 Dec. 17:29:
+            # out of the U-turn, the far outer line was mirrored over the next leg's dashes, the
+            # guess fell on the near line, and the car turned "back to the road" over it)
+            sgn = -1.0 if side == "left" else 1.0
+            if sgn * _x_near(guess) < self.car_half:
+                continue
             setattr(self, side, guess)
             setattr(self, side + "_age", 0)
             setattr(self, side + "_inferred", True)

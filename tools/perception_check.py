@@ -82,7 +82,7 @@ def main():
         rows.append(dict(i=i, both_now=bool(lg and rg), guessed=len(inf), flagged=bool(getattr(v, "fake_lane", False)), sides=sum(1 for x in sd if x),  lines=len(v.lines), left=lf, right=rf, dashes=nb, inside=inside,
                          width=None if v.corridor_width is None else round(v.corridor_width, 2), src=v.source))
         pick = __import__("os").environ.get("ONLY")
-        want = (i % every == 0) if not pick else (pick == "fake" and inside == 0 and len(tiles) < 40)
+        want = (i % every == 0 and i >= int(__import__("os").environ.get("FROM", "0"))) if not pick else (pick == "fake" and inside == 0 and len(tiles) < 40)
         if out and want:
             t = draw(v, per.bev)
             cv2.putText(t, str(i), (4, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
