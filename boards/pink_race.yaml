@@ -23,6 +23,8 @@ control:
   u_script: true         # 18 Dec.: a U-turn as a fixed manoeuvre - out to its outside edge, then
                          # full lock its way until back between the lines (the simulator's pink
                          # board: through the first U-turn in 2 of 3 runs, before in none)
+  u_min_bend: 110        # 18 Dec.: a U-turn only where the road in view turns more than 110 degrees
+                         # (a sharp 90-degree corner set it off, and it held full lock for 150)
   u_cross: true          # 18 Dec.: in a U-turn only, its outer edge line may be crossed (never the
                          # board's border); the car keeps turning the U-turn's way until it is
                          # round and back between the lines

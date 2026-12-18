@@ -184,7 +184,10 @@ class ControlParams:
     u_gap: float = 0.25             # ...out wide until the outside edge line is this close to the body
     u_turn_at: float = 0.6          # ...or the bend is this near (camera heights)
     u_setup: float = 0.5
-    u_border: float = 1.5           # ...never out wide with the board's border this near on that side            # ...steering out at this share of full lock       # ...the cost of crossing its outer line (the border: never)
+    u_border: float = 1.5
+    u_min_bend: float = 0.0         # ...and only where the road in view turns at least this much (deg)
+    u_angle: float = 150.0          # ...on until the car has turned this far (degrees)
+    u_timeout: float = 15.0         # ...or this long (seconds)           # ...never out wide with the board's border this near on that side            # ...steering out at this share of full lock       # ...the cost of crossing its outer line (the border: never)
     free_weight: float = 4.0        # "free" steering: cost per camera height of road free ahead
     free_dir: float = 0.0           # +1 clockwise board (prefer right), -1 counter-clockwise, 0 none
     free_dir_weight: float = 0.3
@@ -433,6 +436,8 @@ class Controller:
         self.free_ahead = 9.0
         self.u_dir = 0                    # U-turn mode: +1 right, -1 left, 0 off
         self.u_phase = "setup"            # ...out to the outside edge first, then "turn"
+        self.u_turned = 0.0               # ...radians turned since it began
+        self.u_time = 0.0
         self.u_bend = 9.0                 # ...where the sharp bend starts ahead
         self.u_calm = 0.0             # free steering: road free ahead on the chosen turn
         self.rec_boost = 0.0              # extra Speed % while recovering, if the car stands still
@@ -488,19 +493,27 @@ class Controller:
                 h = np.unwrap(np.arctan2(d[:, 0], d[:, 1]))
                 k = np.convolve(np.diff(h) / 0.2, np.ones(3) / 3, "same")          # + = right
                 over = np.abs(k) > p.u_k
-                if over.sum() * 0.2 >= p.u_len:
+                bend = abs(np.degrees(h[-1] - h[0]))          # how far the road ahead turns, in view
+                if over.sum() * 0.2 >= p.u_len and bend >= p.u_min_bend:
                     sharp, k_dir = True, int(np.sign(np.sum(k[over])))
                     self.u_bend = float(m[int(np.argmax(over)) + 1, 1])     # how far ahead it starts
+        if self.u_dir:
+            # how far round the car has come since the U-turn began (from its own steering and speed)
+            self.u_turned += float(self._v_of(abs(self.speed))) * float(self._kappa_of(self.wheel)) * dt
+            self.u_time += dt
         if sharp and k_dir:
             if not self.u_dir:
-                self.u_dir = k_dir
+                self.u_dir, self.u_turned, self.u_time = k_dir, 0.0, 0.0
             self.u_calm = 0.0
         elif self.u_dir:
             self.u_calm += dt
             lw, rw = getattr(view, "left_wall", None), getattr(view, "right_wall", None)
             between = lw is not None and rw is not None and len(lw) and len(rw) \
                 and np.asarray(lw)[0, 0] < -p.car_half_width and np.asarray(rw)[0, 0] > p.car_half_width
-            if self.u_calm >= p.u_hold and between:
+            # off only once round (18 Dec.: it went off half way, on the U-turn's short straight
+            # bottom, and the car met its outer line at the second bend)
+            round_ = abs(np.degrees(self.u_turned)) >= p.u_angle
+            if (self.u_calm >= p.u_hold and between and round_) or self.u_time > p.u_timeout:
                 self.u_dir = 0
                 self.u_phase = "setup"
                 self.u_bend = 9.0
