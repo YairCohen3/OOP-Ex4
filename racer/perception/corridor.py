@@ -374,7 +374,17 @@ class Corridor:
         taken; one they show to be this edge is taken even on the car's other side (the car is
         then outside the road)."""
         sides = sides or [0] * len(curves)
-        known = [c for c, k in zip(curves, sides) if k == side]
+        def beside(c):
+            # a side edge runs along the car near it - not a line seen across the road ahead (at a
+            # corner the outer line ahead got the right edge's label, on the car's left, and the
+            # car "went back to the road" to the left, off the board: 18 Dec.)
+            c = np.asarray(c, float)
+            if c[0, 1] > 1.5 or len(c) < 3:
+                return False
+            k = min(len(c) - 1, max(2, int(np.searchsorted(np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1)), 1.0))))
+            d = c[k] - c[0]
+            return abs(np.degrees(np.arctan2(d[0], d[1]))) < 40.0
+        known = [c for c, k in zip(curves, sides) if k == side and (side * _x_near(c) > 0 or beside(c))]
         if known:
             return min(known, key=lambda c: abs(_x_near(c)))
         cands = [c for c, k in zip(curves, sides) if k == 0 and side * _x_near(c) > self.car_half * 0.5]

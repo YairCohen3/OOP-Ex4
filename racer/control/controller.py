@@ -182,7 +182,8 @@ class ControlParams:
     u_script: bool = False          # ...as a fixed manoeuvre: out wide, then full lock
     u_gap: float = 0.25             # ...out wide until the outside edge line is this close to the body
     u_turn_at: float = 0.6          # ...or the bend is this near (camera heights)
-    u_setup: float = 0.5            # ...steering out at this share of full lock       # ...the cost of crossing its outer line (the border: never)
+    u_setup: float = 0.5
+    u_border: float = 1.5           # ...never out wide with the board's border this near on that side            # ...steering out at this share of full lock       # ...the cost of crossing its outer line (the border: never)
     free_weight: float = 4.0        # "free" steering: cost per camera height of road free ahead
     free_dir: float = 0.0           # +1 clockwise board (prefer right), -1 counter-clockwise, 0 none
     free_dir_weight: float = 0.3
@@ -976,9 +977,15 @@ class Controller:
                 walls_now, outer = list(view.walls), None
                 back = 0
                 lw, rw = getattr(view, "left_wall", None), getattr(view, "right_wall", None)
-                if lw is not None and len(lw) and np.asarray(lw)[0, 0] > 0:
+                def _along(w):                   # a side line next to the car, running along it
+                    w = np.asarray(w, float)
+                    if len(w) < 3 or w[0, 1] > 1.5:
+                        return False
+                    d = w[min(len(w) - 1, 4)] - w[0]
+                    return abs(np.degrees(np.arctan2(d[0], d[1]))) < 40.0
+                if lw is not None and len(lw) and np.asarray(lw)[0, 0] > 0 and _along(lw):
                     back = +1                    # the road's left edge is on the car's right
-                elif rw is not None and len(rw) and np.asarray(rw)[0, 0] < 0:
+                elif rw is not None and len(rw) and np.asarray(rw)[0, 0] < 0 and _along(rw):
                     back = -1                    # its right edge on the car's left
                 if back:
                     # outside the road (18 Dec.): the edge line between the car and the road may be
@@ -1014,9 +1021,20 @@ class Controller:
                             gap = float(np.min(np.abs(near[:, 0]))) - p.car_half_width
                     if self.u_phase == "setup" and (gap <= p.u_gap or self.u_bend <= p.u_turn_at):
                         self.u_phase = "turn"
-                    if self.u_phase == "setup":
+                    bd = getattr(view, "border", None)
+                    edge_near = False
+                    if bd is not None and len(bd):
+                        bd = np.asarray(bd, float)[:, :2]
+                        edge_near = bool(np.any((-d * bd[:, 0] > 0) & (np.abs(bd[:, 0]) < p.u_border)
+                                                & (bd[:, 1] > -0.5) & (bd[:, 1] < 2.0)))
+                    if self.u_phase == "setup" and not edge_near and (gap < 9.0 or bd is not None):
+                        # out wide only towards an outside edge line seen right beside the car -
+                        # never blind towards the board's border (18 Dec.: it drove out to the
+                        # floor at the corner before the U-turn)
                         kappa = -d * p.u_setup * (self.kmax["left"] if d > 0 else self.kmax["right"])
                         cmd.limit = "U-turn: out wide"
+                    elif self.u_phase == "setup":
+                        pass                                    # the usual steering meanwhile
                     else:
                         kappa = d * (self.kmax["right"] if d > 0 else self.kmax["left"])
                         cmd.limit = "U-turn: full lock"
