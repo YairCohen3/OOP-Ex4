@@ -77,5 +77,9 @@ control:
   pursuit_floor: true
 # D70: the video link as measured on car1 (tools/car_compare.py): 25.7 fps, 2% of frames lost, no stall over 150 ms
 sim_car: {max_steer_left_deg: 16.52, max_steer_right_deg: 24.28, speed_tau: 0.8, max_speed: 27.6,
-  min_speed_pct: 9.0, wheelbase: 1.375, rolling: 0.001, fps: 25.7, drop_rate: 0.02, freeze_rate: 0.005,
-  steer_trim_deg: 0.0}   # D71: straight was calibrated (0x73: 1 cm off over 71 cm)
+  min_speed_pct: 7.8, wheelbase: 1.375, rolling: 0.001, fps: 25.7, drop_rate: 0.02, freeze_rate: 0.005,
+  steer_trim_deg: 0.0, scrub: 0.003, kinematic_below: 0.1}   # D71: straight was calibrated (0x73: 1 cm off over 71 cm)
+# 18 Dec. (simulator only - the car's own settings above are unchanged): fitted to the car tracked in the
+# top-down videos of the 15:44 and 17:29 runs - straight at 12.4% 3.4 cm/s (sim was 2.6), full lock at
+# 12.4% about 1.5 cm/s and at 11.5% near a stall (sim did not slow at all): min_speed_pct 9 -> 7.8, scrub
+# (wheels scrubbing at full lock) 0.003, kinematic below 10 cm/s (the old 3 cm/s switch sat at our speed)

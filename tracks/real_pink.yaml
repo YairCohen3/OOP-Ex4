@@ -1,10 +1,14 @@
 # A real board for the simulator, made by tools/make_real_track.py
+# 18 Dec.: its picture (real_pink.png) is now the board as it is today, from the top-down video of the
+# 15:44 run (median of 25 straightened frames, the car and the stop sign removed), aligned to the same
+# geometry - the board was redrawn since the photo: dashes 4 cm with 1.2 cm gaps (were 2.7 / 1.5), lines
+# about 5 mm (were 3). The photo's picture is kept as real_pink_photo.png
 name: real_pink
 image: real_pink.png
 road_width: 3.559451221537509
-line_width: 0.09837962962962964
-dash_len: 0.84375
-gap_len: 0.46063551056806507
+line_width: 0.16
+dash_len: 1.25
+gap_len: 0.37
 style: pink
 px_per_unit: 30
 center:

@@ -58,6 +58,8 @@ class CarParams:
     gyro_gain: float = 0.0
     motor_brake: float = 0.3
     rolling: float = 0.05
+    scrub: float = 0.0              # extra resistance at full lock, share of the weight (see vehicle)
+    kinematic_below: float = 0.03   # m/s: slower than this the car moves without tyre slip (see vehicle)
     drag_area: float = 3.8e-4
     battery: float = 1.0
     battery_drain: float = 0.006
@@ -85,7 +87,7 @@ class CarParams:
             stiffness_rear=self.stiffness_rear, top_speed=self.max_speed * M_PER_UNIT,
             accel_time=self.speed_tau, dead_zone=self.min_speed_pct / 100.0, motor_brake=self.motor_brake,
             reverse_share=self.reverse_share,
-            rolling=self.rolling, drag_area=self.drag_area, battery=self.battery,
+            rolling=self.rolling, scrub=self.scrub, kinematic_below=self.kinematic_below, drag_area=self.drag_area, battery=self.battery,
             battery_drain=self.battery_drain)
 
     @classmethod
@@ -135,7 +137,11 @@ class CarParams:
             elif k == "latency":
                 v = max(0.05, v + rng.uniform(-0.02, 0.02))
             elif k == "min_speed_pct":
-                v = max(0.0, v + rng.uniform(-2.0, 2.0))
+                # +-0.5 (was +-2): at our 12% throttle +-2 swung the speed from 1.8 to 5.5 cm/s -
+                # far more than the real car varies from run to run (18 Dec., tracked top-down videos)
+                v = max(0.0, v + rng.uniform(-0.5, 0.5))
+            elif k == "scrub":
+                v *= rng.uniform(0.7, 1.3)
             elif k == "steer_trim_deg":
                 v += rng.normal(0, 0.3)
             setattr(c, k, v)
