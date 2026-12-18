@@ -40,6 +40,8 @@ control:
   u_hold_end: 120        # 18 Dec. 17:29: ... only to 120 degrees as the car counts them: with more throttle
                          # it turns farther than it counts, came out of the U-turn pointing ~30 degrees
                          # into the inner line and could not unwind the wheel in time
+  u_hold_near: 20        # 18 Dec. 21:13: ... and only while the road right ahead still turns its way (20+ deg);
+                         # while it runs straight on from the car the U-turn's count starts again
   u_cross: true          # 18 Dec.: in a U-turn only, its outer edge line may be crossed (never the
                          # board's border); the car keeps turning the U-turn's way until it is
                          # round and back between the lines

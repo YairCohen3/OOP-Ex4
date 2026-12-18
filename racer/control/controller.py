@@ -179,9 +179,14 @@ class ControlParams:
     fear_max: float = 5.0
     fear_all_lines: bool = False    # the corridor steering fears every line seen, not only the walls           # the longest plan the corridor steering tries (camera heights)
     u_one_wall: bool = False        # a U-turn may start with only its outer edge line in view
+    u_hold_near: float = 0.0        # deg: ...and only while the road 0.3-2.8 ahead runs at least this
+                                    # far the U-turn's way from the car's heading (0 = off)
     u_hold_end: float = 0.0         # ...full lock until this many degrees (0 = u_angle)
     u_hold_calm: float = 0.6        # ...but not once the road ahead has been straight this long (s)
                                     # with the car between its two lines: a corner, not a U-turn
+    u_mid_walls: float = 0.0        # the middle is cut where it comes this close to an edge line (0 = off)
+    u_outer_bend: float = 0.0       # deg: a U-turn starts only if its outer edge line, seen over
+    u_outer_len: float = 3.0        # ...at least this length, bends its way this much (0 = off)
     u_rest: float = 0.0             # s after a U-turn before another may start
     u_hold_lock: float = 0.0        # deg: once the car has turned this far in a U-turn, full lock its
                                     # way until u_angle (0 = off)
@@ -450,6 +455,7 @@ class Controller:
         self.u_kmax = 0.0
         self.u_between = False
         self.u_kpeak = 0.0                # sharpest bend of the road seen in this U-turn
+        self.u_outer_bend = None
         self.u_since = 99.0               # s since the last U-turn ended
         self.u_phase = "setup"            # ...out to the outside edge first, then "turn"
         self.u_turned = 0.0               # ...radians turned since it began
@@ -504,6 +510,19 @@ class Controller:
         if mid is not None and len(mid) >= 4:
             m = resample(np.asarray(mid, float)[:, :2], 0.2)
             m = m[(m[:, 1] > 0.0) & (m[:, 1] < p.u_look)]
+            if p.u_mid_walls > 0 and len(m) >= 2:
+                # the middle line only as far as it stays off both edge lines (18 Dec. 21:13: past
+                # the end of the inner line's straight it ran over that line onto the next stretch's
+                # dashes, bent 90 degrees there, and a U-turn was seen where the road went straight on)
+                cut = len(m)
+                for w in (getattr(view, "left_wall", None), getattr(view, "right_wall", None)):
+                    if w is not None and len(w):
+                        W = np.asarray(w, float)[:, :2]
+                        dd = np.min(np.linalg.norm(m[:, None, :] - W[None, :, :], axis=2), axis=1)
+                        hit = np.nonzero((dd < p.u_mid_walls) & (m[:, 1] > 1.0))[0]
+                        if len(hit):
+                            cut = min(cut, int(hit[0]))
+                m = m[:cut]
             if len(m) >= 6:
                 d = np.diff(m, axis=0)
                 h = np.unwrap(np.arctan2(d[:, 0], d[:, 1]))
@@ -530,6 +549,24 @@ class Controller:
         self.u_since += dt
         if not self.u_dir and self.u_since < p.u_rest:
             inside = False                     # just out of a U-turn: not straight into another
+        self.u_outer_bend = None
+        if not self.u_dir and sharp and k_dir and inside and p.u_outer_bend > 0:
+            # a U-turn bends its outer edge line too (18 Dec. 21:13: coming out of a 90-degree
+            # corner, the inner line ahead curved away into the next stretch of road while the outer
+            # line ran on straight - a "U-turn" was seen, and full lock took the car over the line)
+            ow = lw0 if k_dir > 0 else rw0
+            if ow is not None and len(ow) >= 4:
+                o = resample(np.asarray(ow, float)[:, :2], 0.2)
+                o = o[(o[:, 1] > -0.5) & (o[:, 1] < p.u_look)]
+                # only where the outer line is seen on past the place the middle starts to bend
+                # (a U-turn far ahead: the outer line seen so far is still its straight run-in)
+                o = o[o[:, 1] >= self.u_bend - 0.5]
+                if len(o) >= 4 and o[-1, 1] >= self.u_bend + p.u_outer_len:
+                    d = np.diff(o, axis=0)
+                    h = np.unwrap(np.arctan2(d[:, 0], d[:, 1]))
+                    self.u_outer_bend = float(np.degrees(h[-1] - h[0])) * k_dir
+                    if self.u_outer_bend < p.u_outer_bend:
+                        inside = False
         if sharp and k_dir and (self.u_dir or inside):
             # a U-turn starts only from inside the road, between its two edge lines (18 Dec.:
             # coming out of one U-turn over a line, a "U-turn" the other way was seen, and with
@@ -1109,9 +1146,31 @@ class Controller:
                     else:
                         kappa = d * (self.kmax["right"] if d > 0 else self.kmax["left"])
                         cmd.limit = "U-turn: full lock"
+                near_turn = None
+                road_mid = getattr(view, "center", None)
+                if self.u_dir and p.u_hold_near > 0 and road_mid is not None and len(road_mid) >= 2:
+                    # how far the road right ahead (its middle, not the planned path) runs the
+                    # U-turn's way from where the car points
+                    c_ = resample(np.asarray(road_mid, float)[:, :2], 0.1)
+                    k0_ = int(np.argmax(c_[:, 1] > 0.3)) if np.any(c_[:, 1] > 0.3) else len(c_)
+                    c_ = c_[k0_:k0_ + 26]                # its first 2.5 along the middle, from the car
+                    if len(c_) >= 2:
+                        d_ = c_[-1] - c_[0]
+                        near_turn = float(np.degrees(np.arctan2(d_[0], d_[1]))) * self.u_dir
+                self.u_near_turn = near_turn
+                if near_turn is not None and abs(near_turn) < 0.5 * p.u_hold_near \
+                        and abs(np.degrees(self.u_turned)) < 100.0:
+                    # the road right ahead runs straight on from the car: the U-turn has not begun
+                    # yet - what the car turned so far (a corner before it) is not counted
+                    self.u_turned = 0.0
                 if self.u_dir and not back and p.u_hold_lock > 0 \
                         and p.u_hold_lock <= abs(np.degrees(self.u_turned)) < (p.u_hold_end or p.u_angle) \
-                        and not (self.u_calm >= p.u_hold_calm and self.u_between):
+                        and not (self.u_calm >= p.u_hold_calm and self.u_between) \
+                        and (near_turn is None or near_turn >= p.u_hold_near):
+                    # (u_hold_near, 18 Dec. 21:13: U-turn mode came on in a 90-degree corner, the U-turn
+                    # still 20 cm ahead; past the corner the turn already counted 60 degrees, and full
+                    # lock took the car on round, over the inner line - now the lock is held only while
+                    # the road right ahead still runs off the U-turn's way)
                     # committed (18 Dec.): full lock its way to the end of the U-turn - the road's
                     # far side coming into view half way made it ease off and run wide off the road
                     kappa = self.u_dir * (self.kmax["right"] if self.u_dir > 0 else self.kmax["left"])
