@@ -250,7 +250,8 @@ def plan_race(center: np.ndarray, left_wall, right_wall, road_width: float, car_
               knot: float = 1.0, aim: float = 0.6, bend: float = 0.05, end_center: float = 0.3,
               warm=None, max_nfev: int = 60, extend: float = 4.0, middle: float = 0.05, walls=None, unseen: float = 0.75, from_walls: bool = True,
               outside: float = 0.0, outside_k: float = 0.25, cloud=None, worst: bool = False,
-              outside_k1: float | None = None):
+              outside_k1: float | None = None, feasible: float = 0.0, feas_margin: float = 0.3,
+              feas_lead: float = 2.5):
     """The corner-hugging line (D71): the path through the lane that turns as gently as it can - wide
     into a turn, close to the inside edge line at its middle, wide out of it - keeping `margin`
     camera heights (plus half the car) from both edge lines. As a driver takes a corner: the turn's
@@ -347,7 +348,27 @@ def plan_race(center: np.ndarray, left_wall, right_wall, road_width: float, car_
     k_mid = np.gradient(hd_m) / spacing                        # + = right
     k_mid = np.convolve(np.pad(k_mid, 4, mode="edge"), np.ones(9) / 9, "valid")
     o_out = np.where(k_mid > 0, lo, hi)
-    if outside_k1 is not None and outside_k1 > outside_k:
+    if feasible > 0:
+        # how far out a bend needs the car, worked out from the car itself (18 Dec.): the car's
+        # tightest circle each way (1/k_right, 1/k_left) against the bend's radius at the middle.
+        # A bend wider than the car's circle (plus a margin) needs nothing - the car keeps to the
+        # middle; a tighter one needs the car out by the difference (going round the same centre
+        # on a bigger circle), from feas_lead before it, as far as the road allows. Where even the
+        # outside edge is not enough, the plan goes to the edge (and the U-turn mode may cross it).
+        r_car = np.where(k_mid > 0, 1.0 / max(k_right, 1e-6), 1.0 / max(k_left, 1e-6))
+        r_mid = 1.0 / np.maximum(np.abs(k_mid), 1e-6)
+        need = np.maximum(r_car + feas_margin - r_mid, 0.0)
+        n_lead = max(1, int(round(feas_lead / spacing)))
+        lead = np.array([need[i:i + n_lead + 1].max() for i in range(len(need))])
+        # the side of the bend each point belongs to: the nearest bend that needs room ahead
+        side = np.sign(k_mid)
+        for i in range(len(side) - 2, -1, -1):
+            if need[i] == 0 and lead[i] > 0:
+                side[i] = side[i + 1]
+        reach = np.where(side > 0, -lo, hi)                    # how far out the road lets it go
+        o_out = -side * np.minimum(lead, np.maximum(reach, 0.0))
+        w_out = feasible * (lead > 0)
+    elif outside_k1 is not None and outside_k1 > outside_k:
         # a turn weight (18 Dec.): no pull below outside_k, growing to the full pull at outside_k1
         # (a U-turn) - a gentle bend keeps the car in the middle, a 90-degree corner pulls it
         # part of the way out, a U-turn all the way
