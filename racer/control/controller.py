@@ -172,6 +172,7 @@ class ControlParams:
     goal_offset: float = 0.3        # ...of ending away from its middle
     goal_heading: float = 1.0       # ...of ending not along it
     goal_effort: float = 1.0        # ...of turning at all (calm on straights)
+    fear_max: float = 5.0           # the longest plan the corridor steering tries (camera heights)
     u_cross: bool = False           # U-turn mode (18 Dec.): its outer edge line may be crossed
     u_k: float = 0.5                # ...the middle bending sharper than this (1/camera heights)
     u_len: float = 0.6              # ...over at least this long
@@ -517,7 +518,7 @@ class Controller:
         ks = np.linspace(-kl, kr, p.corridor_n)
         k2s = np.linspace(-kl, kr, p.corridor_n2)
         vv = max(v or 0.0, 0.5)
-        S = float(np.clip(p.fear_base + p.fear_time * vv, 1.5, 5.0))
+        S = float(np.clip(p.fear_base + p.fear_time * vv, 1.5, p.fear_max))
         s1 = min(p.fear_first * S, S)
         step = 0.2
         sa = np.arange(step, s1 + 1e-9, step)
@@ -626,7 +627,7 @@ class Controller:
         k2s = np.linspace(-kl, kr, p.corridor_n2)
         span = kl + kr
         vv = max(v or 0.0, 0.5)
-        S = float(np.clip(p.fear_base + p.fear_time * vv, 1.5, 5.0))
+        S = float(np.clip(p.fear_base + p.fear_time * vv, 1.5, p.fear_max))
         s1 = min(p.fear_first * S, S)
         step = 0.2
         # every turn now (k1) followed by every turn after s1 (k2): a turn that starts a moment
