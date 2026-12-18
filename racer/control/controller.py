@@ -610,7 +610,7 @@ class Controller:
         bpts = np.asarray(border, float)[:, :2] if border is not None and len(border) else np.zeros((0, 2))
         pts = self._predict(pts, v, dt) if len(pts) else pts
         bpts = self._predict(bpts, v, dt) if len(bpts) else bpts
-        kl, kr = self.kmax["left"], self.kmax["right"]
+        kl, kr = self._kplan["left"], self._kplan["right"]
         span = kl + kr
         ks = np.linspace(-kl, kr, p.corridor_n)
         k2s = np.linspace(-kl, kr, p.corridor_n2)
@@ -716,7 +716,7 @@ class Controller:
             opts = self._predict(resample(np.asarray(outer, float), step_w), v, dt)
             opts = opts[(opts[:, 1] > -1.5) & (opts[:, 1] < 8.0)]
         k_t = steer_pursuit(path, v, p, target)
-        kl, kr = self.kmax["left"], self.kmax["right"]
+        kl, kr = self._kplan["left"], self._kplan["right"]
         k_t = float(np.clip(k_t, -kl, kr))
         if len(pts) < 2:
             return k_t, 9.0
@@ -936,6 +936,14 @@ class Controller:
         d = v * dt
         return d, d * self._kappa_of(self.wheel)
 
+    @property
+    def _kplan(self) -> dict:
+        """The tightest curvature the car is asked for: full lock is never asked if wheel_limit is
+        under 50 (18 Dec.: at full lock the servo pushes on the steering's end stop and the front
+        wheels scrub - the loud strain heard in every U-turn, at 11.5% throttle enough to stall)."""
+        f = min(self.p.wheel_limit, 50.0) / 50.0
+        return {"left": self.kmax["left"] * f, "right": self.kmax["right"] * f}
+
     def _kappa_of(self, wheel: float) -> float:
         frac = (wheel - 50.0) / 50.0
         return frac * self.kmax["right" if frac >= 0 else "left"]
@@ -956,7 +964,7 @@ class Controller:
         v = min(p.max_speed, v_vis, v_turn)
         limit = "clear" if v >= p.max_speed - 1e-6 else ("visibility" if v_vis < v_turn else "turn")
         # sharper than the car can turn at all: crawl through it
-        if radius < 1.0 / max(self.kmax["left"], self.kmax["right"]):
+        if radius < 1.0 / max(self._kplan["left"], self._kplan["right"]):
             v, limit = p.min_speed, "too sharp"
         return max(v, p.min_speed), limit, turn
 
@@ -1007,7 +1015,7 @@ class Controller:
                     # the corner-hugging line (D71), between the edge lines the corridor sees
                     path, self.race_w, race_sh = plan_race(
                         curve, getattr(view, "left_wall", None), getattr(view, "right_wall", None), lane,
-                        p.car_half_width, p.race_margin, self.kmax["left"], self.kmax["right"],
+                        p.car_half_width, p.race_margin, self._kplan["left"], self._kplan["right"],
                         horizon=p.race_horizon, aim=p.race_aim, end_center=p.race_end, warm=self.race_w,
                         max_nfev=p.race_nfev, extend=p.race_extend, middle=p.race_center,
                         walls=list(getattr(view, "walls", None) or []) + ([view.border] if p.race_border and
@@ -1026,13 +1034,13 @@ class Controller:
                         cmd.limit = "race line rejected"
                 elif p.planner == "wide":
                     # the widest line through turns tighter than the car can turn (D64)
-                    path = plan_wide(curve, band, p.turn_reserve * self.kmax["left"],
-                                     p.turn_reserve * self.kmax["right"], center_weight=p.center_weight,
+                    path = plan_wide(curve, band, p.turn_reserve * self._kplan["left"],
+                                     p.turn_reserve * self._kplan["right"], center_weight=p.center_weight,
                                      bend_weight=p.wide_bend, knot=p.wide_knot, horizon=p.wide_horizon,
                                      end_heading=0.0)
                 else:
-                    path = plan_path(curve, band, p.turn_reserve * self.kmax["left"],
-                                     p.turn_reserve * self.kmax["right"], center_weight=p.center_weight)
+                    path = plan_path(curve, band, p.turn_reserve * self._kplan["left"],
+                                     p.turn_reserve * self._kplan["right"], center_weight=p.center_weight)
             elif p.corner_setup:
                 # set up wide for a sharp turn ahead (D46): move to the outside before it
                 cw = getattr(view, "corridor_width", None)
@@ -1144,7 +1152,7 @@ class Controller:
                     elif self.u_phase == "setup":
                         pass                                    # the usual steering meanwhile
                     else:
-                        kappa = d * (self.kmax["right"] if d > 0 else self.kmax["left"])
+                        kappa = d * (self._kplan["right"] if d > 0 else self._kplan["left"])
                         cmd.limit = "U-turn: full lock"
                 near_turn = None
                 road_mid = getattr(view, "center", None)
@@ -1173,7 +1181,7 @@ class Controller:
                     # the road right ahead still runs off the U-turn's way)
                     # committed (18 Dec.): full lock its way to the end of the U-turn - the road's
                     # far side coming into view half way made it ease off and run wide off the road
-                    kappa = self.u_dir * (self.kmax["right"] if self.u_dir > 0 else self.kmax["left"])
+                    kappa = self.u_dir * (self._kplan["right"] if self.u_dir > 0 else self._kplan["left"])
                     cmd.limit = "U-turn: full lock"
                 turn_dir = back or self.u_dir
                 if turn_dir and kappa is not None:
