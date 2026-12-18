@@ -90,7 +90,8 @@ class Perception:
         self._frame = 0
         self.corridor = Corridor(default_width=float(p.get("corridor_width", 3.5)),
                                  keep_frames=int(p.get("corridor_keep", 12)),
-                                 rear_axle=p.get("rear_axle", 1.125))
+                                 rear_axle=p.get("rear_axle", 1.125),
+                                 wall_angle=float(p.get("wall_angle", 180.0)))
         self.floor_arc = bool(p.get("floor_arc", False))             # D64
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
         self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at

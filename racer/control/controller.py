@@ -176,7 +176,8 @@ class ControlParams:
     goal_offset: float = 0.3        # ...of ending away from its middle
     goal_heading: float = 1.0       # ...of ending not along it
     goal_effort: float = 1.0        # ...of turning at all (calm on straights)
-    fear_max: float = 5.0           # the longest plan the corridor steering tries (camera heights)
+    fear_max: float = 5.0
+    fear_all_lines: bool = False    # the corridor steering fears every line seen, not only the walls           # the longest plan the corridor steering tries (camera heights)
     u_cross: bool = False           # U-turn mode (18 Dec.): its outer edge line may be crossed
     u_k: float = 0.5                # ...the middle bending sharper than this (1/camera heights)
     u_len: float = 0.6              # ...over at least this long
@@ -925,8 +926,15 @@ class Controller:
             curve = view.center
             # where in the lane to drive
             if p.use_planner:
-                lane = view.road_width if (getattr(view, "road_width", None) and 2.0 < view.road_width < 6.0) \
-                    else p.default_lane_width
+                cw = getattr(view, "corridor_width", None)
+                if cw and 2.0 < cw < 6.0:
+                    # the width between the two edge lines, as the corridor measures it: the dashes'
+                    # estimate said 4.8 for a 3.4 road, and the race line, built from the right edge
+                    # line by half that, ran 0.7 left of the real middle on every straight (18 Dec.)
+                    lane = cw
+                else:
+                    lane = view.road_width if (getattr(view, "road_width", None) and 2.0 < view.road_width < 6.0) \
+                        else p.default_lane_width
                 band = max(0.0, lane / 2 - p.car_half_width - p.lane_margin)
                 if p.planner == "outer":
                     # along the outside of the turn (D71)
@@ -965,8 +973,15 @@ class Controller:
                                      p.turn_reserve * self.kmax["right"], center_weight=p.center_weight)
             elif p.corner_setup:
                 # set up wide for a sharp turn ahead (D46): move to the outside before it
-                lane = view.road_width if (getattr(view, "road_width", None) and 2.0 < view.road_width < 6.0) \
-                    else p.default_lane_width
+                cw = getattr(view, "corridor_width", None)
+                if cw and 2.0 < cw < 6.0:
+                    # the width between the two edge lines, as the corridor measures it: the dashes'
+                    # estimate said 4.8 for a 3.4 road, and the race line, built from the right edge
+                    # line by half that, ran 0.7 left of the real middle on every straight (18 Dec.)
+                    lane = cw
+                else:
+                    lane = view.road_width if (getattr(view, "road_width", None) and 2.0 < view.road_width < 6.0) \
+                        else p.default_lane_width
                 band = max(0.0, lane / 2 - p.car_half_width - p.lane_margin)
                 shifted, cmd.setup = corner_setup(curve, band, self.kmax["left"], self.kmax["right"],
                                                   p.setup_share, p.setup_ramp, p.setup_release,
@@ -1000,6 +1015,12 @@ class Controller:
             elif p.steering == "corridor" and getattr(view, "walls", None):
                 # a known board's own edge is feared too (D68)
                 walls_now, outer = list(view.walls), None
+                if p.fear_all_lines and getattr(view, "lines", None):
+                    # every edge line seen is feared, not only the two taken for the side walls: a
+                    # line across the road ahead too (18 Dec.: the car drove over one, out of a
+                    # U-turn, into the board's empty middle)
+                    walls_now = list(view.lines) + [w for w in view.walls if not any(
+                        len(l) and np.linalg.norm(np.asarray(l)[0, :2] - np.asarray(w)[0, :2]) < 0.3 for l in view.lines)]
                 back = 0
                 lw, rw = getattr(view, "left_wall", None), getattr(view, "right_wall", None)
                 def _along(w):                   # a side line next to the car, running along it
@@ -1017,7 +1038,7 @@ class Controller:
                     # crossed - back in - and the car turns only towards the road until it is in
                     side = lw if back > 0 else rw
                     outer = np.asarray(side, float)
-                    walls_now = [w for w in walls_now if not (len(w) == len(outer) and np.allclose(w, outer))]
+                    walls_now = [w for w in walls_now if not (len(w) and np.linalg.norm(np.asarray(w)[0, :2] - outer[0, :2]) < 0.3)]
                     cmd.limit = "back to the road"
                 if p.u_cross and not back:
                     self._u_turn_update(curve, view, dt)
@@ -1028,7 +1049,7 @@ class Controller:
                         side = getattr(view, "left_wall" if self.u_dir > 0 else "right_wall", None)
                         if side is not None and len(side) >= 2:
                             outer = np.asarray(side, float)
-                            walls_now = [w for w in walls_now if not (len(w) == len(outer) and np.allclose(w, outer))]
+                            walls_now = [w for w in walls_now if not (len(w) and np.linalg.norm(np.asarray(w)[0, :2] - outer[0, :2]) < 0.3)]
                         cmd.limit = "U-turn"
                 kappa, cmd.clearance = self._corridor_steer(walls_now, path, target, v_meas, dt,
                                                             border=getattr(view, "border", None), outer=outer)

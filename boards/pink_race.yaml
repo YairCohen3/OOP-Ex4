@@ -21,6 +21,10 @@ control:
   race_feas_lead: 2.5    # nothing where the circle fits, out by the difference where it does not.
                          # In the simulator: the fewest exits of all versions (2 in 6 runs, both
                          # in one run on the pink board; none on the random boards)
+  race_aim: 0.9          # 18 Dec.: the plan may use 90% of the car's turn before it swings out
+                         # (0.6 swung it out on every straight before a corner); how far out a
+                         # bend needs it is race_feasible's job
+  fear_all_lines: true   # 18 Dec.: every line seen is feared, also one across the road ahead
   wheel_deadband: 3      # 18 Dec.: changes under 3% are not made (the servo worked all the time)
   u_script: false        # (off since 18 Dec. afternoon: forced full lock went the wrong way once,
                          # across the board; the turning-circle plan does the U-turn better)
@@ -34,6 +38,8 @@ control:
                          # round and back between the lines
   line_escape: false
 perception:
+  wall_angle: 55         # 18 Dec.: a side wall starts within 55 degrees of the car's way (a line
+                         # across the road ahead was taken for one at a U-turn's exit)
   dash_sides: true       # 18 Dec.: a solid line is the road's left or right edge by which side the
                          # dashes are on - the car drove outside the outer line, taking it for the
                          # right edge (the dashes were on its right: it was the left edge)

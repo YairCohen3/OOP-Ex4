@@ -326,8 +326,9 @@ class Corridor:
     """The two walls of the road, kept from frame to frame."""
 
     def __init__(self, default_width: float = 3.5, keep_frames: int = 12, rear_axle: float = 1.125,
-                 car_half: float = 0.47):
+                 car_half: float = 0.47, wall_angle: float = 180.0):
         self.default_width = default_width
+        self.wall_angle = wall_angle      # a new side wall starts within this angle of the car's way
         self.keep_frames = keep_frames
         self.rear_axle = rear_axle
         self.car_half = car_half
@@ -387,7 +388,18 @@ class Corridor:
         known = [c for c, k in zip(curves, sides) if k == side and (side * _x_near(c) > 0 or beside(c))]
         if known:
             return min(known, key=lambda c: abs(_x_near(c)))
-        cands = [c for c, k in zip(curves, sides) if k == 0 and side * _x_near(c) > self.car_half * 0.5]
+        def along(c):
+            # a side wall runs roughly the car's way where it starts (a line seen across the road
+            # ahead is not one: at the U-turn's exit the line across was taken for the right wall,
+            # the middle ran off to the left and the car turned left over it - 18 Dec.)
+            c = np.asarray(c, float)
+            if len(c) < 3:
+                return False
+            k = min(len(c) - 1, 4)
+            d = c[k] - c[0]
+            return abs(np.degrees(np.arctan2(d[0], d[1]))) < self.wall_angle
+        cands = [c for c, k in zip(curves, sides) if k == 0 and side * _x_near(c) > self.car_half * 0.5
+                 and (self.wall_angle >= 180 or along(c) or (prev is not None and _match(c, prev) < 0.6))]
         if not cands:
             return None
         if prev is not None:
