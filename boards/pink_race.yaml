@@ -19,3 +19,5 @@ control:
   line_escape: false
 perception:
   corridor_only: true
+  lane_switch: 0         # 18 Dec.: it stopped the car on a plain straight ("the line jumped
+                         # sideways") - it watches the dashes, which the edge-line road no longer uses
