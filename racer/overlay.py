@@ -67,6 +67,16 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
             img_pts = _to_image(cam, pts, out.shape) if pts is not None else None
             if img_pts is not None and len(img_pts) >= 2:
                 cv2.polylines(out, [img_pts.astype(np.int32)], False, (0, 0, 255), thick + 1, cv2.LINE_AA)
+    # one dot on every dash of the middle line found in this frame (18 Dec.)
+    blobs = getattr(view, "dash_blobs", None) if view is not None else None
+    if blobs:
+        img_pts = _to_image(cam, np.array([[d.cx, d.cy] for d in blobs]), out.shape)
+        if img_pts is not None:
+            for x, y in img_pts:
+                cv2.circle(out, (int(x), int(y)), thick + 2, (0, 0, 0), -1, cv2.LINE_AA)
+                cv2.circle(out, (int(x), int(y)), thick + 1, GREEN, -1, cv2.LINE_AA)
+    if view is not None and getattr(view, "fake_lane", False):
+        _text(out, "NOT A LANE", (int(10 * scale), int(h - 25 * scale)), 0.8 * scale, RED, max(1, int(2 * scale)))
     if view is not None and view.source == "corridor" and view.center is not None and len(view.center) >= 2:
         mid = view.center[view.center[:, 1] > 0.3]
         img_pts = _to_image(cam, mid, out.shape) if len(mid) >= 2 else None
@@ -128,6 +138,9 @@ def _inset(out, cam, view, cmd):
     for d in view.dashes:
         c, r = bev.to_px(d.cx, d.cy)
         cv2.circle(m, (int(c), int(r)), 3, RED, -1)
+    for d in getattr(view, "dash_blobs", None) or []:
+        c, r = bev.to_px(d.cx, d.cy)
+        cv2.circle(m, (int(c), int(r)), 3, GREEN, -1)
     if view.center is not None and len(view.center) >= 2:
         c, r = bev.to_px(view.center[:, 0], view.center[:, 1])
         cv2.polylines(m, [np.column_stack([c, r]).astype(np.int32)], False, YELLOW, 2)

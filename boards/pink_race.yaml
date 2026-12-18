@@ -45,6 +45,9 @@ perception:
   mid_by_wall: true      # 18 Dec.: the middle line in the walls' own near-to-far order - built by
                          # walking from the nearest point it ran off backwards (left) at a right-hand
                          # corner and at a U-turn's exit, and the car followed it
+  marker_dashes: true    # 18 Dec. 16:17: dashes from the marker, one point each, smeared ones split
+  pair_check: true       # ... the two edges must be one road: a dash between them (no "fake lane")
+  local_sides: 3.0       # ... which edge a line is: by the dashes beside its nearest 3 camera heights
   wall_angle: 55         # 18 Dec.: a side wall starts within 55 degrees of the car's way (a line
                          # across the road ahead was taken for one at a U-turn's exit)
   dash_sides: true       # 18 Dec.: a solid line is the road's left or right edge by which side the

@@ -10,7 +10,7 @@ from ..camera import CameraModel
 from .memory import move_points, LineMemory
 from .outer_edge import center_from_outer_edge, edge_ahead, turn_of
 from .edge_extend import extend_with_edges
-from .corridor import Corridor, _resample, board_masks, color_class, detect_lines, learn_board, off_board
+from .corridor import Corridor, _resample, board_masks, marker_dashes, color_class, detect_lines, learn_board, off_board
 from .centerline import (center_from_edges, chain_dashes, edge_points, road_width_from, smooth_curve,
                          validate_chain)
 from .markings import Blob, RoadColor, classify, find_blobs, floor_ahead, floor_mask, floor_on_arc, markings_mask, road_around
@@ -46,6 +46,9 @@ class RoadView:
     border: np.ndarray | None = None         # where a known board ends, near the car (D68)
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
+    dash_blobs: list[Blob] = field(default_factory=list)   # every dash found this frame (chained or not)
+    smeared: list = field(default_factory=list)            # dashed strokes smeared together by blur
+    fake_lane: bool = False               # the two edge lines are not one road: no dash between them
     edges: list[np.ndarray] = field(default_factory=list)
     bev: np.ndarray | None = None
     mask: np.ndarray | None = None
@@ -77,6 +80,7 @@ class Perception:
         self.edge_extend = bool(p.get("edge_extend", False))         # D64
         self.use_corridor = bool(p.get("use_corridor", False))       # D67: the road between its edge lines
         self.corridor_only = bool(p.get("corridor_only", False))
+        self.marker_dashes = bool(p.get("marker_dashes", False))      # dashes from a known board's marker
         self.dash_sides = bool(p.get("dash_sides", False))           # which edge a line is, by the dashes     # no corridor: no road (no dash line)
         self.corridor_threshold = float(p.get("corridor_threshold", 10.0))
         self.corridor_board = float(p.get("corridor_board", 30.0))    # Lab distance from the board's color
@@ -93,6 +97,8 @@ class Perception:
                                  rear_axle=p.get("rear_axle", 1.125),
                                  wall_angle=float(p.get("wall_angle", 180.0)))
         self.corridor.order_by_wall = bool(p.get("mid_by_wall", False))
+        self.corridor.check_pair = bool(p.get("pair_check", False))
+        self.corridor.local_sides = float(p.get("local_sides", 0.0))
         self.floor_arc = bool(p.get("floor_arc", False))             # D64
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
         self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at
@@ -182,6 +188,7 @@ class Perception:
         edges = [edge_points(b, labels, self.bev) for b in blobs if b.kind == "edge" or b.maybe_edge]
 
         view = RoadView(dashes=[], edges=edges, bev=bev_img, mask=mask)
+        view.dash_blobs = dashes
         # a known board (D68): its color says what is board, what is marker and where it ends.
         # With a board color (kind "color", D70) that is also all the floor guard knows: what is
         # not the board is "floor", whatever floor it is
@@ -193,6 +200,11 @@ class Perception:
                 self.board_ref = learn_board(bev_img, self.valid, self.bev, self.board_ref, accept=accept)
                 spec = {**spec, "_ref": self.board_ref}
             known = board_masks(bev_img, self.valid, self.bev, spec)
+            if self.marker_dashes and known is not None:
+                # the dashes from the marker drawn on the board, one point each, also where blur
+                # smeared them together (18 Dec.)
+                dashes, view.smeared = marker_dashes(known[1], self.bev, bev_img, max_y=self.max_range)
+                view.dash_blobs = dashes
         is_floor = None
         if self.use_floor and known is not None and self.board_spec.get("kind") == "color":
             is_floor = off_board(known[0], self.valid, self.bev)
@@ -384,13 +396,22 @@ class Perception:
             else:
                 curves = detect_lines(bev_img, self.valid, self.bev, self.corridor_threshold, exclude=exclude,
                                       board=board)
+            if self.marker_dashes and dashes:
+                # a "line" that runs through two dashes is the dashed middle line, smeared by
+                # blur into a stroke - never an edge (18 Dec.: it was taken for the left edge)
+                D = np.array([[b.cx, b.cy] for b in dashes], float)
+                def through(c):
+                    c = np.asarray(c, float)
+                    d = np.min(np.linalg.norm(D[:, None, :] - c[None, :, :2], axis=2), axis=1)
+                    return int((d < 0.9).sum()) >= 2         # edges are a half road (~1.7) from any dash
+                curves = [c for c in curves if not through(c)]
             view.lines = curves
             if self.map_keep > 0:
                 view.line_map = self._update_line_map(curves, cmotion)
             left, right = self.corridor.update(curves, cmotion,
                                                dashes=dashes if self.dash_sides else None)
             # the dashed line helps where only one wall is seen: it lies half a road from it
-            fresh = [w for w, age in ((left, self.corridor.left_age), (right, self.corridor.right_age)) if age == 0]
+            fresh = [w for w, age in ((left, self.corridor.left_age), (right, self.corridor.right_age)) if age == 0 and w is not None]
             if len(fresh) == 1 and len(view.dashes) >= 3 and seen is not None:
                 d = np.min(np.linalg.norm(seen[:, None, :] - fresh[0][None, :, :], axis=2), axis=1)
                 half = float(np.median(d))
@@ -400,6 +421,7 @@ class Perception:
             view.walls = self.corridor.walls()
             view.left_wall, view.right_wall = self.corridor.left, self.corridor.right
             view.corridor_width = self.corridor.width
+            view.fake_lane = self.corridor.fake
             mid = self.corridor.center()
             if mid is not None:
                 view.center, view.source = mid, "corridor"

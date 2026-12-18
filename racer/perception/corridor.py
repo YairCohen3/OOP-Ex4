@@ -330,6 +330,8 @@ class Corridor:
         self.default_width = default_width
         self.wall_angle = wall_angle      # a new side wall starts within this angle of the car's way
         self.order_by_wall = False        # the middle in the walls' own order (see center)
+        self.check_pair = False           # the two walls must be one road (see _check_pair)
+        self.local_sides = 0.0            # which edge a line is: by the dashes beside its first metres
         self.keep_frames = keep_frames
         self.rear_axle = rear_axle
         self.car_half = car_half
@@ -339,6 +341,7 @@ class Corridor:
         self.left = self.right = None
         self.left_age = self.right_age = 0
         self.width = None
+        self.fake = False
 
     def edge_sides(self, curves, dashes) -> list:
         """Which edge of the road each solid line is, by where the dashed middle line lies from
@@ -358,6 +361,12 @@ class Corridor:
             d = np.linalg.norm(D[:, None, :] - c[None, :, :], axis=2)
             j = np.argmin(d, axis=1)
             near = (d[np.arange(len(D)), j] < 0.8 * lane) & (d[np.arange(len(D)), j] > 0.15 * lane)
+            if self.local_sides:
+                # only the dashes beside the line's near part (18 Dec.: the inner line round a
+                # U-turn's tip has dashes on its left on one leg and on its right on the other -
+                # what counts is the leg the car is on)
+                arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))])
+                near &= arc[j] < self.local_sides
             if near.sum() < 2:
                 out.append(0)
                 continue
@@ -448,6 +457,18 @@ class Corridor:
                 setattr(self, side + "_age", age)
                 if age > self.keep_frames:
                     setattr(self, side, None)
+        self.fake = False
+        if self.check_pair and dashes:
+            # a wall (seen or remembered) that runs through two dashes is the dashed middle line
+            D = np.array([[b.cx, b.cy] for b in dashes], float)
+            for side in ("left", "right"):
+                w = getattr(self, side)
+                if w is not None and len(w):
+                    d = np.min(np.linalg.norm(D[:, None, :] - np.asarray(w, float)[None, :, :2], axis=2), axis=1)
+                    if int((d < 0.9).sum()) >= 2:
+                        setattr(self, side, None)
+        if self.check_pair and self.left is not None and self.right is not None:
+            self._check_pair(dashes, sides, curves)
         # the road's width, where both walls are seen now
         if left is not None and right is not None:
             near = left[left[:, 1] < 5.0]
@@ -456,6 +477,77 @@ class Corridor:
                 if 2.0 < w < 6.0:
                     self.width = w if self.width is None else 0.9 * self.width + 0.1 * w
         return self.left, self.right
+
+    def _check_pair(self, dashes, sides, curves):
+        """Are the two walls one road (18 December 2026)? Not when they cross or run closer than
+        half a road - a remembered wall moved wrong with the car - and not when no dash lies
+        between them while dashes are seen beyond one of them: the gap between two edge lines
+        of two stretches of road (a "fake lane", the empty strip between the U-turn's legs looks
+        just like a road). A remembered wall is dropped then; two walls seen now are kept, but the
+        pair is marked fake (self.fake)."""
+        lane = self.width or self.default_width
+        L, R = np.asarray(self.left, float), np.asarray(self.right, float)
+        y0, y1 = max(L[:, 1].min(), R[:, 1].min()), min(L[:, 1].max(), R[:, 1].max())
+        def drop_older():
+            if self.left_age > self.right_age:
+                self.left = None
+            elif self.right_age > self.left_age:
+                self.right = None
+            elif _x_near(L) > -_x_near(R):
+                self.left = None                 # both seen now: the one less on its own side
+            else:
+                self.right = None
+        if y1 - y0 < 0.3:
+            return
+        ys = np.linspace(y0, y1, 8)
+        def x_at(w, y):
+            k = int(np.argmin(np.abs(w[:, 1] - y)))
+            return w[k, 0] if abs(w[k, 1] - y) < 0.4 else np.nan
+        xl = np.array([x_at(L, y) for y in ys])
+        xr = np.array([x_at(R, y) for y in ys])
+        ok = ~np.isnan(xl) & ~np.isnan(xr)
+        if ok.sum() >= 2:
+            gap = xr[ok] - xl[ok]
+            if np.any(gap < 0.45 * lane):
+                drop_older()
+                return
+        # nothing solid inside a road: a line seen between the two walls is the nearer edge
+        # (18 Dec.: at a U-turn the far outer line was taken for the right edge, past the inner line)
+        for c in curves or []:
+            c = np.asarray(c, float)
+            if len(c) < 3 or c is self.left or c is self.right:
+                continue
+            if len(L) and np.min(np.linalg.norm(c[:, None, :2] - L[None, :, :2], axis=2)) < 0.3:
+                continue
+            if len(R) and np.min(np.linalg.norm(c[:, None, :2] - R[None, :, :2], axis=2)) < 0.3:
+                continue
+            inb = 0
+            for q in c[(c[:, 1] >= y0) & (c[:, 1] <= y1)]:
+                a, b = x_at(L, q[1]), x_at(R, q[1])
+                if not (np.isnan(a) or np.isnan(b)) and a + 0.3 < q[0] < b - 0.3:
+                    inb += 1
+            if inb >= 4:
+                if _x_near(c) > 0:
+                    self.right, self.right_age = c, 0
+                else:
+                    self.left, self.left_age = c, 0
+                return
+        if not dashes:
+            return
+        inside = outside = 0
+        for b in dashes:
+            if not (y0 <= b.cy <= y1):
+                continue
+            a, c = x_at(L, b.cy), x_at(R, b.cy)
+            if np.isnan(a) or np.isnan(c):
+                continue
+            if a < b.cx < c:
+                inside += 1
+            elif b.cx < a and a - b.cx < 0.8 * lane or b.cx > c and b.cx - c < 0.8 * lane:
+                outside += 1
+        if inside == 0 and outside >= 2:
+            self.fake = True
+            drop_older()
 
     def center(self) -> np.ndarray | None:
         """The corridor's middle, near to far: each wall moved inward by half the width, averaged
@@ -520,3 +612,131 @@ class Corridor:
 
     def walls(self) -> list:
         return [w for w in (self.left, self.right) if w is not None and len(w) >= 2]
+
+
+def marker_dashes(marker: np.ndarray, bev, bev_bgr: np.ndarray | None = None, max_y: float = 9.0,
+                  dash_min: float = 0.45, dash_max: float = 2.1, max_thick: float = 0.45,
+                  neck: float = 0.55, light: float = 14.0, period_dash: tuple = (0.7, 1.9),
+                  max_gap: float = 0.7, solid_gap: float = 0.7) -> tuple[list, list]:
+    """The dashes of the middle line, one point each, from a known board's marker pixels
+    (18 December 2026). A dash is a short thin stroke of marker. Where the camera's motion blur
+    smears dashes together the stroke is longer - but it narrows, or turns lighter, in every gap
+    between two dashes (on the real boards 1 cm in every 5): it is cut there, and when the pieces
+    are all about a dash long with short gaps between them, each is a dash. A long stroke with no
+    such regular gaps is a solid line; a short piece that a solid line goes on from (the line
+    broken by glare, or cut by the picture's edge) is not a dash either.
+    Returns (dashes as Blobs, smeared dashed strokes as ordered curves)."""
+    from .markings import Blob
+    ppu = bev.px_per_unit
+    m = marker.astype(np.uint8).copy()
+    _, r_far = bev.to_px(0.0, max_y)
+    m[: max(int(r_far), 0)] = 0
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    dist = cv2.distanceTransform(m, cv2.DIST_L2, 3)
+    dist = cv2.dilate(dist, np.ones((3, 3), np.uint8))           # the stroke's half width near a point
+    L = None
+    if bev_bgr is not None and light > 0:
+        L = cv2.erode(cv2.cvtColor(bev_bgr, cv2.COLOR_BGR2LAB)[:, :, 0], np.ones((3, 3), np.uint8))
+    cands, smeared = [], []
+    solid = np.zeros(n, bool)
+
+    def blob(piece, thick, comp):
+        seg = np.linalg.norm(np.diff(piece, axis=0), axis=1)
+        s = np.concatenate([[0.0], np.cumsum(seg)])
+        length = float(s[-1])
+        k = min(max(int(np.searchsorted(s, length / 2)), 0), len(piece) - 1)
+        d = piece[-1] - piece[0]
+        b = Blob(cx=float(piece[k, 0]), cy=float(piece[k, 1]), area=length * thick, length=length,
+                 thickness=thick, angle=float(np.arctan2(d[0], d[1])), label=comp, kind="dash")
+        return b, piece[0], piece[-1]
+
+    for i in range(1, n):
+        area = stats[i, cv2.CC_STAT_AREA]
+        if area < 15:
+            continue
+        x0, y0, w, h = stats[i, :4]
+        if max(w, h) < dash_min * ppu * 0.5:
+            continue
+        ys, xs = np.nonzero(labels[y0:y0 + h, x0:x0 + w] == i)
+        ys, xs = ys + y0, xs + x0
+        thick = max(2.0 * float(np.percentile(dist[ys, xs], 90)), 1.0) / ppu
+        X, Y = bev.to_floor(xs + 0.5, ys + 0.5)
+        cell = float(np.clip(thick, 0.12, 0.3))
+        pts = _thin(np.column_stack([X, Y]), cell)
+        if len(pts) < 2:
+            continue
+        curve = _order(pts, int(np.argmin(pts[:, 1])), max_step=2.5 * cell)
+        if len(curve) < 0.7 * len(pts):
+            # the near end was in the middle of the stroke: walk from its far end instead
+            far = int(np.argmax(np.linalg.norm(pts - curve[-1], axis=1)))
+            curve = _order(pts, far, max_step=2.5 * cell)
+        curve = _smooth(curve, 1)
+        length = float(np.linalg.norm(np.diff(curve, axis=0), axis=1).sum()) + cell
+        if thick > max_thick:
+            continue
+        if length < dash_min:
+            continue
+        if length <= dash_max:
+            cands.append(blob(curve, thick, i))
+            continue
+        solid[i] = True
+        # a long stroke: a solid line, or dashes smeared together - look for the gaps
+        c = _resample(curve, 0.05)
+        if len(c) < 10:
+            continue
+        cx, cy = bev.to_px(c[:, 0], c[:, 1])
+        cx = np.clip(np.round(cx).astype(int), 0, m.shape[1] - 1)
+        cy = np.clip(np.round(cy).astype(int), 0, m.shape[0] - 1)
+        wid = dist[cy, cx]
+        gap = wid < neck * np.median(wid)
+        if L is not None:
+            lv = L[cy, cx].astype(float)
+            gap |= lv > np.median(lv) + light
+        if not gap.any():
+            continue                                    # no gap anywhere: a solid line
+        runs, start = [], 0
+        for j in range(1, len(gap) + 1):
+            if j == len(gap) or gap[j] != gap[start]:
+                runs.append((bool(gap[start]), start, j))
+                start = j
+        pieces = [c[a:b] for g, a, b in runs if not g and b - a >= 2]
+        gaps = [0.05 * (b - a) for g, a, b in runs[1:-1] if g]
+        lens = np.array([0.05 * (len(p) - 1) for p in pieces])
+        inner = lens[1:-1] if len(lens) > 2 else lens
+        # dashes smeared together: three or more pieces, the inner ones all about a dash long,
+        # every gap short - the regular pattern of the dashed line, not a solid line's light patch
+        if len(pieces) >= 3 and len(gaps) and max(gaps) <= max_gap \
+                and np.all((inner >= period_dash[0]) & (inner <= period_dash[1])) \
+                and lens.max() <= period_dash[1]:
+            solid[i] = False
+            cands.extend(blob(p, thick, i) for p in pieces if 0.05 * (len(p) - 1) >= dash_min)
+            smeared.append(c)
+    # the middle line is half a road from either edge line: a "dash" right beside a solid line is
+    # a piece of that line (broken by blur or glare), or a mark on the board - not a dash
+    far_from = None
+    if solid.any():
+        sm = solid[labels].astype(np.uint8)
+        far_from = cv2.distanceTransform(1 - sm, cv2.DIST_L2, 3) / ppu
+    # a dash-long piece that a solid line goes on from, end to end, is part of that line
+    out = []
+    for b, e0, e1 in cands:
+        if far_from is not None:
+            c, r = bev.to_px(b.cx, b.cy)
+            r = min(max(int(round(float(r))), 0), m.shape[0] - 1)
+            c = min(max(int(round(float(c))), 0), m.shape[1] - 1)
+            if far_from[r, c] < solid_gap:
+                continue
+        d = e1 - e0
+        d = d / (np.linalg.norm(d) + 1e-9)
+        part = False
+        for end, way in ((e0, -d), (e1, d)):
+            for t in (0.15, 0.3, 0.45):
+                q = end + way * t
+                c, r = bev.to_px(q[0], q[1])
+                c, r = int(round(float(c))), int(round(float(r)))
+                if 0 <= r < m.shape[0] and 0 <= c < m.shape[1] and labels[r, c] > 0 and solid[labels[r, c]] \
+                        and labels[r, c] != b.label:
+                    part = True
+        if not part:
+            out.append(b)
+    return out, smeared

@@ -1,147 +1,103 @@
-"""Measure perception against the simulator's truth.
+"""Perception check on a recorded run (18 Dec. 2026): per-frame numbers and a contact sheet of the
+bird's-eye view with what was found - the edge lines (left blue, right red), every other line
+(grey), one dot per dash (green) and the road's middle (yellow).
 
-    python tools/perception_check.py --tracks 20 --seconds 20
-
-For every frame where the real center line is in view: is the detected line on it?
-And how much of the line that is in view was found ("coverage": the detected length over the
-length of the real line in view, up to the perception range) - a short line means a short
-planning horizon, which matters most in tight turns.
-    right - detected, and on average within 10% of the road width (at least `--tolerance`
-            camera heights) of the true line
-    wrong - detected, but farther than that
-    none  - the line was in view, but nothing was detected
-Frames where the real line is not in the camera's view (e.g. the car has drifted
-off the line) are counted separately as "out of view": they are a driving problem,
-not a perception problem.
+    python tools/perception_check.py runs/<run>/ [board] [every] [out.jpg]
 """
-from __future__ import annotations
-
-import argparse
-import sys
-from pathlib import Path
-
+import contextlib, io, json, sys
+sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
+import cv2
 import numpy as np
-
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
-from racer.camera import CameraModel  # noqa: E402
-from racer.config import load_config  # noqa: E402
-from racer.control import ControlParams, Controller  # noqa: E402
-from racer.perception import Perception  # noqa: E402
-from racer.sim.simulator import CarParams, Effects, Simulator  # noqa: E402
-from racer.sim.track import random_track  # noqa: E402
+from racer.config import load_config, apply_board, load_profile
+from racer.perception import Perception
+from racer.sources import VideoFileSource
 
 
-def _length(pts: np.ndarray) -> float:
-    return float(np.linalg.norm(np.diff(pts, axis=0), axis=1).sum()) if len(pts) > 1 else 0.0
+def between(blob, lw, rw):
+    """1 if this dash is between the two walls at its own distance ahead, 0 if both walls are
+    there at its distance but it is not, None if they are not both there."""
+    def x_at(w, y):
+        w = np.asarray(w, float)
+        k = int(np.argmin(np.abs(w[:, 1] - y)))
+        return w[k, 0] if abs(w[k, 1] - y) < 0.4 else None
+    a, b = x_at(lw, blob.cy), x_at(rw, blob.cy)
+    if a is None or b is None:
+        return None
+    return int(a < blob.cx < b)
 
 
-def _ideal_command(sim):
-    """Steer along the true line (a car that can turn sharply): frames from on the track."""
-    truth = sim.true_center()
-    target = truth[min(40, len(truth) - 1)]
-    tx, ty = target[0], target[1] + sim.car.camera_ahead
-    steer = np.arctan2(2 * sim.car.wheelbase * np.sin(np.arctan2(tx, ty)), np.hypot(tx, ty))
-    side = sim.car.max_steer_right_deg if steer >= 0 else sim.car.max_steer_left_deg
-    return 50 + 50 * np.clip(steer / np.radians(side), -1, 1), 45.0
-
-
-def check(seed: int, seconds: float, tol: float, cfg: dict, style=None, track=None, ideal=False):
-    cam = CameraModel.load(ROOT / cfg.get("sim", {}).get("camera_profile", "profiles/car_1280.yaml"))
-    rng = np.random.default_rng(seed + 7)
-    track = track or random_track(seed, style)
-    car = CarParams.random(rng)
-    if ideal:
-        car.max_steer_left_deg = car.max_steer_right_deg = 40.0
-    sim = Simulator(track, cam, car, Effects.random(rng), seed=seed,
-                    camera_error=(float(rng.normal(0, 0.5)), float(rng.normal(0, 0.5))))
-    per = Perception(cam, cfg.get("perception"))
-    ctrl = Controller(ControlParams.from_dict(cfg.get("control")))
-    counts = {"right": 0, "wrong": 0, "none": 0, "out_of_view": 0}
-    errors, coverage = [], []
-    max_range = per.max_range
-    while sim.t < seconds and not sim.lost:
-        _, frame, _ = sim.read()
-        view = per.process(frame)
-        truth = sim.true_center(sim.frame_pose)
-        u, v, ok = cam.ground_to_image(truth[:, 0], truth[:, 1])
-        seen = ok & (u >= 0) & (u < cam.width) & (v >= 0) & (v < cam.height) & \
-            (truth[:, 1] >= cam.bev.y_near) & (truth[:, 1] <= max_range)
-        # the stretch in view, from where the line first comes into view until it leaves it
-        first = np.argmax(seen) if seen.any() else 0
-        last = first + (np.argmin(seen[first:]) if not seen[first:].all() else len(seen) - first)
-        in_view = _length(truth[first:last])
-        if seen.sum() * 0.05 < 1.0:            # less than one camera height of line in view
-            counts["out_of_view"] += 1
-        elif view.center is None:
-            counts["none"] += 1
-        else:
-            pts = view.center[::3]
-            d = np.min(np.linalg.norm(pts[:, None, :] - truth[None, :, :], axis=2), axis=1)
-            err = float(np.mean(d))
-            errors.append(err)
-            # within 10% of the road width (at least `tol`): close enough to steer by
-            good = err <= max(tol, 0.1 * track.road_width)
-            counts["right" if good else "wrong"] += 1
-            if good and in_view > 1.0:
-                coverage.append(min(1.0, _length(view.center) / in_view))
-        cmd = ctrl.step(view, 1 / sim.fps)
-        if ideal:
-            sim.send(*_ideal_command(sim))
-        else:
-            sim.send(cmd.wheel, cmd.speed)
-        sim.advance(1 / sim.fps)
-    if not coverage and counts["none"]:
-        coverage = [0.0]
-    return track, counts, errors, sim, coverage
+def draw(view, bev):
+    img = view.bev.copy()
+    def poly(c, col, t=2):
+        c = np.asarray(c, float)
+        if len(c) < 2:
+            return
+        x, y = bev.to_px(c[:, 0], c[:, 1])
+        cv2.polylines(img, [np.column_stack([x, y]).astype(np.int32)], False, col, t, cv2.LINE_AA)
+    for c in view.lines:
+        poly(c, (150, 150, 150), 1)
+    if view.left_wall is not None:
+        poly(view.left_wall, (255, 80, 0), 2)
+    if view.right_wall is not None:
+        poly(view.right_wall, (0, 0, 255), 2)
+    if view.center is not None:
+        poly(view.center, (0, 230, 255), 1)
+    for b in getattr(view, "dash_blobs", []):
+        x, y = bev.to_px(b.cx, b.cy)
+        cv2.circle(img, (int(x), int(y)), 4, (0, 200, 0), -1, cv2.LINE_AA)
+    return img
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--tracks", type=int, default=20)
-    ap.add_argument("--first", type=int, default=1000, help="first track seed (held-out tracks start at 1000)")
-    ap.add_argument("--seconds", type=float, default=20)
-    ap.add_argument("--tolerance", type=float, default=0.3)
-    ap.add_argument("--style", default=None)
-    ap.add_argument("--boards", action="store_true",
-                    help="the real boards in tracks/ (both directions, 3 cars each) instead of random tracks")
-    ap.add_argument("--ideal", action="store_true",
-                    help="drive along the true line (frames from on the track: perception alone)")
-    ap.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE",
-                    help="override perception settings, e.g. max_turn_deg=50")
-    args = ap.parse_args()
-    cfg = load_config()
-    for kv in args.set:
-        k, v = kv.split("=")
-        cfg.setdefault("perception", {})[k] = float(v)
-    total = {"right": 0, "wrong": 0, "none": 0, "out_of_view": 0}
-    all_cov = []
-    if args.boards:
-        from racer.sim.real_mat import load_track
-        runs = []
-        for path in sorted((ROOT / "tracks").glob("*.yaml")):
-            base = load_track(path)
-            for tr in (base, base.reversed()):
-                runs += [(seed, tr) for seed in range(args.first, args.first + 3)]
-    else:
-        runs = [(seed, None) for seed in range(args.first, args.first + args.tracks)]
-    for seed, tr in runs:
-        track, c, errs, sim, cov = check(seed, args.seconds, args.tolerance, cfg, args.style, tr, args.ideal)
-        all_cov += cov
-        n = max(c["right"] + c["wrong"] + c["none"], 1)
-        for k in total:
-            total[k] += c[k]
-        print(f"{track.name:16s} car {seed} ({track.style:6s}, road {track.road_width:.1f}): "
-              f"right {100*c['right']/n:5.1f}%  wrong {100*c['wrong']/n:5.1f}%  none {100*c['none']/n:5.1f}%"
-              f"  coverage {100*np.mean(cov) if cov else 0:5.1f}%"
-              f"  (+{c['out_of_view']} frames out of view) | drove {sim.t:5.1f}s, laps {sim.laps}, exits {sim.exits}")
-    n = max(total["right"] + total["wrong"] + total["none"], 1)
-    print(f"\nALL, line in view ({n} frames): right {100*total['right']/n:.1f}%  "
-          f"wrong {100*total['wrong']/n:.1f}%  none {100*total['none']/n:.1f}%")
-    print(f"Coverage (found / in view, when right): mean {100*np.mean(all_cov):.1f}%, "
-          f"frames under 50%: {100*np.mean(np.array(all_cov) < 0.5):.1f}%")
-    print(f"Frames with the line out of view (a driving problem): {total['out_of_view']}")
+    D = sys.argv[1].rstrip("/") + "/"
+    board = sys.argv[2] if len(sys.argv) > 2 else "pink_race"
+    every = int(sys.argv[3]) if len(sys.argv) > 3 else 20
+    out = sys.argv[4] if len(sys.argv) > 4 else None
+    with contextlib.redirect_stdout(io.StringIO()):
+        cfg = apply_board(load_config(None), board)
+    cfg["perception"].update(json.loads(__import__("os").environ.get("PERO", "{}")))
+    last = int(__import__("os").environ.get("LAST", "100000"))
+    src = VideoFileSource(D + "original.mp4")
+    cam = load_profile("auto", *src.size)
+    per = Perception(cam, cfg["perception"])
+    rows, tiles, i = [], [], -1
+    while True:
+        ok, f, _ = src.read()
+        i += 1
+        if not ok or i > last:
+            break
+        v = per.process(f, 0.1)
+        lf = v.left_wall is not None and per.corridor.left_age == 0
+        rf = v.right_wall is not None and per.corridor.right_age == 0
+        nb = len(v.dash_blobs)
+        bw = [between(b, v.left_wall, v.right_wall) for b in v.dash_blobs] \
+            if (v.left_wall is not None and v.right_wall is not None) else []
+        bw = [x for x in bw if x is not None]
+        inside = sum(bw) if len(bw) >= 2 else None
+        sd = getattr(per.corridor, "sides", None) or []
+        rows.append(dict(i=i, flagged=bool(getattr(v, "fake_lane", False)), sides=sum(1 for x in sd if x),  lines=len(v.lines), left=lf, right=rf, dashes=nb, inside=inside,
+                         width=None if v.corridor_width is None else round(v.corridor_width, 2), src=v.source))
+        pick = __import__("os").environ.get("ONLY")
+        want = (i % every == 0) if not pick else (pick == "fake" and inside == 0 and len(tiles) < 40)
+        if out and want:
+            t = draw(v, per.bev)
+            cv2.putText(t, str(i), (4, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+            tiles.append(cv2.resize(t, (t.shape[1] * 200 // t.shape[0], 200)))
+    n = len(rows)
+    both = sum(r["left"] and r["right"] for r in rows)
+    fake = sum(1 for r in rows if r["inside"] == 0 and r["dashes"] >= 2)
+    print(json.dumps(dict(frames=n, both_edges=round(both / n, 3), any_edge=round(sum(r["left"] or r["right"] for r in rows) / n, 3),
+                          with_dashes=round(sum(r["dashes"] > 0 for r in rows) / n, 3),
+                          mean_dashes=round(np.mean([r["dashes"] for r in rows]), 2),
+                          no_dash_between=fake, flagged_fake=sum(r["flagged"] for r in rows), line_sides_known=round(sum(r["sides"] for r in rows) / max(1, sum(r["lines"] for r in rows)), 3))))
+    if out and tiles:
+        w = max(t.shape[1] for t in tiles)
+        tiles = [cv2.copyMakeBorder(t, 0, 0, 0, w - t.shape[1], cv2.BORDER_CONSTANT) for t in tiles]
+        per_row = 10
+        while len(tiles) % per_row:
+            tiles.append(np.zeros_like(tiles[0]))
+        cv2.imwrite(out, np.vstack([np.hstack(tiles[j:j + per_row]) for j in range(0, len(tiles), per_row)]))
+    json.dump(rows, open((out or "/tmp/pc") + ".json", "w"), default=int)
 
 
 if __name__ == "__main__":
