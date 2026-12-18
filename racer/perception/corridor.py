@@ -329,6 +329,7 @@ class Corridor:
                  car_half: float = 0.47, wall_angle: float = 180.0):
         self.default_width = default_width
         self.wall_angle = wall_angle      # a new side wall starts within this angle of the car's way
+        self.order_by_wall = False        # the middle in the walls' own order (see center)
         self.keep_frames = keep_frames
         self.rear_axle = rear_axle
         self.car_half = car_half
@@ -495,7 +496,24 @@ class Corridor:
         if len(pts) < 3:
             return None
         pts = _thin(pts, 0.15)
-        c = _order(pts, int(np.argmin(np.hypot(pts[:, 0], pts[:, 1]))), max_step=0.7)
+        if self.order_by_wall:
+            # in the order of the walls themselves (near to far, the way the road goes): walking
+            # from the nearest point can set off backwards along the road - at a right-hand corner
+            # the middle ran off to the left, and the car followed it (18 Dec.)
+            ref = max((w for w, _ in walls), key=lambda w: float(np.sum(np.linalg.norm(np.diff(w, axis=0), axis=1))))
+            rs = _resample(ref, 0.1)
+            s_ref = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(rs, axis=0), axis=1))])
+            j = np.argmin(np.linalg.norm(pts[:, None, :] - rs[None, :, :], axis=2), axis=1)
+            c = pts[np.argsort(s_ref[j], kind="stable")]
+            # from the point nearest the car on, never back past it
+            k0 = int(np.argmin(np.hypot(c[:, 0], c[:, 1])))
+            c = c[k0:]
+            steps = np.linalg.norm(np.diff(c, axis=0), axis=1)
+            cut = np.nonzero(steps > 0.9)[0]
+            if len(cut):
+                c = c[:cut[0] + 1]
+        else:
+            c = _order(pts, int(np.argmin(np.hypot(pts[:, 0], pts[:, 1]))), max_step=0.7)
         if len(c) < 3:
             return None
         return _resample(_smooth(c, 2), 0.1)

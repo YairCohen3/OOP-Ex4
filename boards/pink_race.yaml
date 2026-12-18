@@ -38,6 +38,9 @@ control:
                          # round and back between the lines
   line_escape: false
 perception:
+  mid_by_wall: true      # 18 Dec.: the middle line in the walls' own near-to-far order - built by
+                         # walking from the nearest point it ran off backwards (left) at a right-hand
+                         # corner and at a U-turn's exit, and the car followed it
   wall_angle: 55         # 18 Dec.: a side wall starts within 55 degrees of the car's way (a line
                          # across the road ahead was taken for one at a U-turn's exit)
   dash_sides: true       # 18 Dec.: a solid line is the road's left or right edge by which side the
