@@ -964,7 +964,20 @@ class Controller:
             elif p.steering == "corridor" and getattr(view, "walls", None):
                 # a known board's own edge is feared too (D68)
                 walls_now, outer = list(view.walls), None
-                if p.u_cross:
+                back = 0
+                lw, rw = getattr(view, "left_wall", None), getattr(view, "right_wall", None)
+                if lw is not None and len(lw) and np.asarray(lw)[0, 0] > 0:
+                    back = +1                    # the road's left edge is on the car's right
+                elif rw is not None and len(rw) and np.asarray(rw)[0, 0] < 0:
+                    back = -1                    # its right edge on the car's left
+                if back:
+                    # outside the road (18 Dec.): the edge line between the car and the road may be
+                    # crossed - back in - and the car turns only towards the road until it is in
+                    side = lw if back > 0 else rw
+                    outer = np.asarray(side, float)
+                    walls_now = [w for w in walls_now if not (len(w) == len(outer) and np.allclose(w, outer))]
+                    cmd.limit = "back to the road"
+                if p.u_cross and not back:
                     self._u_turn_update(curve, view, dt)
                     if self.u_dir:
                         # in a U-turn tighter than the car turns: its outer edge line may be crossed
@@ -977,8 +990,9 @@ class Controller:
                         cmd.limit = "U-turn"
                 kappa, cmd.clearance = self._corridor_steer(walls_now, path, target, v_meas, dt,
                                                             border=getattr(view, "border", None), outer=outer)
-                if self.u_dir and kappa is not None:
-                    kappa = max(kappa, 0.0) if self.u_dir > 0 else min(kappa, 0.0)
+                turn_dir = back or self.u_dir
+                if turn_dir and kappa is not None:
+                    kappa = max(kappa, 0.0) if turn_dir > 0 else min(kappa, 0.0)
             if kappa is None:
                 # Pure Pursuit, measured from the rear axle: the curvature that reaches the target
                 kappa = steer_pursuit(path, v_meas, p, target)

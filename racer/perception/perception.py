@@ -76,7 +76,8 @@ class Perception:
         self.dash_surround = float(p.get("dash_surround", 0.0))      # D51
         self.edge_extend = bool(p.get("edge_extend", False))         # D64
         self.use_corridor = bool(p.get("use_corridor", False))       # D67: the road between its edge lines
-        self.corridor_only = bool(p.get("corridor_only", False))     # no corridor: no road (no dash line)
+        self.corridor_only = bool(p.get("corridor_only", False))
+        self.dash_sides = bool(p.get("dash_sides", False))           # which edge a line is, by the dashes     # no corridor: no road (no dash line)
         self.corridor_threshold = float(p.get("corridor_threshold", 10.0))
         self.corridor_board = float(p.get("corridor_board", 30.0))    # Lab distance from the board's color
         self.board_spec = p.get("board")                              # D68: a known board (boards/*.yaml)
@@ -384,7 +385,8 @@ class Perception:
             view.lines = curves
             if self.map_keep > 0:
                 view.line_map = self._update_line_map(curves, cmotion)
-            left, right = self.corridor.update(curves, cmotion)
+            left, right = self.corridor.update(curves, cmotion,
+                                               dashes=dashes if self.dash_sides else None)
             # the dashed line helps where only one wall is seen: it lies half a road from it
             fresh = [w for w, age in ((left, self.corridor.left_age), (right, self.corridor.right_age)) if age == 0]
             if len(fresh) == 1 and len(view.dashes) >= 3 and seen is not None:

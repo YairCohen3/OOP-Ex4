@@ -338,10 +338,46 @@ class Corridor:
         self.left_age = self.right_age = 0
         self.width = None
 
-    def _pick(self, curves, side: int, prev):
+    def edge_sides(self, curves, dashes) -> list:
+        """Which edge of the road each solid line is, by where the dashed middle line lies from
+        it (18 December 2026): dashes on a line's right make it the road's LEFT edge (-1), on its
+        left the RIGHT edge (+1); 0 where no dash is near. The road is always solid | dashes |
+        solid, so this holds wherever the car is - also when it has crossed an edge line, and the
+        line it crossed is now on its other side (it drove along the pink board's outer edge,
+        outside the line, taking it for the right edge)."""
+        out = []
+        D = np.array([[b.cx, b.cy] for b in dashes], float) if dashes else np.zeros((0, 2))
+        lane = self.width or self.default_width
+        for c in curves:
+            c = np.asarray(c, float)
+            if len(D) == 0 or len(c) < 3:
+                out.append(0)
+                continue
+            d = np.linalg.norm(D[:, None, :] - c[None, :, :], axis=2)
+            j = np.argmin(d, axis=1)
+            near = (d[np.arange(len(D)), j] < 0.8 * lane) & (d[np.arange(len(D)), j] > 0.15 * lane)
+            if near.sum() < 2:
+                out.append(0)
+                continue
+            jj = np.clip(j[near], 1, len(c) - 1)
+            t = c[jj] - c[jj - 1]
+            r = D[near] - c[jj]
+            cross = t[:, 0] * r[:, 1] - t[:, 1] * r[:, 0]
+            right = (cross < 0).sum()
+            left = (cross > 0).sum()
+            out.append(-1 if right >= 2 * max(left, 1) else (1 if left >= 2 * max(right, 1) else 0))
+        return out
+
+    def _pick(self, curves, side: int, prev, sides=None):
         """The wall on one side (-1 left, +1 right): the nearest curve on that side, or the one
-        closest to where that wall was."""
-        cands = [c for c in curves if side * _x_near(c) > self.car_half * 0.5]
+        closest to where that wall was. A line the dashes show to be the other edge is never
+        taken; one they show to be this edge is taken even on the car's other side (the car is
+        then outside the road)."""
+        sides = sides or [0] * len(curves)
+        known = [c for c, k in zip(curves, sides) if k == side]
+        if known:
+            return min(known, key=lambda c: abs(_x_near(c)))
+        cands = [c for c, k in zip(curves, sides) if k == 0 and side * _x_near(c) > self.car_half * 0.5]
         if not cands:
             return None
         if prev is not None:
@@ -354,16 +390,19 @@ class Corridor:
         best = min(cands, key=lambda c: abs(_x_near(c)))
         return best if abs(_x_near(best)) < 1.3 * (self.width or self.default_width) else None
 
-    def update(self, curves: list, motion=None):
-        """curves: this frame's dark thin strokes; motion: (distance, turn) since the last frame."""
+    def update(self, curves: list, motion=None, dashes=None):
+        """curves: this frame's dark thin strokes; motion: (distance, turn) since the last frame;
+        dashes: this frame's dash blobs (which side of each line the middle is)."""
         if motion is not None:
             d, dth = motion
             if self.left is not None:
                 self.left = move_points(self.left, d, dth, self.rear_axle)
             if self.right is not None:
                 self.right = move_points(self.right, d, dth, self.rear_axle)
-        left = self._pick(curves, -1, self.left)
-        right = self._pick(curves, +1, self.right)
+        sides = self.edge_sides(curves, dashes) if dashes else None
+        self.sides = sides
+        left = self._pick(curves, -1, self.left, sides)
+        right = self._pick(curves, +1, self.right, sides)
         if left is not None and right is not None and left is right:
             right = None
         for side, new in (("left", left), ("right", right)):

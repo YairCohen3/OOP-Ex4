@@ -22,6 +22,9 @@ control:
                          # round and back between the lines
   line_escape: false
 perception:
+  dash_sides: true       # 18 Dec.: a solid line is the road's left or right edge by which side the
+                         # dashes are on - the car drove outside the outer line, taking it for the
+                         # right edge (the dashes were on its right: it was the left edge)
   corridor_only: true
   lane_switch: 0         # 18 Dec.: it stopped the car on a plain straight ("the line jumped
                          # sideways") - it watches the dashes, which the edge-line road no longer uses
