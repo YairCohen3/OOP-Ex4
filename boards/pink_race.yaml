@@ -16,7 +16,9 @@ control:
   fear_soft: 0.4         # 18 Dec.: 0.7 swerved the car hard left on a straight, 0.55 off the middle
                          # (the line 0.7 away set off the fear term) - now only nearer than 0.4
   race_outside: 2.0      # where the road bends sharper than a 90-degree corner (a U-turn): keep to
-  race_outside_k: 0.5    # its outside before and through it, for the widest turn the car can make
+  race_outside_k: 0.45   # its outside before and through it, for the widest turn the car can make -
+  race_outside_k1: 0.7   # graded (18 Dec.): none on gentle bends or 90-degree corners, growing
+                         # to all the way in a U-turn
   wheel_deadband: 3      # 18 Dec.: changes under 3% are not made (the servo worked all the time)
   u_script: true         # 18 Dec.: a U-turn as a fixed manoeuvre - out to its outside edge, then
                          # full lock its way until back between the lines (the simulator's pink

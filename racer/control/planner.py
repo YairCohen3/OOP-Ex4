@@ -249,7 +249,8 @@ def plan_race(center: np.ndarray, left_wall, right_wall, road_width: float, car_
               margin: float, k_left: float, k_right: float, horizon: float = 8.0, spacing: float = 0.25,
               knot: float = 1.0, aim: float = 0.6, bend: float = 0.05, end_center: float = 0.3,
               warm=None, max_nfev: int = 60, extend: float = 4.0, middle: float = 0.05, walls=None, unseen: float = 0.75, from_walls: bool = True,
-              outside: float = 0.0, outside_k: float = 0.25, cloud=None, worst: bool = False):
+              outside: float = 0.0, outside_k: float = 0.25, cloud=None, worst: bool = False,
+              outside_k1: float | None = None):
     """The corner-hugging line (D71): the path through the lane that turns as gently as it can - wide
     into a turn, close to the inside edge line at its middle, wide out of it - keeping `margin`
     camera heights (plus half the car) from both edge lines. As a driver takes a corner: the turn's
@@ -346,7 +347,13 @@ def plan_race(center: np.ndarray, left_wall, right_wall, road_width: float, car_
     k_mid = np.gradient(hd_m) / spacing                        # + = right
     k_mid = np.convolve(np.pad(k_mid, 4, mode="edge"), np.ones(9) / 9, "valid")
     o_out = np.where(k_mid > 0, lo, hi)
-    w_out = outside * (np.abs(k_mid) > outside_k)
+    if outside_k1 is not None and outside_k1 > outside_k:
+        # a turn weight (18 Dec.): no pull below outside_k, growing to the full pull at outside_k1
+        # (a U-turn) - a gentle bend keeps the car in the middle, a 90-degree corner pulls it
+        # part of the way out, a U-turn all the way
+        w_out = outside * np.clip((np.abs(k_mid) - outside_k) / (outside_k1 - outside_k), 0.0, 1.0)
+    else:
+        w_out = outside * (np.abs(k_mid) > outside_k)
 
     def path_of(w):
         return np.vstack([car, c + nrm * (B @ w)[:, None]])

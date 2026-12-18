@@ -86,6 +86,7 @@ class ControlParams:
     race_unseen: float = 0.75       # ...where no edge line is seen beside the middle: this share of half a lane
     race_outside: float = 0.0       # ...pull to the outside where the middle bends more than race_outside_k (U-turns)
     race_outside_k: float = 0.25
+    race_outside_k1: float = 0.0    # > race_outside_k: the pull grows from 0 there to full here
     race_worst: bool = False        # ...a turn running out of the picture goes on round to a U-turn at its sharpest bend
     speed_on_path: bool = False     # speed from the planned line (D71), not the middle line
     race_speed: bool = False        # speed from the race line's need (D71): max_speed below...
@@ -920,6 +921,7 @@ class Controller:
                         walls=list(getattr(view, "walls", None) or []) + ([view.border] if p.race_border and
                               getattr(view, "border", None) is not None and len(view.border) else []),
                         unseen=p.race_unseen, outside=p.race_outside, outside_k=p.race_outside_k,
+                        outside_k1=p.race_outside_k1,
                         cloud=getattr(view, "line_map", None), worst=p.race_worst)
                     cmd.race_need = float(race_sh[:, 1].max()) if len(race_sh) else 0.0
                     self.race_sh = race_sh
@@ -1319,6 +1321,11 @@ class Controller:
         if p.fixed_speed_pct > 0 and speed_goal > 0 and self.escape is None:
             speed_goal = p.fixed_speed_pct
         wheel_goal = float(np.clip(wheel_goal, 50.0 - p.wheel_limit, 50.0 + p.wheel_limit))
+        if self.u_dir and not has_line and enabled and p.u_script:
+            # in a U-turn with the lines out of sight (coming round it): full lock on, the same way
+            # (18 Dec.: round the U-turn, the lines left the picture and the car stopped)
+            wheel_goal = 100.0 if self.u_dir > 0 else 0.0
+            cmd.limit = "U-turn: full lock"
 
         if cmd.free_blocked and enabled:
             speed_goal, cmd.limit = 0.0, "blocked"

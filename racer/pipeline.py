@@ -333,9 +333,11 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
             times.append(time.perf_counter() - t0)
             sources_seen.append(view.source)
 
+            in_u = bool(getattr(getattr(controller, "base", controller), "u_dir", 0))
             if driving and mode != "manual" and lost_stop > 0:
                 blind_for = blind_for + dt if view.source in ("none", "lost") else 0.0
-                if blind_for > lost_stop:                # the line is gone: stop and wait (D58)
+                # in a U-turn the lines leave the picture coming round: longer (18 Dec.)
+                if blind_for > (max(lost_stop, float(car_cfg.get("u_blind_s", 3.0))) if in_u else lost_stop):
                     driving, t_go = False, None
                     print(f"STOPPED: no line for {blind_for:.1f} s. Put the car back on the line, press G.")
                     if ui is not None:
