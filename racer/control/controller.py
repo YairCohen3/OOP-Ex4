@@ -172,6 +172,12 @@ class ControlParams:
     goal_offset: float = 0.3        # ...of ending away from its middle
     goal_heading: float = 1.0       # ...of ending not along it
     goal_effort: float = 1.0        # ...of turning at all (calm on straights)
+    u_cross: bool = False           # U-turn mode (18 Dec.): its outer edge line may be crossed
+    u_k: float = 0.5                # ...the middle bending sharper than this (1/camera heights)
+    u_len: float = 0.6              # ...over at least this long
+    u_look: float = 6.0             # ...within this far ahead
+    u_hold: float = 1.0             # ...off after this long straighter, back between the lines
+    u_cross_cost: float = 3.0       # ...the cost of crossing its outer line (the border: never)
     free_weight: float = 4.0        # "free" steering: cost per camera height of road free ahead
     free_dir: float = 0.0           # +1 clockwise board (prefer right), -1 counter-clockwise, 0 none
     free_dir_weight: float = 0.3
@@ -416,7 +422,9 @@ class Controller:
         self.meter = SpeedMeter()
         self.mpc = SamplingMPC(int(self.p.mpc_n))
         self.floor = 0.0                  # lowest Speed % that moves the car (learned)
-        self.free_ahead = 9.0             # free steering: road free ahead on the chosen turn
+        self.free_ahead = 9.0
+        self.u_dir = 0                    # U-turn mode: +1 right, -1 left, 0 off
+        self.u_calm = 0.0             # free steering: road free ahead on the chosen turn
         self.rec_boost = 0.0              # extra Speed % while recovering, if the car stands still
         self.rec_still = 0.0
         self.moving_pct = None            # Speed % that keeps the car rolling slowly (learned, D45)
@@ -455,6 +463,34 @@ class Controller:
         k = self.kmax[side] * (1 + p.steer_learn * (ratio - 1))
         nominal = self.kmax_nominal[side]
         self.kmax[side] = float(np.clip(k, 0.6 * nominal, 1.5 * nominal))
+
+    def _u_turn_update(self, mid, view, dt):
+        """U-turn mode (18 Dec.): on when the middle line ahead bends sharper than u_k over at
+        least u_len; off once it has been straighter than that for u_hold seconds and the car is
+        between the two edge lines again."""
+        p = self.p
+        k_dir, sharp = 0, False
+        if mid is not None and len(mid) >= 4:
+            m = resample(np.asarray(mid, float)[:, :2], 0.2)
+            m = m[(m[:, 1] > 0.0) & (m[:, 1] < p.u_look)]
+            if len(m) >= 6:
+                d = np.diff(m, axis=0)
+                h = np.unwrap(np.arctan2(d[:, 0], d[:, 1]))
+                k = np.convolve(np.diff(h) / 0.2, np.ones(3) / 3, "same")          # + = right
+                over = np.abs(k) > p.u_k
+                if over.sum() * 0.2 >= p.u_len:
+                    sharp, k_dir = True, int(np.sign(np.sum(k[over])))
+        if sharp and k_dir:
+            if not self.u_dir:
+                self.u_dir = k_dir
+            self.u_calm = 0.0
+        elif self.u_dir:
+            self.u_calm += dt
+            lw, rw = getattr(view, "left_wall", None), getattr(view, "right_wall", None)
+            between = lw is not None and rw is not None and len(lw) and len(rw) \
+                and np.asarray(lw)[0, 0] < -p.car_half_width and np.asarray(rw)[0, 0] > p.car_half_width
+            if self.u_calm >= p.u_hold and between:
+                self.u_dir = 0
 
     def _free_steer(self, lines, border, v, dt, cloud=None):
         """Steering by free road (17 December 2026), for any board: every edge line seen (and
@@ -557,7 +593,7 @@ class Controller:
         self.free_ahead = float(free[i, best2[i]])
         return float(ks[i]), float(clear[i, best2[i]])
 
-    def _corridor_steer(self, walls, path, target, v, dt, border=None):
+    def _corridor_steer(self, walls, path, target, v, dt, border=None, outer=None):
         """Steering in the corridor (D67): the turn toward the corridor's middle (Pure Pursuit), unless
         that drives the car's body near a wall - then the nearest turn that keeps it off the walls;
         when none does, the one that keeps farthest. Every possible turn is driven, in a model of
@@ -576,6 +612,11 @@ class Controller:
         pts = self._predict(pts, v, dt)
         keep = (pts[:, 1] > -1.5) & (pts[:, 1] < 8.0)
         pts, is_border = pts[keep], is_border[keep]
+        opts = None
+        if outer is not None and len(outer) >= 2:
+            # a U-turn's outer edge line (18 Dec.): crossing it is allowed, at a small cost
+            opts = self._predict(resample(np.asarray(outer, float), step_w), v, dt)
+            opts = opts[(opts[:, 1] > -1.5) & (opts[:, 1] < 8.0)]
         k_t = steer_pursuit(path, v, p, target)
         kl, kr = self.kmax["left"], self.kmax["right"]
         k_t = float(np.clip(k_t, -kl, kr))
@@ -647,6 +688,9 @@ class Controller:
         fear12 = p.fear_weight * np.maximum(p.fear_soft - clear12, 0.0) ** 2 \
             + np.where(wall_c < p.fear_hard, p.wall_cross * (1.0 + p.fear_hard - wall_c), 0.0) \
             + np.where(bord_c < p.border_hard, 1000.0 * (p.border_hard - bord_c + 0.01), 0.0)
+        if opts is not None and len(opts):
+            out_c = _grid_clearance(opts, BX, BY, res if res > 0 else 0.04).min(axis=2)
+            fear12 = fear12 + np.where(out_c < p.fear_hard, p.u_cross_cost, 0.0)
         if p.corridor_goal == "progress" and path is not None and len(path) >= 3:
             # how far round the corridor each plan gets (its end, projected on the middle line),
             # how far from the middle it ends and how well it heads along it there: a plan that
@@ -918,8 +962,22 @@ class Controller:
                     cmd.free_blocked = True                  # no turn gets anywhere: stop (below)
             elif p.steering == "corridor" and getattr(view, "walls", None):
                 # a known board's own edge is feared too (D68)
-                kappa, cmd.clearance = self._corridor_steer(view.walls, path, target, v_meas, dt,
-                                                            border=getattr(view, "border", None))
+                walls_now, outer = list(view.walls), None
+                if p.u_cross:
+                    self._u_turn_update(curve, view, dt)
+                    if self.u_dir:
+                        # in a U-turn tighter than the car turns: its outer edge line may be crossed
+                        # (the board's border never), and the car turns the U-turn's way only, until
+                        # it is round and back between the lines (18 December 2026)
+                        side = getattr(view, "left_wall" if self.u_dir > 0 else "right_wall", None)
+                        if side is not None and len(side) >= 2:
+                            outer = np.asarray(side, float)
+                            walls_now = [w for w in walls_now if not (len(w) == len(outer) and np.allclose(w, outer))]
+                        cmd.limit = "U-turn"
+                kappa, cmd.clearance = self._corridor_steer(walls_now, path, target, v_meas, dt,
+                                                            border=getattr(view, "border", None), outer=outer)
+                if self.u_dir and kappa is not None:
+                    kappa = max(kappa, 0.0) if self.u_dir > 0 else min(kappa, 0.0)
             if kappa is None:
                 # Pure Pursuit, measured from the rear axle: the curvature that reaches the target
                 kappa = steer_pursuit(path, v_meas, p, target)

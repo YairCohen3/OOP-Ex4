@@ -341,7 +341,8 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                     if ui is not None:
                         ui.event("stop", "the road's edge lines were lost")
                     blind_for = 0.0
-            if driving and mode != "manual" and getattr(view, "lane_switch", False):
+            in_u = bool(getattr(getattr(controller, "base", controller), "u_dir", 0))
+            if driving and mode != "manual" and getattr(view, "lane_switch", False) and not in_u:
                 driving, t_go = False, None              # another lane's line: stop, wait for G (D59)
                 print("STOPPED: the line jumped sideways (another lane?). Put the car back on its line, press G.")
                 if ui is not None:

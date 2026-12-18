@@ -13,6 +13,9 @@ control:
                          # (the line 0.7 away set off the fear term) - now only nearer than 0.4
   race_outside: 2.0      # where the road bends sharper than a 90-degree corner (a U-turn): keep to
   race_outside_k: 0.5    # its outside before and through it, for the widest turn the car can make
+  u_cross: true          # 18 Dec.: in a U-turn only, its outer edge line may be crossed (never the
+                         # board's border); the car keeps turning the U-turn's way until it is
+                         # round and back between the lines
   line_escape: false
 perception:
   corridor_only: true
