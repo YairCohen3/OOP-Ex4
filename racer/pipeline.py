@@ -333,7 +333,8 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
             times.append(time.perf_counter() - t0)
             sources_seen.append(view.source)
 
-            in_u = bool(getattr(getattr(controller, "base", controller), "u_dir", 0))
+            in_u = bool(getattr(getattr(controller, "base", controller), "u_dir", 0)) \
+                or abs(float(getattr(cmd, "wheel", 50.0)) - 50.0) > 40.0     # turning hard: lines leave the view
             if driving and mode != "manual" and lost_stop > 0:
                 blind_for = blind_for + dt if view.source in ("none", "lost") else 0.0
                 # in a U-turn the lines leave the picture coming round: longer (18 Dec.)
