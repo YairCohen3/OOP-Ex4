@@ -504,7 +504,13 @@ class Controller:
             # how far round the car has come since the U-turn began (from its own steering and speed)
             self.u_turned += float(self._v_of(abs(self.speed))) * float(self._kappa_of(self.wheel)) * dt
             self.u_time += dt
-        if sharp and k_dir:
+        lw0, rw0 = getattr(view, "left_wall", None), getattr(view, "right_wall", None)
+        inside = lw0 is not None and rw0 is not None and len(lw0) and len(rw0) \
+            and np.asarray(lw0)[0, 0] < 0 < np.asarray(rw0)[0, 0]
+        if sharp and k_dir and (self.u_dir or inside):
+            # a U-turn starts only from inside the road, between its two edge lines (18 Dec.:
+            # coming out of one U-turn over a line, a "U-turn" the other way was seen, and with
+            # full lock the car drove off across the empty middle of the board)
             if not self.u_dir:
                 self.u_dir, self.u_turned, self.u_time = k_dir, 0.0, 0.0
             self.u_calm = 0.0

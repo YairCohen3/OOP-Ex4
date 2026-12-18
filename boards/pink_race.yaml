@@ -22,7 +22,9 @@ control:
                          # In the simulator: the fewest exits of all versions (2 in 6 runs, both
                          # in one run on the pink board; none on the random boards)
   wheel_deadband: 3      # 18 Dec.: changes under 3% are not made (the servo worked all the time)
-  u_script: true         # 18 Dec.: a U-turn as a fixed manoeuvre - out to its outside edge, then
+  u_script: false        # (off since 18 Dec. afternoon: forced full lock went the wrong way once,
+                         # across the board; the turning-circle plan does the U-turn better)
+                         # 18 Dec.: a U-turn as a fixed manoeuvre - out to its outside edge, then
                          # full lock its way until back between the lines (the simulator's pink
                          # board: through the first U-turn in 2 of 3 runs, before in none)
   u_min_bend: 110        # 18 Dec.: a U-turn only where the road in view turns more than 110 degrees
