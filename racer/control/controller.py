@@ -310,6 +310,7 @@ class Command:
     setup: int = 0                  # setting up wide for a turn ahead: +1 right, -1 left (D46)
     free_blocked: bool = False      # free steering: no turn gets anywhere
     clearance: float | None = None  # corridor steering (D67): how near the chosen turn comes to a wall
+    keep_off: float | None = None   # how far from an edge line the car's middle is planned to stay (overlay)
     turn_deg: float = 0.0
     limit: str = "stopped"
     speed_target: float = 0.0       # camera heights per second
@@ -1202,6 +1203,7 @@ class Controller:
                             walls_now = [w for w in walls_now if not (len(w) and np.linalg.norm(np.asarray(w)[0, :2] - outer[0, :2]) < 0.3)]
                         cmd.limit = "U-turn"
                 memory = getattr(view, "line_map", None) if p.fear_memory else None
+                cmd.keep_off = p.car_half_width + p.race_margin
                 kappa, cmd.clearance = self._corridor_steer(walls_now, path, target, v_meas, dt,
                                                             border=getattr(view, "border", None), outer=outer,
                                                             memory=memory)

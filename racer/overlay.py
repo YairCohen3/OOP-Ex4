@@ -74,6 +74,26 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
                         cv2.circle(out, (int(x), int(y)), max(1, thick // 2), (130, 130, 255), -1, cv2.LINE_AA)
                 else:
                     cv2.polylines(out, [img_pts.astype(np.int32)], False, (0, 0, 255), thick + 1, cv2.LINE_AA)
+    # the safety margin (19 Dec.): where the car's middle may go - each edge line moved in by half
+    # the car and the planner's margin; thin, light, in dashes. The car's middle on it means its
+    # side is that margin from the line
+    keep = getattr(cmd, "keep_off", None) if cmd is not None else None
+    if keep and view is not None:
+        for wall, sgn in ((getattr(view, "left_wall", None), 1.0), (getattr(view, "right_wall", None), -1.0)):
+            if wall is None or len(wall) < 3:
+                continue
+            wl = np.asarray(wall, float)[:, :2]
+            t = np.gradient(wl, axis=0)
+            t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-9
+            if wl[-1, 1] < wl[0, 1]:
+                t = -t                                   # taken the way the car goes
+            inner = wl + sgn * keep * np.stack([t[:, 1], -t[:, 0]], axis=1)
+            inner = inner[inner[:, 1] > 0.3]
+            img_pts = _to_image(cam, inner, out.shape) if len(inner) >= 2 else None
+            if img_pts is not None and len(img_pts) >= 2:
+                ip = img_pts.astype(np.int32)
+                for k in range(0, len(ip) - 1, 2):
+                    cv2.line(out, tuple(ip[k]), tuple(ip[k + 1]), (180, 200, 255), max(1, thick // 2), cv2.LINE_AA)
     # one dot on every dash of the middle line found in this frame (18 Dec.)
     blobs = getattr(view, "dash_blobs", None) if view is not None else None
     if blobs:
