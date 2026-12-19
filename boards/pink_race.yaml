@@ -16,6 +16,10 @@ control:
   slow_turn_deg: 40      # 19 Dec. 18:50: a bend of 40 degrees or more seen within 5 camera heights: min_speed
   bend_commit: 45        # 19 Dec. 21:52: a bend of 45 degrees seen ahead: never steer the other way into it
   slow_turn_from: 15     # 19 Dec. 19:31: a road bending less than 15 degrees is a straight (full speed)
+  slow_turn_wall_look: 8.0  # 19 Dec. 22:30: ...and the edge lines' bend within 8 camera heights (they show it
+                         # 0.6 s before the road's middle does)
+  bend_coast: 0.4        # ...a sharp bend coming into view at speed: throttle down to 9% for 0.4 s (11.5%
+  bend_coast_pct: 9      # instead of 16.5% hardly slows the real car; 0 might stop it before the bend)
   slow_turn_look: 5.0    # (half of it: half way between); slowing starts the moment it is seen
   race_fast_below: 0.2   # ...full speed only where the line ahead needs under 20% of the car's turn,
   race_slow_above: 0.6   # ...min_speed where it needs over 60% (was 0.4 / 0.85: a 90-degree corner at 1.35)

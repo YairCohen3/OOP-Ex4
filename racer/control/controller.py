@@ -210,6 +210,10 @@ class ControlParams:
     slow_turn_look: float = 3.0     # ...camera heights ahead: min_speed; less turn, proportionally faster
     slow_turn_from: float = 0.0     # ...from this many degrees on (less: a straight road, full speed)
     bend_commit: float = 0.0        # > 0: a bend of this many degrees seen ahead: never steer the other way
+    slow_turn_wall_look: float = 0.0  # > 0: the edge lines' bend within this far counts for slowing too
+    bend_coast: float = 0.0         # > 0: a sharp bend coming into view while fast: throttle off this long (s)
+    bend_coast_pct: float = 0.0     # ...the throttle then (Speed %)
+    bend_coast_above: float = 2.0   # ..."fast": this many Speed % above min_speed's
     u_togo_keep: bool = False       # the outside line bending from its first point seen: keep counting down
     u_togo_scale: float = 1.0       # the distance counted down: the model's speed times this
     u_exit_time: float = 0.0        # > 0: after the lock is let go, this long easing out: the road's middle
@@ -495,6 +499,7 @@ class Controller:
         self.u_lock_out = False           # ...the car went out over the turn's outer line while locked
         self.u_exit_t = 0.0               # ...easing out of it: time left (u_exit_time)
         self.u_lock_turned = 0.0          # ...degrees the lock has turned the car (by the model)
+        self.bend_seen, self.bend_coast_t = False, 0.0   # slowing for a bend (bend_coast)
         self.u_radius = 9.0               # radius of the bend's middle line, fitted (camera heights)
         self.u_outer_turn = None          # how much the outside edge line bends right in front of the car (deg)
         self.u_togo = 9.0                 # distance left to the bend: seen, then counted down as the car drives
@@ -1507,22 +1512,42 @@ class Controller:
                 v_target, cmd.limit = min(v_target, p.min_speed), "memory"
             if self.u_exit_t > 0:
                 v_target = min(v_target, p.min_speed)             # easing out of a sharp turn: slowly
-            if p.slow_turn_deg > 0 and getattr(view, "center", None) is not None and len(view.center) >= 3:
+            if p.slow_turn_deg > 0:
                 # a bend seen ahead: slow down as soon as it is seen, before it (19 Dec. 18:50, Yair: the car
                 # did not slow before the 90-degree corner and ran into its outer line). By how much the
-                # road's middle turns within slow_turn_look - any board, either way round
-                m_ = np.asarray(view.center, float)[:, :2]
-                m_ = m_[m_[:, 1] > 0.3]
-                if len(m_) >= 3:
+                # road's middle turns within slow_turn_look - and the edge lines within slow_turn_wall_look:
+                # they show the bend first (19 Dec. 22:30: the inner line bent 81 degrees 0.6 s before the
+                # middle, built from the walls, showed it) - any board, either way round
+                def bend_of(c, look):
+                    if c is None or len(c) < 3:
+                        return 0.0
+                    m_ = np.asarray(c, float)[:, :2]
+                    m_ = m_[m_[:, 1] > 0.3]
+                    if len(m_) < 3:
+                        return 0.0
                     arc_ = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(m_, axis=0), axis=1))])
-                    m_ = m_[arc_ <= p.slow_turn_look]
-                    if len(m_) >= 3:
-                        h_ = np.unwrap(np.arctan2(np.diff(m_[:, 0]), np.diff(m_[:, 1])))
-                        bend_ = float(np.degrees(np.max(np.abs(h_ - h_[0]))))
-                        f_ = float(np.clip((bend_ - p.slow_turn_from) / max(p.slow_turn_deg - p.slow_turn_from, 1.0), 0.0, 1.0))
-                        v_bend = p.max_speed - (p.max_speed - p.min_speed) * f_
-                        if v_bend < v_target:
-                            v_target, cmd.limit = v_bend, "bend ahead"
+                    m_ = m_[arc_ <= look]
+                    if len(m_) < 3:
+                        return 0.0
+                    h_ = np.unwrap(np.arctan2(np.diff(m_[:, 0]), np.diff(m_[:, 1])))
+                    return float(np.degrees(np.max(np.abs(h_ - h_[0]))))
+                bend_ = bend_of(getattr(view, "center", None), p.slow_turn_look)
+                if p.slow_turn_wall_look > 0:
+                    fr_ = getattr(view, "wall_fresh", (False, False))
+                    for w_, ok_ in ((getattr(view, "left_wall", None), fr_[0]), (getattr(view, "right_wall", None), fr_[1])):
+                        if ok_:
+                            bend_ = max(bend_, bend_of(w_, p.slow_turn_wall_look))
+                f_ = float(np.clip((bend_ - p.slow_turn_from) / max(p.slow_turn_deg - p.slow_turn_from, 1.0), 0.0, 1.0))
+                v_bend = p.max_speed - (p.max_speed - p.min_speed) * f_
+                if v_bend < v_target:
+                    v_target, cmd.limit = v_bend, "bend ahead"
+                # ...and a bend that comes into view while the car is going fast: the throttle off for a
+                # moment - on the real car 11.5% instead of 16.5% hardly slows it (it rolls on)
+                big_ = f_ >= 1.0
+                if p.bend_coast > 0 and big_ and not self.bend_seen \
+                        and self.speed > self._feedforward(p.min_speed, None) + p.bend_coast_above:
+                    self.bend_coast_t = p.bend_coast
+                self.bend_seen = big_
             if p.slow_by_wheel:
                 # turning hard means being in a turn: slow; straightening out: speed up again (D60)
                 share = min(abs(self.wheel - 50.0) / max(p.wheel_limit, 1.0), 1.0)
@@ -1760,6 +1785,11 @@ class Controller:
         wheel_goal = float(np.clip(wheel_goal, 50.0 - p.wheel_limit, 50.0 + p.wheel_limit))
         if self.u_exit_t > 0 and p.u_exit_wheel > 0 and not self.u_dir:
             wheel_goal = float(np.clip(wheel_goal, 50.0 - p.u_exit_wheel, 50.0 + p.u_exit_wheel))
+        if self.bend_coast_t > 0:
+            self.bend_coast_t -= dt
+            if speed_goal > 0 and self.escape is None and not self.u_dir:
+                speed_goal = min(speed_goal, p.bend_coast_pct)   # rolling, throttle low: slowing for the bend
+                cmd.limit = "bend ahead: coasting"
         if p.lock_boost > 0 and speed_goal > 0 and self.escape is None:
             # more throttle with the wheels near full lock (18 Dec.): at 11-12% and full lock the car
             # all but stalled in a U-turn - loud, crawling - and the lines slipped out of view
