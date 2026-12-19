@@ -86,8 +86,8 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
             wl = np.asarray(wall, float)[:, :2]
             t = np.gradient(wl, axis=0)
             t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-9
-            if wl[-1, 1] < wl[0, 1]:
-                t = -t                                   # taken the way the car goes
+            # (walls run from their end nearest the car: round a U-turn's tip the line comes back
+            # towards the car, and the road stays on the same side of it all the way)
             inner = wl + sgn * keep * np.stack([t[:, 1], -t[:, 0]], axis=1)
             ok = (inner[:, 1] > 0.3) & (wl[:, 1] > 0.3)
             if ok.sum() < 2:

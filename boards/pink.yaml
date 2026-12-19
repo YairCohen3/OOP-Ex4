@@ -14,4 +14,7 @@ perception:
     line_dark: 40     # the marker is at least this much darker than the board
     fill: 0.45        # lines up to this wide (camera heights) are filled into the board
     line_local: 18      # ...or this much darker than the board right around it (far, blurred lines)
+    trace: true         # 19 Dec.: each line followed by a sliding window along its middle (no hooks at a wide end)
+    max_thick: 0.4      # 19 Dec.: a line along the board's edge looks thicker (0.32: the outer line was dropped)
+    edge_reach: 0.25    # 19 Dec.: ...and dark pixels up to 0.25 off the board (a line along its very edge)
     accept_class: true  # any pink is the board, not only pinks near the one learned in front (glare)

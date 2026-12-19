@@ -104,6 +104,8 @@ class Perception:
         self.corridor.local_sides = float(p.get("local_sides", 0.0))
         self.corridor.infer_after = int(p.get("infer_edge", -1))
         self.corridor.infer_reach = float(p.get("infer_reach", 7.0))
+        self.corridor.orient_walls = bool(p.get("orient_walls", False))
+        self.corridor.infer_min_len = float(p.get("infer_min_len", 0.0))
         self.floor_arc = bool(p.get("floor_arc", False))             # D64
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
         self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at
@@ -404,7 +406,9 @@ class Perception:
             if known is not None:
                 region, marker, border = known
                 curves = detect_lines(bev_img, self.valid, self.bev, line_mask=marker,
-                                      order_step=float(self.board_spec.get("order_step", 0.6)))
+                                      order_step=float(self.board_spec.get("order_step", 0.6)),
+                                      max_thickness=float(self.board_spec.get("max_thick", 0.3)),
+                                      trace=bool(self.board_spec.get("trace", False)))
                 view.border = border[(border[:, 1] < 6.0)] if len(border) else border
             else:
                 curves = detect_lines(bev_img, self.valid, self.bev, self.corridor_threshold, exclude=exclude,

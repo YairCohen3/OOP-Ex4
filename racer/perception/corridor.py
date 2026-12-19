@@ -21,7 +21,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from .edge_extend import _order, _resample, _smooth, _thin
+from .edge_extend import _order, _resample, _smooth, _thin, _trace
 from .memory import move_points
 
 
@@ -30,7 +30,7 @@ def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float =
                  max_y: float = 9.0, near_y: float = 4.5, exclude: np.ndarray | None = None,
                  max_gaps: float | None = 0.08, board: np.ndarray | None = None,
                  min_board: float = 0.5, line_mask: np.ndarray | None = None, order_step: float = 0.6,
-                 join_far: float = 1.0) -> list:
+                 join_far: float = 1.0, trace: bool = False) -> list:
     """Long dark thin strokes in the bird's-eye view, each as an ordered curve (near to far).
     line_mask: the marker's pixels already found (a known board, D68); else a black-hat filter."""
     ppu = bev.px_per_unit
@@ -76,8 +76,13 @@ def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float =
             # inner line's bend into a corner, the one thing that shows the road turns, 18 Dec.)
             far_pieces.append(pts)
             continue
-        pts = _thin(pts, 0.25)                      # one point across the stroke
-        curve = _order(pts, int(np.argmin(pts[:, 1])), max_step=order_step)
+        if trace:
+            # the sliding window walks the stroke's middle (see _trace); the near end: the point
+            # nearest the car of the stroke's points
+            curve = _trace(pts, int(np.argmin(np.hypot(pts[:, 0], pts[:, 1]))))
+        else:
+            pts = _thin(pts, 0.25)                      # one point across the stroke
+            curve = _order(pts, int(np.argmin(pts[:, 1])), max_step=order_step)
         # from its near end on, as far as it goes on without a gap (a long stroke may fork far off)
         if len(curve) < 6 or np.linalg.norm(np.diff(curve, axis=0), axis=1).sum() < min_length:
             continue
@@ -241,6 +246,15 @@ def board_masks(bev_bgr: np.ndarray, valid: np.ndarray, bev, spec: dict):
     region = (lab_cc == keep).astype(np.uint8)
     ref = float(np.median(L[(region > 0) & board])) if ((region > 0) & board).any() else 128.0
     marker = (region > 0) & ~board & (L < ref - spec.get("line_dark", 40))
+    if spec.get("edge_reach", 0) > 0:
+        # a line along the board's own edge, with only a thin strip of board beyond it: the closing
+        # above has nothing on its far side to close against, so the line is not "on the board" -
+        # 19 Dec. 20:23: the outer line along the bottom of the real board was missed for seconds,
+        # the road's left edge was guessed, wrong, and the car turned hard left). Dark pixels just
+        # off the board's region count too
+        kr = max(3, 2 * int(round(spec["edge_reach"] * ppu)) + 1)
+        near_b = cv2.dilate(region, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kr, kr))) > 0
+        marker |= near_b & ok & ~board & (L < ref - spec.get("line_dark", 40))
     if spec.get("line_local"):
         # ...or darker than the board right around it: far off, and under glare, a line is
         # blurred lighter than the board's darkness test allows - the inner line's bend into a
@@ -322,6 +336,18 @@ def _inward(curve: np.ndarray, shift: float, to_right: bool) -> np.ndarray:
     return curve + (right if to_right else -right) * shift
 
 
+def _from_near(c):
+    """A line that goes out and comes back (both ends near, its middle well beyond them) is turned to
+    start at its end nearest the car; any other line is left as it is."""
+    if c is None or len(c) < 3:
+        return c
+    c = np.asarray(c, float)
+    far = float(np.max(c[:, 1]))
+    if far - max(c[0, 1], c[-1, 1]) < 1.0:
+        return c
+    return c[::-1].copy() if np.hypot(*c[-1, :2]) < np.hypot(*c[0, :2]) - 0.2 else c
+
+
 class Corridor:
     """The two walls of the road, kept from frame to frame."""
 
@@ -333,6 +359,8 @@ class Corridor:
         self.check_pair = False           # the two walls must be one road (see _check_pair)
         self.keep_tracked = False         # the wall followed so far wins over a farther labelled line
         self.infer_after = -1             # the missing edge from the dashes (-1 off; see _infer)
+        self.orient_walls = False         # each wall from its end nearest the car
+        self.infer_min_len = 0.0          # a guessed edge at least this long, going away from the car
         self.infer_reach = 7.0            # ...from the dashes along this much of the seen edge's near part
         self.local_sides = 0.0            # which edge a line is: by the dashes beside its first metres
         self.keep_frames = keep_frames
@@ -447,6 +475,11 @@ class Corridor:
                 self.left = move_points(self.left, d, dth, self.rear_axle)
             if self.right is not None:
                 self.right = move_points(self.right, d, dth, self.rear_axle)
+        if self.orient_walls:
+            # a line that turns back (round a U-turn's tip) runs from its end nearest the car (19 Dec.
+            # 20:23: the inner line round the tip came starting on the far leg - the corridor's right wall
+            # ran from the far side round to the near side, the road's middle came out backwards)
+            curves = [_from_near(c) for c in curves]
         sides = self.edge_sides(curves, dashes) if dashes else None
         self.sides = sides
         left = self._pick(curves, -1, self.left, sides)
@@ -559,6 +592,17 @@ class Corridor:
             sgn = -1.0 if side == "left" else 1.0
             if sgn * _x_near(guess) < self.car_half:
                 continue
+            # a guess is a piece of road ahead: at least a camera height long, going away from the car
+            # (19 Dec.: in a tight corner a short guess running back towards the car moved the road's
+            # middle from side to side, frame after frame)
+            if self.infer_min_len > 0:
+                if np.linalg.norm(np.diff(guess, axis=0), axis=1).sum() < self.infer_min_len:
+                    continue
+                # ...and running the way the seen edge runs beside it (not back along it)
+                jo = np.sort(j[ok])
+                wd = W[min(jo[-1] + 1, len(W) - 1)] - W[max(jo[0] - 1, 0)]
+                if np.dot(guess[-1] - guess[0], wd) <= 0:
+                    continue
             setattr(self, side, guess)
             setattr(self, side + "_age", 0)
             setattr(self, side + "_inferred", True)

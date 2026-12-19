@@ -66,7 +66,7 @@ control:
   u_lock_start: 999      # 19 Dec. 19:31: the lock comes on by the outside line's bend only, not by the road's
                          # middle turning near the car (it did 3 s early: the middle bends long before the car must)
   u_togo_keep: true      # ...and once that line showed the bend, the distance to it only counts down
-  u_togo_scale: 0.7      # ...by the car's real speed: 0.7 of the model's (14:20 and 19:31 drives: 30% over)
+  u_togo_scale: 1.0      # (0.7 made up for the camera pitch error found 19 Dec. 20:23: distances ahead were 15% short)
   u_exit_time: 2.5      # 19 Dec. 17:06: out of a sharp turn, 2.5 s easing out: the road's middle 1.5 ahead,
                          # at min_speed, the wheel within 30% of straight (was: the race line, the inner line, a swing)
   u_lock_release: aligned  # 19 Dec. 15:32: held until back in a road only after going out of the circle
@@ -95,6 +95,9 @@ perception:
   local_sides: 3.0       # ... which edge a line is: by the dashes beside its nearest 3 camera heights
   infer_edge: 6          # 18 Dec. 16:47: an edge not seen is guessed from the other edge and the dashes;
                          # a line seen on that side (now, or in the last 6 frames) always wins
+  orient_walls: true     # 19 Dec. 20:23: each edge line taken from its end nearest the car (round a U-turn's
+                         # tip the inner line started on the far leg: the road's middle came out backwards)
+  infer_min_len: 1.0     # 19 Dec. 20:23: a guessed edge at least 1 camera height long, going away from the car
   infer_reach: 10.0      # 19 Dec. 15:32: ...from dashes along 10 camera heights of the seen edge (7 was too
                          # short in a corner: the edge ran on round it, the guess failed, the car stopped)
   keep_tracked: true     # 18 Dec. 17:29: the edge followed so far beats a farther line the dashes label

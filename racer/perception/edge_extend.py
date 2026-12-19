@@ -42,6 +42,69 @@ def _order(points: np.ndarray, start: int, max_step: float) -> np.ndarray:
     return points[path]
 
 
+def _trace(points: np.ndarray, start: int, step: float = 0.3, radius: float = 0.45,
+           max_turn: float = 35.0, max_gap: float = 0.6, window: float | None = None) -> np.ndarray:
+    """A sliding window along the stroke (19 Dec. 2026, the "sliding window" of lane finding): from
+    point `start`, each step looks one step ahead along the way the line has been going, takes the
+    middle of the points within `radius` of there, and turns towards it by at most max_turn degrees.
+    A stroke wider at one end (a line along the board's edge, merged with the edge's shadow) gives a
+    straight middle, not a hook - the nearest-point walk (_order) zig-zagged across such an end and
+    stopped there. The first direction: the stroke's own direction near `start`, away from it."""
+    P = np.asarray(points, float)
+    if window is None:
+        # the first direction from the points near the start: a short window can be thrown sideways by
+        # a wide end, a long one by the other leg of a U-turn's tip - both are tried, the longer kept
+        best = None
+        for w in (1.0, 2.0):
+            c_ = _trace(points, start, step, radius, max_turn, max_gap, window=w)
+            if best is None or len(c_) > len(best):
+                best = c_
+        return best
+    cur = P[start]
+    near = P[np.linalg.norm(P - cur, axis=1) < window]
+    if len(near) < 3:
+        return P[[start]]
+    c = near - near.mean(axis=0)
+    _, _, vt = np.linalg.svd(c, full_matrices=False)
+    d = vt[0] / (np.linalg.norm(vt[0]) + 1e-9)
+    if np.dot(near.mean(axis=0) - cur, d) < 0:
+        d = -d
+    path = [cur.copy()]
+    cos_max = np.cos(np.radians(max_turn))
+    for _ in range(400):
+        ahead = cur + d * step
+        r = np.linalg.norm(P - ahead, axis=1)
+        sel = P[r < radius]
+        # only what lies ahead of the current point (not the part already walked)
+        if len(sel):
+            sel = sel[(sel - cur) @ d > 0.05]
+        if len(sel) == 0:
+            # a short gap: look a little farther on the same way
+            far = cur + d * max_gap
+            sel = P[np.linalg.norm(P - far, axis=1) < radius]
+            if len(sel):
+                sel = sel[(sel - cur) @ d > 0.05]
+            if len(sel) == 0:
+                break
+        nxt = sel.mean(axis=0)
+        nd = nxt - cur
+        nn = np.linalg.norm(nd)
+        if nn < 1e-6:
+            break
+        nd = nd / nn
+        if np.dot(nd, d) < cos_max:                      # turn by at most max_turn
+            sgn = np.sign(d[0] * nd[1] - d[1] * nd[0]) or 1.0
+            a = np.radians(max_turn) * sgn
+            ca, sa = np.cos(a), np.sin(a)
+            nd = np.array([d[0] * ca - d[1] * sa, d[0] * sa + d[1] * ca])
+            nxt = cur + nd * min(nn, step)
+        if len(path) > 3 and np.min(np.linalg.norm(np.asarray(path[:-3]) - nxt, axis=1)) < 0.15:
+            break                                         # come back onto itself
+        cur, d = nxt, nd
+        path.append(cur.copy())
+    return np.asarray(path)
+
+
 def _smooth(curve: np.ndarray, k: int = 2) -> np.ndarray:
     if len(curve) < 2 * k + 1:
         return curve
