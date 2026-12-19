@@ -284,6 +284,8 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
     if ui is not None:
         ui.limits = {"steer_left_deg": steer_l, "steer_right_deg": steer_r, "speed_cap": speed_cap}
     fps_t = deque(maxlen=30)
+    new_dt = deque(maxlen=10)
+    min_fps = float(car_cfg.get("min_fps", 0.0))
 
     driving = bool(go)
     t_go = None
@@ -320,6 +322,18 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
             dt = ft - last_t if last_t is not None else 1.0 / src.fps
             last_t = ft
             dt = dt if 0 < dt < 1.0 else 1.0 / src.fps
+            new_dt.append(dt)
+            if driving and mode != "manual" and min_fps > 0 and len(new_dt) == new_dt.maxlen \
+                    and float(np.median(new_dt)) > 1.0 / min_fps:
+                # the camera's pictures come too slowly (19 Dec. 22:01: 3.8 a second instead of 10 - every
+                # steering decision a quarter of a second late, and the car left the road in the U-turn)
+                driving, t_go = False, None
+                rate = 1.0 / float(np.median(new_dt))
+                print(f"STOPPED: the camera sends only {rate:.1f} pictures a second (needs {min_fps:.0f}). "
+                      "Check the camera's connection and the laptop's power, then press G.")
+                if ui is not None:
+                    ui.event("stop", f"the camera sends only {rate:.1f} pictures a second")
+                new_dt.clear()
 
             t0 = time.perf_counter()
             view = perception.process(frame, dt, hint=controller.motion_hint(dt))

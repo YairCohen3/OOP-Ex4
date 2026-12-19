@@ -7,7 +7,8 @@ base: [pink, race]
 # first U-turn in every run; with them, at this speed, 3 of 3 runs drove 1.1-1.5 laps clean.
 control:
   min_speed: 1.0         # 18 December: as slow as the car drives steadily - 11-12% throttle,
-  max_speed: 1.8         # 19 Dec. 19:31: 15.5% on straights, to see the speed follow the road (1.6 = 14%:
+  max_speed: 2.0         # 19 Dec. 22:01: 16.5% on straights - at 11.5-14% the car ran 0.5 camera heights a
+                         # second whatever the throttle (measured): no difference to see. 19:31: 1.8 (1.6 = 14%:
                          # hardly different from the 11.5% of the turns); 17:37: 1.6, slowing early and gradually
                          # (1.8 in the simulator: off the road at the first corner)
   decel_rate: 0.25       # ...(race_speed: from 1.6 down to 1.0 over 3 camera heights, 10 cm - 18:50: 0.6 began
