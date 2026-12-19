@@ -209,6 +209,7 @@ class ControlParams:
     slow_turn_deg: float = 0.0      # > 0: the road's middle turning this much (degrees) within slow_turn_look
     slow_turn_look: float = 3.0     # ...camera heights ahead: min_speed; less turn, proportionally faster
     slow_turn_from: float = 0.0     # ...from this many degrees on (less: a straight road, full speed)
+    bend_commit: float = 0.0        # > 0: a bend of this many degrees seen ahead: never steer the other way
     u_togo_keep: bool = False       # the outside line bending from its first point seen: keep counting down
     u_togo_scale: float = 1.0       # the distance counted down: the model's speed times this
     u_exit_time: float = 0.0        # > 0: after the lock is let go, this long easing out: the road's middle
@@ -1446,6 +1447,28 @@ class Controller:
                 kp = steer_pursuit(path, v_meas, p, target)
                 if kp * kappa >= 0 and abs(kp) > abs(kappa) * p.pursuit_floor_margin:
                     kappa = kp
+            if p.bend_commit > 0 and not self.u_dir and self.u_exit_t <= 0 and kappa is not None \
+                    and getattr(view, "center", None) is not None and len(view.center) >= 3:
+                # a bend seen ahead: never steer the other way into it (19 Dec. 21:52: at the 90-degree
+                # corner a right turn came close to the inner line, straight on met the outer one, and
+                # the wall-fearing steering took the third way - full left, off the board). Steer for
+                # the road's middle where it has turned bend_commit degrees, the bend's way
+                m_ = np.asarray(view.center, float)[:, :2]
+                m_ = m_[m_[:, 1] > 0.3]
+                if len(m_) >= 3:
+                    arc_ = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(m_, axis=0), axis=1))])
+                    m_ = m_[arc_ <= p.slow_turn_look + 1.5]
+                    if len(m_) >= 3:
+                        h_ = np.unwrap(np.arctan2(np.diff(m_[:, 0]), np.diff(m_[:, 1])))
+                        dh = np.degrees(h_ - h_[0])
+                        k_b = np.nonzero(np.abs(dh) >= p.bend_commit)[0]
+                        if len(k_b):
+                            bdir = 1.0 if dh[k_b[0]] > 0 else -1.0
+                            if kappa * bdir < 0:
+                                tgt = m_[min(k_b[0] + 1, len(m_) - 1)]
+                                kb = float(steer_pursuit(None, v_meas, p, (tgt[0], tgt[1])))
+                                kappa = bdir * max(abs(kb) if kb * bdir > 0 else 0.0, 0.0)
+                                cmd.limit = "bend: its way"
             wheel_goal = self._wheel_for(kappa)
 
             # speed from the center line itself, not the planned path: the path is planned on what
