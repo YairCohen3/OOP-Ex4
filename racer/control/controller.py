@@ -190,6 +190,9 @@ class ControlParams:
     u_lock_dashes: int = 2          # ...and this many dashes are seen ahead between the two edge lines
     u_lock_min: float = 1.0         # ...but not before this long (s)
     u_lock_ratio: float = 1.3       # ...only in a bend whose middle line's radius is under this times the car's
+    u_lock_outer: float = 10.0      # ...the outside edge line's bend starts where it has turned this much its way (deg)
+    u_lock_near: tuple = (1.5, 6.0) # ...looked for over this stretch ahead (camera heights)
+    u_prep_turn: float = 0.3        # ...getting ready without the outside edge in view: turn in at most this share
     u_lock_inner: float = 0.1       # ...let go early if the inner edge line comes this near the body
     u_lock_timeout: float = 12.0    # ...and never longer (s)
     u_hold_near: float = 0.0        # deg: ...and only while the road 0.3-2.8 ahead runs at least this
@@ -469,6 +472,7 @@ class Controller:
         self.u_between = False
         self.u_lock_phase = None          # the sharp turn's lock (u_lock): None, "prepare", "turn"
         self.u_radius = 9.0               # radius of the bend's middle line, fitted (camera heights)
+        self.u_outer_turn = None          # how much the outside edge line bends right in front of the car (deg)
         self.u_togo = 9.0                 # distance left to the bend: seen, then counted down as the car drives
         self.u_lock_t = 0.0
         self.u_kpeak = 0.0                # sharpest bend of the road seen in this U-turn
@@ -550,7 +554,7 @@ class Controller:
                     sharp, k_dir = True, int(np.sign(np.sum(k[over])))
                     self.u_kpeak = float(np.mean(np.abs(k[over])))    # how sharp it bends, on average
                     self.u_bend = float(m[int(np.argmax(over)) + 1, 1])     # how far ahead it starts
-                    if self.u_bend >= 1.2:
+                    if self.u_bend >= 1.2 and not getattr(self, "u_togo_outer", False):
                         self.u_togo = self.u_bend    # seen well: the distance left to the bend
                     # how tight the bend is: a circle fitted to the middle line where it bends
                     q = m[1:-1][over] if len(m) - 2 == len(over) else m[:len(over)][over]
@@ -1261,12 +1265,17 @@ class Controller:
                     # wheel locked full the turn's way, let go only when the car is inside a road again
                     # (between two edge lines, the dashed line ahead of it) and that road runs straight on
                     if self.u_lock_phase is None:
-                        self.u_lock_phase = "prepare"
-                        self.u_togo = self.u_bend
+                        # a bend about as tight as the car's tightest turn is got ready for and locked;
+                        # a wider one is followed by the usual steering from the start (19 Dec.: getting
+                        # ready, no turning in, ran wide off a test board's wide hairpin)
+                        r_car = 1.0 / max(self._kplan["right" if self.u_dir > 0 else "left"], 1e-6)
+                        self.u_lock_phase = "prepare" if self.u_radius <= p.u_lock_ratio * r_car else "follow"
+                        self.u_togo, self.u_togo_outer = self.u_bend, False
                     if self.u_lock_phase == "prepare":
                         # ready: along the outside edge line, a body's width and u_lock_margin off it
                         d = self.u_dir
                         ow = getattr(view, "left_wall" if d > 0 else "right_wall", None)
+                        steered = False
                         if ow is not None and len(ow) >= 2:
                             ow = np.asarray(ow, float)[:, :2]
                             k_ = int(np.argmin(np.abs(ow[:, 1] - p.u_lock_look)))
@@ -1275,12 +1284,35 @@ class Controller:
                                 kappa = float(np.clip(steer_pursuit(None, v_meas, p, tgt),
                                                       -self._kplan["left"], self._kplan["right"]))
                                 cmd.limit = "U-turn: getting ready"
+                                steered = True
+                        if not steered and kappa is not None and d * kappa > p.u_prep_turn * self._kplan["right" if d > 0 else "left"]:
+                            # getting ready, the outside edge out of view: no turning in yet (19 Dec. 14:20:
+                            # the usual steering turned in at the road bending far ahead)
+                            kappa = d * p.u_prep_turn * self._kplan["right" if d > 0 else "left"]
                         # the lock goes on when the bend is beside the car (19 Dec.: on as soon as the
                         # road ahead turned, it came on 2 camera heights early and hit the inner line)
                         # the bend goes out of view before it is reached (the camera sees nothing
                         # nearer than about 1 camera height): the distance last seen, counted down
                         self.u_togo -= float(self._v_of(abs(self.speed))) * dt
-                        if self.u_togo <= p.u_lock_at or (near_turn is not None and near_turn >= p.u_lock_start):
+                        # ...but when the outside edge line is in view, it says when: the moment it starts
+                        # to bend the turn's way right in front of the car (19 Dec. 14:20: the bend
+                        # measured far ahead and counted down locked 5 s early, mid-straight)
+                        # where the outside edge line starts to bend: from the rear axle, it is the distance
+                        # to go (the camera sees the line from about 2 camera heights ahead only)
+                        self.u_outer_turn = None
+                        if ow is not None and len(ow) >= 2:
+                            o_ = resample(np.asarray(ow, float)[:, :2], 0.1)
+                            o_ = o_[(o_[:, 1] > p.u_lock_near[0]) & (o_[:, 1] < p.u_lock_near[1])]
+                            if len(o_) >= 8:
+                                h_ = np.unwrap(np.arctan2(np.diff(o_[:, 0]), np.diff(o_[:, 1])))
+                                turn_ = (h_ - np.median(h_[:4])) * d
+                                self.u_outer_turn = float(np.degrees(turn_[-1]))
+                                k_s = np.nonzero(np.degrees(turn_) >= p.u_lock_outer)[0]
+                                if len(k_s):
+                                    self.u_togo = float(o_[k_s[0], 1]) + p.rear_axle
+                                    self.u_togo_outer = True
+                        trigger = self.u_togo <= p.u_lock_at
+                        if trigger or (near_turn is not None and near_turn >= p.u_lock_start):
                             # locked only in a bend about as tight as the car's tightest turn; a wider
                             # one (a hairpin the car can follow) by the usual steering (19 Dec.: full lock
                             # cut across the inside of a wide hairpin on a test board)
@@ -1319,7 +1351,7 @@ class Controller:
             if kappa is None:
                 # Pure Pursuit, measured from the rear axle: the curvature that reaches the target
                 kappa = steer_pursuit(path, v_meas, p, target)
-            elif p.pursuit_floor:
+            elif p.pursuit_floor and not (p.u_lock and self.u_lock_phase in ("prepare", "turn")):
                 # turn in early (D64): the MPC looks less than a second ahead and keeps straight
                 # until the turn is upon it; a car whose tightest turn is wider than the board's
                 # turn must start turning before that. Pure Pursuit aims at a point a few camera
