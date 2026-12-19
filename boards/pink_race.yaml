@@ -11,7 +11,9 @@ control:
                          # road's middle, the car went over its outer line into the strip beyond. Simulator: 12
                          # exits in 8 runs, 15 with the middle
   min_speed: 1.0         # 18 December: as slow as the car drives steadily - 11-12% throttle,
-  max_speed: 4.0         # 20 Dec.: with the re-measured throttle table this is 15.3% (the 16.5% of 19 Dec. was
+  max_speed: 5.8         # 20 Dec. (simulator, recalibrated): 16.5% on straights with hard braking for bends below
+                         # was 4.0:
+  # max_speed: 4.0         # 20 Dec.: with the re-measured throttle table this is 15.3% (the 16.5% of 19 Dec. was
                          # 5.8, not 2.0 - 18 cm/s into the corners). Old note:
   # max_speed: 2.0         # 19 Dec. 22:01: 16.5% on straights - at 11.5-14% the car ran 0.5 camera heights a
                          # second whatever the throttle (measured): no difference to see. 19:31: 1.8 (1.6 = 14%:
@@ -28,10 +30,14 @@ control:
                          # it cannot calibrate the model; the model itself was re-measured instead)
                          # 19 Dec. 23:44: the car's motion model scaled by what the camera measures (for the road
                          # remembered while out of view - the real car ran half the model's speed)
-  slow_turn_wall_look: 8.0  # 19 Dec. 22:30: ...and the edge lines' bend within 8 camera heights (they show it
+  slow_turn_wall_look: 10.0  # 20 Dec.: 10 (was 8)
+  # slow_turn_wall_look: 8.0  # 19 Dec. 22:30: ...and the edge lines' bend within 8 camera heights (they show it
                          # 0.6 s before the road's middle does)
-  bend_coast: 0.4        # ...a sharp bend coming into view at speed: throttle down to 9% for 0.4 s (11.5%
-  bend_coast_pct: 9      # instead of 16.5% hardly slows the real car; 0 might stop it before the bend)
+  bend_coast: 0.6        # 20 Dec. (simulator): throttle off for 0.6 s when a sharp bend comes into view at speed:
+                         # 11 exits in 6 runs against 17 (9% for 0.4 s) - the real car brakes 6 -> 1.5 in 0.7 s
+  # bend_coast: 0.4        # ...a sharp bend coming into view at speed: throttle down to 9% for 0.4 s (11.5%
+  bend_coast_pct: 0      # 20 Dec.
+  # bend_coast_pct: 9      # instead of 16.5% hardly slows the real car; 0 might stop it before the bend)
   slow_turn_look: 5.0    # (half of it: half way between); slowing starts the moment it is seen
   race_fast_below: 0.2   # ...full speed only where the line ahead needs under 20% of the car's turn,
   race_slow_above: 0.6   # ...min_speed where it needs over 60% (was 0.4 / 0.85: a 90-degree corner at 1.35)

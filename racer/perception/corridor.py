@@ -372,6 +372,7 @@ class Corridor:
         self.keep_tracked = False         # the wall followed so far wins over a farther labelled line
         self.infer_after = -1             # the missing edge from the dashes (-1 off; see _infer)
         self.orient_walls = False         # each wall from its end nearest the car
+        self.mid_extend_only = False      # the second wall's middle only beyond the first one's ends
         self.infer_min_len = 0.0          # a guessed edge at least this long, going away from the car
         self.flip_outside = False         # a lone edge the dashes call the other one: the car is outside the road
         self.track_cross = False          # an edge line crossed keeps its role: the car is outside the road
@@ -788,8 +789,17 @@ class Corridor:
             a[close] = 0.5 * (a[close] + b[j[close]])
             used = np.zeros(len(b), bool)
             used[j[close]] = True
-            dd = np.min(np.linalg.norm(b[:, None, :] - a[None, :, :], axis=2), axis=1)
-            pts = np.vstack([a, b[(~used) & (dd > 0.4)]])
+            dd_all = np.linalg.norm(b[:, None, :] - a[None, :, :], axis=2)
+            dd = np.min(dd_all, axis=1)
+            keep_b = (~used) & (dd > 0.4)
+            if self.mid_extend_only:
+                # the other wall's middle only where this one's says nothing - beyond its ends - never
+                # interleaved with it where the two disagree (20 Dec., simulator against the truth: in a
+                # bend the two guesses differ, both were kept and smoothed together, and the middle near
+                # the car came out 0.3 camera heights to the inside)
+                ja = np.argmin(dd_all, axis=1)
+                keep_b &= (ja == 0) | (ja == len(a) - 1)
+            pts = np.vstack([a, b[keep_b]])
         pts = pts[pts[:, 1] > -0.5]
         if len(pts) < 3:
             return None

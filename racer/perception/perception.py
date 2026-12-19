@@ -105,6 +105,8 @@ class Perception:
         self.corridor.infer_after = int(p.get("infer_edge", -1))
         self.corridor.infer_reach = float(p.get("infer_reach", 7.0))
         self.corridor.orient_walls = bool(p.get("orient_walls", False))
+        self.odo_margin = float(p.get("odo_margin", 0.15))
+        self.corridor.mid_extend_only = bool(p.get("mid_extend_only", False))
         self.corridor.infer_min_len = float(p.get("infer_min_len", 0.0))
         self.corridor.flip_outside = bool(p.get("flip_outside", False))
         self.corridor.track_cross = bool(p.get("track_cross", False))
@@ -323,7 +325,21 @@ class Perception:
         # how far the car moved since the last frame, from how the dashes moved
         # (only dashes fully in view: a dash cut by the bottom of the image shifts its center)
         # and only near ones: with a camera this low, a small tilt (bumps, wobble) moves far dashes a lot
-        whole = [d for d in chain if d.cy - d.length / 2 > self.bev.y_near + 0.15 and d.cy < 5.0]
+        if getattr(self, "_near_seen", None) is None:
+            # where the picture really starts on the floor, column by column (20 Dec.: the camera tilted up
+            # since the BEV window was set - the floor is seen from 1.5-2 camera heights, not y_near - and
+            # dashes cut by the bottom of the picture were counted whole: the odometry read 0.76 of the
+            # true distance in the simulator)
+            rows_ok = self.valid.astype(bool)
+            H_, W_ = rows_ok.shape
+            near_row = np.where(rows_ok.any(axis=0), H_ - 1 - np.argmax(rows_ok[::-1, :], axis=0), 0)
+            _, yv = self.bev.to_floor(np.arange(W_) + 0.5, near_row + 0.5)
+            self._near_seen = np.where(rows_ok.any(axis=0), yv, 99.0)
+        def near_ok(d):
+            c_, _ = self.bev.to_px(d.cx, d.cy)
+            c_ = int(np.clip(c_, 0, len(self._near_seen) - 1))
+            return d.cy - d.length / 2 > max(self._near_seen[c_], self.bev.y_near) + self.odo_margin
+        whole = [d for d in chain if near_ok(d) and d.cy < 5.0]
         pts_now = np.array([[d.cx, d.cy] for d in whole]) if len(whole) >= 2 else None
         view.moved, view.turned = self.odometry.update(pts_now, dt)
 
