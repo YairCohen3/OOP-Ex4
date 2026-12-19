@@ -200,6 +200,9 @@ class ControlParams:
                                     # (its turning circle too wide); else as soon as the road ahead runs
                                     # straight on from the car, or bends against the turn (turned too far)
     u_lock_over: float = 20.0       # ("aligned") the road ahead bends this many degrees against the turn: let go
+    u_exit_time: float = 0.0        # > 0: after the lock is let go, this long easing out: the road's middle
+    u_exit_look: float = 1.5        # ...this far ahead (camera heights) followed, slowly (min_speed),
+    u_exit_wheel: float = 30.0      # ...the wheel at most this far from straight (%)
     u_hold_near: float = 0.0        # deg: ...and only while the road 0.3-2.8 ahead runs at least this
                                     # far the U-turn's way from the car's heading (0 = off)
     u_hold_end: float = 0.0         # ...full lock until this many degrees (0 = u_angle)
@@ -478,6 +481,7 @@ class Controller:
         self.u_between = False
         self.u_lock_phase = None          # the sharp turn's lock (u_lock): None, "prepare", "turn"
         self.u_lock_out = False           # ...the car went out over the turn's outer line while locked
+        self.u_exit_t = 0.0               # ...easing out of it: time left (u_exit_time)
         self.u_radius = 9.0               # radius of the bend's middle line, fitted (camera heights)
         self.u_outer_turn = None          # how much the outside edge line bends right in front of the car (deg)
         self.u_togo = 9.0                 # distance left to the bend: seen, then counted down as the car drives
@@ -1363,12 +1367,30 @@ class Controller:
                         if done or self.u_lock_t > p.u_lock_timeout:
                             self.u_dir, self.u_since, self.u_lock_phase = 0, 0.0, None
                             self.u_phase, self.u_bend = "setup", 9.0
+                            self.u_exit_t = p.u_exit_time
                             cmd.limit = "U-turn: done" if done else "U-turn: lock timed out"
                         else:
                             kappa = self.u_dir * (self._kplan["right"] if self.u_dir > 0 else self._kplan["left"])
                             cmd.limit = "U-turn: locked"
                 elif not self.u_dir:
                     self.u_lock_phase = None
+                    if self.u_exit_t > 0:
+                        # easing out of the sharp turn (19 Dec. 17:06, Yair): out of the lock the race line
+                        # took the car straight to the inside of the next bend, onto the inner line, and the
+                        # fear steering swung the wheel from side to side (7%-92%) until it crossed into the
+                        # next road. Now, for a moment: the road's middle, slowly, the wheel kept moderate -
+                        # time to see the road again and react
+                        self.u_exit_t -= dt
+                        mid_ = getattr(view, "center", None)
+                        if mid_ is not None and len(mid_) >= 2:
+                            m_ = np.asarray(mid_, float)[:, :2]
+                            m_ = m_[m_[:, 1] > 0.3]
+                            if len(m_) >= 2:
+                                arc_ = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(m_, axis=0), axis=1))])
+                                k_ = int(min(np.searchsorted(arc_, p.u_exit_look), len(m_) - 1))
+                                kappa = float(np.clip(steer_pursuit(None, v_meas, p, (m_[k_, 0], m_[k_, 1])),
+                                                      -self._kplan["left"], self._kplan["right"]))
+                                cmd.limit = "U-turn: easing out"
                 if p.u_lock and self.u_lock_phase == "follow":
                     cmd.limit = "U-turn: following"      # the usual steering, the turn's way only
                 turn_dir = back or self.u_dir
@@ -1379,7 +1401,7 @@ class Controller:
             if kappa is None:
                 # Pure Pursuit, measured from the rear axle: the curvature that reaches the target
                 kappa = steer_pursuit(path, v_meas, p, target)
-            elif p.pursuit_floor and not (p.u_lock and self.u_lock_phase in ("prepare", "turn")):
+            elif p.pursuit_floor and not (p.u_lock and (self.u_lock_phase in ("prepare", "turn") or self.u_exit_t > 0)):
                 # turn in early (D64): the MPC looks less than a second ahead and keeps straight
                 # until the turn is upon it; a car whose tightest turn is wider than the board's
                 # turn must start turning before that. Pure Pursuit aims at a point a few camera
@@ -1419,6 +1441,8 @@ class Controller:
                 v_target, cmd.limit = min(v_target, p.min_speed), "fear"      # near a wall: crawl (D67)
             if p.memory_crawl and getattr(view, "source", "") == "memory" and view.confidence < p.crawl_below:
                 v_target, cmd.limit = min(v_target, p.min_speed), "memory"
+            if self.u_exit_t > 0:
+                v_target = min(v_target, p.min_speed)             # easing out of a sharp turn: slowly
             if p.slow_by_wheel:
                 # turning hard means being in a turn: slow; straightening out: speed up again (D60)
                 share = min(abs(self.wheel - 50.0) / max(p.wheel_limit, 1.0), 1.0)
@@ -1654,6 +1678,8 @@ class Controller:
         if p.fixed_speed_pct > 0 and speed_goal > 0 and self.escape is None:
             speed_goal = p.fixed_speed_pct
         wheel_goal = float(np.clip(wheel_goal, 50.0 - p.wheel_limit, 50.0 + p.wheel_limit))
+        if self.u_exit_t > 0 and p.u_exit_wheel > 0 and not self.u_dir:
+            wheel_goal = float(np.clip(wheel_goal, 50.0 - p.u_exit_wheel, 50.0 + p.u_exit_wheel))
         if p.lock_boost > 0 and speed_goal > 0 and self.escape is None:
             # more throttle with the wheels near full lock (18 Dec.): at 11-12% and full lock the car
             # all but stalled in a U-turn - loud, crawling - and the lines slipped out of view
