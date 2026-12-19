@@ -11,17 +11,22 @@ control:
                          # road's middle, the car went over its outer line into the strip beyond. Simulator: 12
                          # exits in 8 runs, 15 with the middle
   min_speed: 1.0         # 18 December: as slow as the car drives steadily - 11-12% throttle,
-  max_speed: 2.0         # 19 Dec. 22:01: 16.5% on straights - at 11.5-14% the car ran 0.5 camera heights a
+  max_speed: 4.0         # 20 Dec.: with the re-measured throttle table this is 15.3% (the 16.5% of 19 Dec. was
+                         # 5.8, not 2.0 - 18 cm/s into the corners). Old note:
+  # max_speed: 2.0         # 19 Dec. 22:01: 16.5% on straights - at 11.5-14% the car ran 0.5 camera heights a
                          # second whatever the throttle (measured): no difference to see. 19:31: 1.8 (1.6 = 14%:
                          # hardly different from the 11.5% of the turns); 17:37: 1.6, slowing early and gradually
                          # (1.8 in the simulator: off the road at the first corner)
-  decel_rate: 0.25       # ...(race_speed: from 1.6 down to 1.0 over 3 camera heights, 10 cm - 18:50: 0.6 began
+  decel_rate: 3.0        # 20 Dec.: what the car really does (tracked: 6 -> 1.5 in 0.7 s), with margin. Was:
+  # decel_rate: 0.25       # ...(race_speed: from 1.6 down to 1.0 over 3 camera heights, 10 cm - 18:50: 0.6 began
                          # 1.3 before the 90-degree corner, too late, the car ran into its outer line), slow in it
   slow_turn_deg: 40      # 19 Dec. 18:50: a bend of 40 degrees or more seen within 5 camera heights: min_speed
   bend_commit: 45        # 19 Dec. 21:52: a bend of 45 degrees seen ahead: never steer the other way into it
   slow_turn_from: 15     # 19 Dec. 19:31: a road bending less than 15 degrees is a straight (full speed)
   outside_return: true   # 19 Dec. 23:33: out over an edge line: full lock back towards the road, slowly
-  hint_learn: true       # 19 Dec. 23:44: the car's motion model scaled by what the camera measures (for the road
+  hint_learn: false      # (20 Dec.: the camera's odometry read 0.5 where the car, tracked top-down, ran 0.9-1.2 -
+                         # it cannot calibrate the model; the model itself was re-measured instead)
+                         # 19 Dec. 23:44: the car's motion model scaled by what the camera measures (for the road
                          # remembered while out of view - the real car ran half the model's speed)
   slow_turn_wall_look: 8.0  # 19 Dec. 22:30: ...and the edge lines' bend within 8 camera heights (they show it
                          # 0.6 s before the road's middle does)
@@ -57,7 +62,8 @@ control:
   fear_all_lines: true   # 18 Dec.: every line seen is feared, also one across the road ahead
   fear_memory: true      # 19 Dec.: the lines seen in the last 2 s, out of view now, are feared too (the road's
                          # short memory - built from the camera only, any board, either way round)
-  lock_boost: 2          # 19 Dec. 18:50: about 13.5% at full lock (15:32: 14.5%, was 16.5%;
+  lock_boost: 1          # 20 Dec.: min_speed is 12.2% by the new table; +1 (14% at full lock would be fast). Was:
+  # lock_boost: 2          # 19 Dec. 18:50: about 13.5% at full lock (15:32: 14.5%, was 16.5%;
                          # at 11.5% it all but stalled, 18 Dec.; in the simulator +1.5 crawled 11 s round a U-turn)
   wheel_deadband: 3      # 18 Dec.: changes under 3% are not made (the servo worked all the time)
   u_script: false        # (off since 18 Dec. afternoon: forced full lock went the wrong way once,

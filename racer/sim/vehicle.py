@@ -65,6 +65,7 @@ class VehicleParams:
     top_speed: float = 0.83          # m/s at Speed 100% with a full battery (the fast mode)
     accel_time: float = 0.35         # s: motor time constant m v0 / F_stall
     dead_zone: float = 0.12          # throttle share that does not move the car
+    throttle_map: list = None        # [[Speed %, m/s], ...] the steady speed per throttle, measured (overrides the linear motor)
     reverse_share: float = 0.35      # backward top speed as a share of the forward one (slow, D56)
     motor_brake: float = 0.3         # braking when driven slower than it rolls (0 = coast)
     rolling: float = 0.05            # rolling resistance + drivetrain friction coefficient
@@ -133,6 +134,23 @@ class Vehicle:
         p = self.p
         u = speed_pct / 100.0
         u_eff = max(0.0, (u - p.dead_zone) / (1.0 - p.dead_zone)) if u > p.dead_zone else 0.0
+        if p.throttle_map:
+            # the real motor is far from linear (20 Dec., the car tracked in six top-down videos: 11.5%
+            # 2.8 cm/s, 13.5% 3.9, 15.3% 12.9, 16.5% 18.6): the share that gives that steady speed
+            tm = p.throttle_map
+            xs, vs = [r[0] for r in tm], [r[1] for r in tm]
+            if speed_pct <= xs[0]:
+                v_t = 0.0
+            else:
+                v_t = vs[-1]
+                for i in range(1, len(xs)):
+                    if speed_pct <= xs[i]:
+                        f_ = (speed_pct - xs[i - 1]) / max(xs[i] - xs[i - 1], 1e-9)
+                        v_t = vs[i - 1] + f_ * (vs[i] - vs[i - 1])
+                        break
+            # steady state: f_stall (u_eff - v/v0) = resistance at v  ->  u_eff
+            r_v = p.rolling * p.mass * G + 0.5 * RHO_AIR * p.drag_area * v_t * v_t
+            u_eff = (v_t / self.v0 + r_v / self.f_stall) if v_t > 0 else 0.0
         charge = p.battery * (1.0 - p.battery_drain * self.t / 60.0)
         f = self.f_stall * (u_eff * charge - self.vx / self.v0)
         if f < 0:                                   # driven slower than it rolls: brakes, partly

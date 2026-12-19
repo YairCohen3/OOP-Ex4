@@ -44,6 +44,7 @@ class CarParams:
     latency: float = 0.18           # video delay, seconds
     min_speed_pct: float = 12.0     # motor dead zone, Speed %
     reverse_share: float = 0.35     # backward top speed / forward top speed ("possible but slow", D56)
+    throttle_map: list = None       # [[Speed %, camera heights/s], ...] measured steady speeds (overrides max_speed/min_speed_pct)
     # physics (D41), SI
     model: str = "dynamic"          # "dynamic" (tyres, motor, mass) or "kinematic" (the old model)
     mass: float = 0.034
@@ -87,6 +88,7 @@ class CarParams:
             stiffness_rear=self.stiffness_rear, top_speed=self.max_speed * M_PER_UNIT,
             accel_time=self.speed_tau, dead_zone=self.min_speed_pct / 100.0, motor_brake=self.motor_brake,
             reverse_share=self.reverse_share,
+            throttle_map=None if not self.throttle_map else [[float(r[0]), float(r[1]) * M_PER_UNIT] for r in self.throttle_map],
             rolling=self.rolling, scrub=self.scrub, kinematic_below=self.kinematic_below, drag_area=self.drag_area, battery=self.battery,
             battery_drain=self.battery_drain)
 
@@ -126,6 +128,11 @@ class CarParams:
         c = cls.random(rng)
         for k, v in measured.items():
             if not hasattr(c, k) or v is None:
+                continue
+            if k == "throttle_map":
+                # each run a little faster or slower (battery, tyres): +-10% on the whole curve
+                f_ = rng.uniform(0.9, 1.1)
+                setattr(c, k, [[float(r[0]), float(r[1]) * f_] for r in v])
                 continue
             v = float(v) if not isinstance(v, str) else v
             if k in ("max_steer_left_deg", "max_steer_right_deg"):     # the radius within +-3%
@@ -177,6 +184,11 @@ class Effects:
     flicker: float = 0.0            # exposure wander, share of brightness (random walk, frame to frame)
     white_balance: tuple = (1.0, 1.0, 1.0)   # gains on blue, green, red
     jpeg: int = 0                   # compression quality (0: none)
+    # 20 Dec.: other rooms' light (the living room: lines only 74 levels darker than the board, 115 in the
+    # bedroom; lamps reflecting white on the board)
+    contrast: float = 1.0           # <1: everything pulled towards grey (dim, flat light)
+    gradient: float = 0.0           # brightness falling across the picture (a lamp to one side), share
+    glare: int = 0                  # white lamp reflections on the board (blobs in the lower picture)
 
     @classmethod
     def random(cls, rng) -> "Effects":
@@ -185,7 +197,9 @@ class Effects:
                    led_glow=rng.uniform(0.0, 0.6) if rng.random() < 0.5 else 0.0,
                    flicker=rng.uniform(0.0, 0.08),
                    white_balance=tuple(float(v) for v in np.clip(1 + rng.normal(0, 0.04, 3), 0.9, 1.1)),
-                   jpeg=int(rng.integers(55, 90)) if rng.random() < 0.6 else 0)
+                   jpeg=int(rng.integers(55, 90)) if rng.random() < 0.6 else 0,
+                   contrast=float(rng.uniform(0.6, 1.0)), gradient=float(rng.uniform(0.0, 0.35)),
+                   glare=int(rng.integers(0, 3)) if rng.random() < 0.4 else 0)
 
     @classmethod
     def none(cls) -> "Effects":
@@ -468,6 +482,27 @@ class Simulator:
         if g != 1.0 or wb != (1.0, 1.0, 1.0):
             img = cv2.multiply(img, (g * wb[0], g * wb[1], g * wb[2], 0.0), dtype=cv2.CV_8U) \
                 if wb != (1.0, 1.0, 1.0) else cv2.convertScaleAbs(img, alpha=g)
+        if getattr(fx, "contrast", 1.0) < 0.999 or getattr(fx, "gradient", 0.0) > 0:
+            h_, w_ = img.shape[:2]
+            if getattr(self, "_light", None) is None or self._light.shape[:2] != (h_, w_):
+                side = 1.0 if self.rng.random() < 0.5 else -1.0
+                ramp = 1.0 - fx.gradient * (0.5 + 0.5 * side * np.linspace(-1, 1, w_))
+                self._light = np.repeat(ramp[None, :], h_, axis=0).astype(np.float32)[:, :, None]
+            f_ = img.astype(np.float32)
+            m_ = float(f_.mean())
+            f_ = (m_ + fx.contrast * (f_ - m_)) * self._light
+            img = np.clip(f_, 0, 255).astype(np.uint8)
+        if getattr(fx, "glare", 0) > 0:
+            h_, w_ = img.shape[:2]
+            if getattr(self, "_glare_pos", None) is None:
+                self._glare_pos = [[self.rng.uniform(0.1, 0.9) * w_, self.rng.uniform(0.6, 0.95) * h_,
+                                    self.rng.uniform(0.04, 0.12) * w_] for _ in range(fx.glare)]
+            over = np.zeros((h_, w_), np.float32)
+            for g_ in self._glare_pos:
+                g_[0] = float(np.clip(g_[0] + self.rng.normal(0, 0.004 * w_), 0, w_))   # drifts as the car moves
+                cv2.ellipse(over, (int(g_[0]), int(g_[1])), (int(g_[2]), int(g_[2] * 0.35)), 0, 0, 360, 1.0, -1)
+            over = cv2.GaussianBlur(over, (0, 0), max(2.0, 0.01 * w_))
+            img = np.clip(img.astype(np.float32) + 200.0 * over[:, :, None], 0, 255).astype(np.uint8)
         if fx.noise > 0:
             if self._noise is None:   # a few noise images, reused at random (much faster)
                 self._noise = [self.rng.normal(0, fx.noise, img.shape).astype(np.int16) for _ in range(6)]
