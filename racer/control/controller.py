@@ -208,6 +208,9 @@ class ControlParams:
     u_lock_turn_min: float = 0.0    # > 0: and never before it has turned the car this far (same count)
     slow_turn_deg: float = 0.0      # > 0: the road's middle turning this much (degrees) within slow_turn_look
     slow_turn_look: float = 3.0     # ...camera heights ahead: min_speed; less turn, proportionally faster
+    slow_turn_from: float = 0.0     # ...from this many degrees on (less: a straight road, full speed)
+    u_togo_keep: bool = False       # the outside line bending from its first point seen: keep counting down
+    u_togo_scale: float = 1.0       # the distance counted down: the model's speed times this
     u_exit_time: float = 0.0        # > 0: after the lock is let go, this long easing out: the road's middle
     u_exit_look: float = 1.5        # ...this far ahead (camera heights) followed, slowly (min_speed),
     u_exit_wheel: float = 30.0      # ...the wheel at most this far from straight (%)
@@ -1317,7 +1320,7 @@ class Controller:
                         # road ahead turned, it came on 2 camera heights early and hit the inner line)
                         # the bend goes out of view before it is reached (the camera sees nothing
                         # nearer than about 1 camera height): the distance last seen, counted down
-                        self.u_togo -= float(self._v_of(abs(self.speed))) * dt
+                        self.u_togo -= float(self._v_of(abs(self.speed))) * dt * p.u_togo_scale
                         # ...but when the outside edge line is in view, it says when: the moment it starts
                         # to bend the turn's way right in front of the car (19 Dec. 14:20: the bend
                         # measured far ahead and counted down locked 5 s early, mid-straight)
@@ -1333,7 +1336,16 @@ class Controller:
                                 self.u_outer_turn = float(np.degrees(turn_[-1]))
                                 k_s = np.nonzero(np.degrees(turn_) >= p.u_lock_outer)[0]
                                 if len(k_s):
-                                    self.u_togo = float(o_[k_s[0], 1]) + p.rear_axle
+                                    togo_ = float(o_[k_s[0], 1]) + p.rear_axle
+                                    if p.u_togo_keep and self.u_togo_outer:
+                                        # once the outside line has shown the bend, the distance only shrinks:
+                                        # the line bends from where it comes into view (the bend is there or
+                                        # nearer) - the count goes on (19 Dec. 19:31: it was reset to 3.3-5.9
+                                        # every frame, never reached, and the lock came on by the road's
+                                        # middle instead, 3 s early)
+                                        self.u_togo = min(self.u_togo, togo_)
+                                    else:
+                                        self.u_togo = togo_
                                     self.u_togo_outer = True
                         trigger = self.u_togo <= p.u_lock_at
                         if trigger or (near_turn is not None and near_turn >= p.u_lock_start):
@@ -1484,7 +1496,7 @@ class Controller:
                     if len(m_) >= 3:
                         h_ = np.unwrap(np.arctan2(np.diff(m_[:, 0]), np.diff(m_[:, 1])))
                         bend_ = float(np.degrees(np.max(np.abs(h_ - h_[0]))))
-                        f_ = min(bend_ / p.slow_turn_deg, 1.0)
+                        f_ = float(np.clip((bend_ - p.slow_turn_from) / max(p.slow_turn_deg - p.slow_turn_from, 1.0), 0.0, 1.0))
                         v_bend = p.max_speed - (p.max_speed - p.min_speed) * f_
                         if v_bend < v_target:
                             v_target, cmd.limit = v_bend, "bend ahead"
