@@ -200,6 +200,11 @@ class ControlParams:
                                     # (its turning circle too wide); else as soon as the road ahead runs
                                     # straight on from the car, or bends against the turn (turned too far)
     u_lock_over: float = 20.0       # ("aligned") the road ahead bends this many degrees against the turn: let go
+    u_prep_from: float = 0.0        # > 0: getting ready for a sharp turn goes out to the outside edge only
+                                    # this close to the bend (camera heights); before that, the usual way
+    u_prep_fear: float = 0.0        # > 0: getting ready, the car slows for a near line only nearer than this
+    u_lock_turn_max: float = 0.0    # > 0: the lock is let go when it has turned the car this far (degrees),
+    u_lock_count_scale: float = 1.0 # ...counted from wheel and throttle by the car's model, times this
     u_exit_time: float = 0.0        # > 0: after the lock is let go, this long easing out: the road's middle
     u_exit_look: float = 1.5        # ...this far ahead (camera heights) followed, slowly (min_speed),
     u_exit_wheel: float = 30.0      # ...the wheel at most this far from straight (%)
@@ -482,6 +487,7 @@ class Controller:
         self.u_lock_phase = None          # the sharp turn's lock (u_lock): None, "prepare", "turn"
         self.u_lock_out = False           # ...the car went out over the turn's outer line while locked
         self.u_exit_t = 0.0               # ...easing out of it: time left (u_exit_time)
+        self.u_lock_turned = 0.0          # ...degrees the lock has turned the car (by the model)
         self.u_radius = 9.0               # radius of the bend's middle line, fitted (camera heights)
         self.u_outer_turn = None          # how much the outside edge line bends right in front of the car (deg)
         self.u_togo = 9.0                 # distance left to the bend: seen, then counted down as the car drives
@@ -1288,7 +1294,10 @@ class Controller:
                         d = self.u_dir
                         ow = getattr(view, "left_wall" if d > 0 else "right_wall", None)
                         steered = False
-                        if ow is not None and len(ow) >= 2:
+                        far_ = p.u_prep_from > 0 and self.u_togo > p.u_prep_from
+                        if far_:
+                            cmd.limit = "U-turn: ahead"      # far yet: the usual way, no hugging the outside
+                        if ow is not None and len(ow) >= 2 and not far_:
                             ow = np.asarray(ow, float)[:, :2]
                             k_ = int(np.argmin(np.abs(ow[:, 1] - p.u_lock_look)))
                             if abs(ow[k_, 1] - p.u_lock_look) < 0.8:
@@ -1331,7 +1340,7 @@ class Controller:
                             r_car = 1.0 / max(self._kplan["right" if self.u_dir > 0 else "left"], 1e-6)
                             tight = self.u_radius <= p.u_lock_ratio * r_car
                             self.u_lock_phase, self.u_lock_t = ("turn" if tight else "follow"), 0.0
-                            self.u_lock_out = False
+                            self.u_lock_out, self.u_lock_turned = False, 0.0
                     if self.u_lock_phase == "turn":
                         # full lock turns tighter than this road: the inner edge line comes up beside the
                         # car - the lock is let go and the usual steering goes on round (19 Dec.: on a
@@ -1344,6 +1353,7 @@ class Controller:
                                 self.u_lock_phase = "follow"
                     if self.u_lock_phase == "turn":
                         self.u_lock_t += dt
+                        self.u_lock_turned += abs(np.degrees(float(self._v_of(abs(self.speed))) * float(self._kappa_of(self.wheel)) * dt))
                         if p.u_lock_release == "aligned":
                             # (19 Dec. 15:32, Yair: the lock is held until the car is back inside a road only
                             # when it left the turning circle - went out over the outer line, the circle wider
@@ -1364,6 +1374,13 @@ class Controller:
                                     and (abs(near_turn) < p.u_lock_straight or near_turn <= -p.u_lock_over)
                         else:
                             done = self.u_lock_t >= p.u_lock_min and self._road_ahead_ok(view, near_turn)
+                        if p.u_lock_turn_max > 0 and self.u_lock_turned * p.u_lock_count_scale >= p.u_lock_turn_max \
+                                and not self.u_lock_out:
+                            # turned round (19 Dec. 15:32 and 17:37: what the camera saw of the road coming out of
+                            # the U-turn was wrong for a while, the lock held 1.3 s too long both times - 50
+                            # degrees past the road's way, onto the inner line). The car's own count, scaled by
+                            # those two drives (it turned 1.2 times what the model counts), says when
+                            done = True
                         if done or self.u_lock_t > p.u_lock_timeout:
                             self.u_dir, self.u_since, self.u_lock_phase = 0, 0.0, None
                             self.u_phase, self.u_bend = "setup", 9.0
@@ -1437,7 +1454,11 @@ class Controller:
                     v_now = np.sqrt(v_pt ** 2 + 2.0 * p.decel_rate * d_pt)
                     v_target = float(min(np.min(v_now), p.max_speed))
                     cmd.limit = "race" if v_target < p.max_speed - 1e-3 else "race fast"
-            if p.fear_speed and cmd.clearance is not None and cmd.clearance < (p.fear_slow or p.fear_soft):
+            prep_ = p.u_prep_fear > 0 and p.u_lock and self.u_lock_phase == "prepare"
+            if p.fear_speed and cmd.clearance is not None and cmd.clearance < (p.fear_slow or p.fear_soft) \
+                    and not (prep_ and cmd.clearance >= p.u_prep_fear):
+                # (getting ready for a sharp turn, the car keeps near the outside edge on purpose: not
+                # a reason to crawl - 19 Dec. 17:37: 10 s at 11.5% along the bottom of the board)
                 v_target, cmd.limit = min(v_target, p.min_speed), "fear"      # near a wall: crawl (D67)
             if p.memory_crawl and getattr(view, "source", "") == "memory" and view.confidence < p.crawl_below:
                 v_target, cmd.limit = min(v_target, p.min_speed), "memory"
@@ -1689,8 +1710,12 @@ class Controller:
             # the sharp turn's lock holds with the lines out of sight too (19 Dec.: round the U-turn
             # the lines left the picture and the "searching" steering let go of the wheel)
             self.u_lock_t += dt
+            self.u_lock_turned += abs(np.degrees(float(self._v_of(abs(self.speed))) * float(self._kappa_of(self.wheel)) * dt))
             wheel_goal = 50.0 + min(p.wheel_limit, 50.0) * (1.0 if self.u_dir > 0 else -1.0)
-            if self.u_lock_t > p.u_lock_timeout:
+            if p.u_lock_turn_max > 0 and self.u_lock_turned * p.u_lock_count_scale >= p.u_lock_turn_max:
+                self.u_dir, self.u_since, self.u_lock_phase = 0, 0.0, None
+                self.u_exit_t = p.u_exit_time
+            elif self.u_lock_t > p.u_lock_timeout:
                 self.u_dir, self.u_since, self.u_lock_phase = 0, 0.0, None
             cmd.limit = "U-turn: locked"
         if self.u_dir and not has_line and enabled and p.u_script:

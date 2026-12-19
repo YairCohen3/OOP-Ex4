@@ -7,7 +7,11 @@ base: [pink, race]
 # first U-turn in every run; with them, at this speed, 3 of 3 runs drove 1.1-1.5 laps clean.
 control:
   min_speed: 1.0         # 18 December: as slow as the car drives steadily - 11-12% throttle,
-  max_speed: 1.5         # 19 Dec. 17:06: faster on straights (slow_by_wheel: slower the more the wheel turns);
+  max_speed: 1.6         # 19 Dec. 17:37: faster on straights; slowing early and gradually before a bend
+                         # (1.8 in the simulator: off the road at the first corner)
+  decel_rate: 0.6        # ...(race_speed, was 2.0: from 1.6 down to 1.0 over 1.3 camera heights), slow in it
+                         # (slow_by_wheel), faster again once the wheel is straight
+                         # 17:06: 1.5 (slow_by_wheel: slower the more the wheel turns);
                          # 16:46: 1.4 with the hug to the outside (margin 0.25) took the car over the outer line
   race_margin: 0.5       # 19 Dec. 16:46: the car's side 0.5 camera heights (1.6 cm) off the edge lines in the plan
                          # (was 0.25: twice over the outer line before a corner; drawn on the overlay, dashed)
@@ -20,7 +24,9 @@ control:
   fear_soft: 0.4         # 18 Dec.: 0.7 swerved the car hard left on a straight, 0.55 off the middle
                          # (the line 0.7 away set off the fear term) - now only nearer than 0.4
   race_outside: 0.0      # (the old pull to the outside, by sharpness: replaced by race_feasible)
-  race_feasible: 2.0     # 18 Dec.: how far out each bend needs the car, worked out from the car's
+  race_feasible: 0.0     # 19 Dec. 17:37 (Yair): out to the outside edge only for a sharp turn (u_lock's getting
+                         # ready), not before every bend - it slowed the car and took it near the outer line.
+                         # Was 2.0: 18 Dec.: how far out each bend needs the car, worked out from the car's
   race_feas_margin: 0.3  # turning circle (10 cm right, 15 cm left) against the bend's radius -
   race_feas_lead: 2.5    # nothing where the circle fits, out by the difference where it does not.
                          # In the simulator: the fewest exits of all versions (2 in 6 runs, both
@@ -43,6 +49,12 @@ control:
                          # (a sharp 90-degree corner set it off, and it held full lock for 150)
   u_one_wall: true       # 18 Dec. 15:44: U-turn mode may start seeing only the outer line
   u_rest: 3.0            # ... but not within 3 s of the last U-turn
+  u_prep_from: 4.0       # 19 Dec. 17:37: out to the outside edge only 4 camera heights before the U-turn's bend
+                         # (it hugged it for 10 s, crawling, from the corner before)
+  u_prep_fear: 0.15      # ...and keeping near it on purpose is no reason to crawl (only nearer than 0.15)
+  u_lock_margin: 0.5     # ...the car's side 0.5 off the outside edge (was 0.3: inside the fear distance)
+  u_lock_turn_max: 175   # 19 Dec. 17:37: the lock let go after 175 degrees by the car's own count, scaled by
+  u_lock_count_scale: 1.2  # the drives of 15:32 and 17:37 (1.2 times the model); held 1.3 s too long both times
   u_exit_time: 2.5      # 19 Dec. 17:06: out of a sharp turn, 2.5 s easing out: the road's middle 1.5 ahead,
                          # at min_speed, the wheel within 30% of straight (was: the race line, the inner line, a swing)
   u_lock_release: aligned  # 19 Dec. 15:32: held until back in a road only after going out of the circle
