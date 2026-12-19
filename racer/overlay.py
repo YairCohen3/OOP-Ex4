@@ -74,11 +74,12 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
                         cv2.circle(out, (int(x), int(y)), max(1, thick // 2), (130, 130, 255), -1, cv2.LINE_AA)
                 else:
                     cv2.polylines(out, [img_pts.astype(np.int32)], False, (0, 0, 255), thick + 1, cv2.LINE_AA)
-    # the safety margin (19 Dec.): where the car's middle may go - each edge line moved in by half
-    # the car and the planner's margin; thin, light, in dashes. The car's middle on it means its
-    # side is that margin from the line
+    # the safety margin (19 Dec., as Yair drew it): a blue line where the car's middle may go at most -
+    # each edge line moved in by half the car and the planner's margin - and the forbidden strip between
+    # it and the edge line hatched in blue
     keep = getattr(cmd, "keep_off", None) if cmd is not None else None
     if keep and view is not None:
+        blue = (255, 150, 30)
         for wall, sgn in ((getattr(view, "left_wall", None), 1.0), (getattr(view, "right_wall", None), -1.0)):
             if wall is None or len(wall) < 3:
                 continue
@@ -88,12 +89,25 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
             if wl[-1, 1] < wl[0, 1]:
                 t = -t                                   # taken the way the car goes
             inner = wl + sgn * keep * np.stack([t[:, 1], -t[:, 0]], axis=1)
-            inner = inner[inner[:, 1] > 0.3]
-            img_pts = _to_image(cam, inner, out.shape) if len(inner) >= 2 else None
-            if img_pts is not None and len(img_pts) >= 2:
-                ip = img_pts.astype(np.int32)
-                for k in range(0, len(ip) - 1, 2):
-                    cv2.line(out, tuple(ip[k]), tuple(ip[k + 1]), (180, 200, 255), max(1, thick // 2), cv2.LINE_AA)
+            ok = (inner[:, 1] > 0.3) & (wl[:, 1] > 0.3)
+            if ok.sum() < 2:
+                continue
+            wl, inner = wl[ok], inner[ok]
+            ip = _to_image(cam, inner, out.shape)
+            wp = _to_image(cam, wl, out.shape)
+            if ip is None or wp is None or len(ip) < 2 or len(ip) != len(wp):
+                continue
+            ip, wp = ip.astype(np.int32), wp.astype(np.int32)
+            cv2.polylines(out, [ip], False, blue, thick + 1, cv2.LINE_AA)
+            # hatching: a stroke every half camera height, from the line slanting forward to the edge line
+            arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(inner, axis=0), axis=1))])
+            nxt = 0.0
+            for k in range(len(ip)):
+                if arc[k] < nxt:
+                    continue
+                nxt = arc[k] + 0.5
+                j = int(min(np.searchsorted(arc, arc[k] + 0.35), len(wp) - 1))
+                cv2.line(out, tuple(ip[k]), tuple(wp[j]), blue, max(1, thick - 1), cv2.LINE_AA)
     # one dot on every dash of the middle line found in this frame (18 Dec.)
     blobs = getattr(view, "dash_blobs", None) if view is not None else None
     if blobs:

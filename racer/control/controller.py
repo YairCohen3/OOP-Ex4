@@ -205,6 +205,9 @@ class ControlParams:
     u_prep_fear: float = 0.0        # > 0: getting ready, the car slows for a near line only nearer than this
     u_lock_turn_max: float = 0.0    # > 0: the lock is let go when it has turned the car this far (degrees),
     u_lock_count_scale: float = 1.0 # ...counted from wheel and throttle by the car's model, times this
+    u_lock_turn_min: float = 0.0    # > 0: and never before it has turned the car this far (same count)
+    slow_turn_deg: float = 0.0      # > 0: the road's middle turning this much (degrees) within slow_turn_look
+    slow_turn_look: float = 3.0     # ...camera heights ahead: min_speed; less turn, proportionally faster
     u_exit_time: float = 0.0        # > 0: after the lock is let go, this long easing out: the road's middle
     u_exit_look: float = 1.5        # ...this far ahead (camera heights) followed, slowly (min_speed),
     u_exit_wheel: float = 30.0      # ...the wheel at most this far from straight (%)
@@ -1374,6 +1377,11 @@ class Controller:
                                     and (abs(near_turn) < p.u_lock_straight or near_turn <= -p.u_lock_over)
                         else:
                             done = self.u_lock_t >= p.u_lock_min and self._road_ahead_ok(view, near_turn)
+                        if done and p.u_lock_turn_min > 0 and self.u_lock_turned * p.u_lock_count_scale < p.u_lock_turn_min \
+                                and not self.u_lock_out:
+                            # (19 Dec. 18:50: let go 1 s into the U-turn - the road "straight ahead" was a wrong
+                            # reading - and the easing out held the wheel at 78% half way round it)
+                            done = False
                         if p.u_lock_turn_max > 0 and self.u_lock_turned * p.u_lock_count_scale >= p.u_lock_turn_max \
                                 and not self.u_lock_out:
                             # turned round (19 Dec. 15:32 and 17:37: what the camera saw of the road coming out of
@@ -1464,6 +1472,22 @@ class Controller:
                 v_target, cmd.limit = min(v_target, p.min_speed), "memory"
             if self.u_exit_t > 0:
                 v_target = min(v_target, p.min_speed)             # easing out of a sharp turn: slowly
+            if p.slow_turn_deg > 0 and getattr(view, "center", None) is not None and len(view.center) >= 3:
+                # a bend seen ahead: slow down as soon as it is seen, before it (19 Dec. 18:50, Yair: the car
+                # did not slow before the 90-degree corner and ran into its outer line). By how much the
+                # road's middle turns within slow_turn_look - any board, either way round
+                m_ = np.asarray(view.center, float)[:, :2]
+                m_ = m_[m_[:, 1] > 0.3]
+                if len(m_) >= 3:
+                    arc_ = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(m_, axis=0), axis=1))])
+                    m_ = m_[arc_ <= p.slow_turn_look]
+                    if len(m_) >= 3:
+                        h_ = np.unwrap(np.arctan2(np.diff(m_[:, 0]), np.diff(m_[:, 1])))
+                        bend_ = float(np.degrees(np.max(np.abs(h_ - h_[0]))))
+                        f_ = min(bend_ / p.slow_turn_deg, 1.0)
+                        v_bend = p.max_speed - (p.max_speed - p.min_speed) * f_
+                        if v_bend < v_target:
+                            v_target, cmd.limit = v_bend, "bend ahead"
             if p.slow_by_wheel:
                 # turning hard means being in a turn: slow; straightening out: speed up again (D60)
                 share = min(abs(self.wheel - 50.0) / max(p.wheel_limit, 1.0), 1.0)
