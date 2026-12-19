@@ -38,6 +38,12 @@ control:
                          # (a sharp 90-degree corner set it off, and it held full lock for 150)
   u_one_wall: true       # 18 Dec. 15:44: U-turn mode may start seeing only the outer line
   u_rest: 3.0            # ... but not within 3 s of the last U-turn
+  u_lock: true           # 19 Dec. (Yair): a sharp turn as a driver takes it - ready (out to the outside edge),
+                         # then the wheel locked full when the bend is beside the car, let go only once the car
+                         # is between two edge lines with the dashed line ahead and that road runs straight on.
+                         # Only in a bend about as tight as the car's tightest turn (u_lock_ratio); the u_hold
+                         # rules below are not used with it
+  u_lock_ratio: 1.15
   u_hold_lock: 30        # ... and once 30 degrees round, full lock to the end of the U-turn
   u_hold_end: 999        # 19 Dec.: the full lock is not ended by the car's own turn count any more - at full
                          # lock the car slows and the count ran 1.45 times ahead of the truth (simulator);

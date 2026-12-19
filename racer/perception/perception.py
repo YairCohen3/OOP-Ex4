@@ -49,6 +49,7 @@ class RoadView:
     dash_blobs: list[Blob] = field(default_factory=list)   # every dash found this frame (chained or not)
     smeared: list = field(default_factory=list)            # dashed strokes smeared together by blur
     inferred: list = field(default_factory=list)   # edges guessed from the other edge and the dashes
+    wall_fresh: tuple = (False, False)    # each edge line seen in this very frame (not remembered, not guessed)
     fake_lane: bool = False               # the two edge lines are not one road: no dash between them
     edges: list[np.ndarray] = field(default_factory=list)
     bev: np.ndarray | None = None
@@ -434,6 +435,8 @@ class Perception:
             view.left_wall, view.right_wall = self.corridor.left, self.corridor.right
             view.corridor_width = self.corridor.width
             view.fake_lane = self.corridor.fake
+            view.wall_fresh = (self.corridor.left_age == 0 and not self.corridor.left_inferred,
+                               self.corridor.right_age == 0 and not self.corridor.right_inferred)
             view.inferred = [side for side in ("left", "right") if getattr(self.corridor, side + "_inferred", False)]
             mid = self.corridor.center()
             if mid is not None:
