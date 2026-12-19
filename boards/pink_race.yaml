@@ -25,6 +25,8 @@ control:
                          # (0.6 swung it out on every straight before a corner); how far out a
                          # bend needs it is race_feasible's job
   fear_all_lines: true   # 18 Dec.: every line seen is feared, also one across the road ahead
+  fear_memory: true      # 19 Dec.: the lines seen in the last 2 s, out of view now, are feared too (the road's
+                         # short memory - built from the camera only, any board, either way round)
   lock_boost: 4          # 18 Dec.: +4% throttle at full lock (the car crawled, straining, in a U-turn)
   wheel_deadband: 3      # 18 Dec.: changes under 3% are not made (the servo worked all the time)
   u_script: false        # (off since 18 Dec. afternoon: forced full lock went the wrong way once,
@@ -37,11 +39,10 @@ control:
   u_one_wall: true       # 18 Dec. 15:44: U-turn mode may start seeing only the outer line
   u_rest: 3.0            # ... but not within 3 s of the last U-turn
   u_hold_lock: 30        # ... and once 30 degrees round, full lock to the end of the U-turn
-  u_hold_end: 120        # 18 Dec. 17:29: ... only to 120 degrees as the car counts them: with more throttle
-                         # it turns farther than it counts, came out of the U-turn pointing ~30 degrees
-                         # into the inner line and could not unwind the wheel in time
-  u_hold_near: 20        # 18 Dec. 21:13: ... and only while the road right ahead still turns its way (20+ deg);
-                         # while it runs straight on from the car the U-turn's count starts again
+  u_hold_end: 999        # 19 Dec.: the full lock is not ended by the car's own turn count any more - at full
+                         # lock the car slows and the count ran 1.45 times ahead of the truth (simulator);
+  u_hold_near: 15        # ... it ends when the camera sees the road right ahead no longer turning (under 15 deg);
+                         # while that road runs straight on from the car the U-turn's count starts again
   u_cross: true          # 18 Dec.: in a U-turn only, its outer edge line may be crossed (never the
                          # board's border); the car keeps turning the U-turn's way until it is
                          # round and back between the lines
@@ -50,6 +51,7 @@ perception:
   mid_by_wall: true      # 18 Dec.: the middle line in the walls' own near-to-far order - built by
                          # walking from the nearest point it ran off backwards (left) at a right-hand
                          # corner and at a U-turn's exit, and the car followed it
+  line_map_keep: 20      # 19 Dec.: the road's short memory: lines seen in the last 20 frames, moved with the car
   marker_dashes: true    # 18 Dec. 16:17: dashes from the marker, one point each, smeared ones split
   pair_check: true       # ... the two edges must be one road: a dash between them (no "fake lane")
   local_sides: 3.0       # ... which edge a line is: by the dashes beside its nearest 3 camera heights

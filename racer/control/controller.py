@@ -177,6 +177,7 @@ class ControlParams:
     goal_heading: float = 1.0       # ...of ending not along it
     goal_effort: float = 1.0        # ...of turning at all (calm on straights)
     fear_max: float = 5.0
+    fear_memory: bool = False       # ...and the lines seen lately, out of view now (perception line_map_keep)
     fear_all_lines: bool = False    # the corridor steering fears every line seen, not only the walls           # the longest plan the corridor steering tries (camera heights)
     u_one_wall: bool = False        # a U-turn may start with only its outer edge line in view
     u_hold_near: float = 0.0        # deg: ...and only while the road 0.3-2.8 ahead runs at least this
@@ -691,7 +692,7 @@ class Controller:
         self.free_ahead = float(free[i, best2[i]])
         return float(ks[i]), float(clear[i, best2[i]])
 
-    def _corridor_steer(self, walls, path, target, v, dt, border=None, outer=None):
+    def _corridor_steer(self, walls, path, target, v, dt, border=None, outer=None, memory=None):
         """Steering in the corridor (D67): the turn toward the corridor's middle (Pure Pursuit), unless
         that drives the car's body near a wall - then the nearest turn that keeps it off the walls;
         when none does, the one that keeps farthest. Every possible turn is driven, in a model of
@@ -707,6 +708,15 @@ class Controller:
             nb = len(border)
             pts = np.vstack([pts, np.asarray(border, float)])   # points, not a line: no resampling
         is_border = np.arange(len(pts)) >= len(pts) - nb
+        if memory is not None and len(memory):
+            # lines seen in the last seconds, out of view now (19 Dec.: the road's short memory) -
+            # feared like the lines in view; points, not lines: no resampling
+            mem = np.asarray(memory, float)[:, :2]
+            if outer is not None and len(outer) >= 2:
+                o = resample(np.asarray(outer, float), 0.1)
+                mem = mem[np.min(np.linalg.norm(mem[:, None, :] - o[None, :, :2], axis=2), axis=1) > 0.35]
+            pts = np.vstack([pts, mem])
+            is_border = np.concatenate([is_border, np.zeros(len(mem), bool)])
         pts = self._predict(pts, v, dt)
         keep = (pts[:, 1] > -1.5) & (pts[:, 1] < 8.0)
         pts, is_border = pts[keep], is_border[keep]
@@ -1121,8 +1131,10 @@ class Controller:
                             outer = np.asarray(side, float)
                             walls_now = [w for w in walls_now if not (len(w) and np.linalg.norm(np.asarray(w)[0, :2] - outer[0, :2]) < 0.3)]
                         cmd.limit = "U-turn"
+                memory = getattr(view, "line_map", None) if p.fear_memory else None
                 kappa, cmd.clearance = self._corridor_steer(walls_now, path, target, v_meas, dt,
-                                                            border=getattr(view, "border", None), outer=outer)
+                                                            border=getattr(view, "border", None), outer=outer,
+                                                            memory=memory)
                 if self.u_dir and not back and p.u_script:
                     # the U-turn as a fixed manoeuvre (18 Dec.): out to its outside edge first, then
                     # full lock its way until round and back between the lines. A 180-degree turn
@@ -1481,13 +1493,16 @@ class Controller:
             speed_goal, cmd.limit = 0.0, "stopped"
 
         # smoothing (rate limits; and a low-pass on the steering goal, D61)
-        if p.wheel_tau > 0:
-            a = min(1.0, dt / p.wheel_tau)
-            wheel_goal = self.wheel + a * (wheel_goal - self.wheel)
         if p.wheel_deadband > 0 and abs(wheel_goal - self.wheel) < p.wheel_deadband:
             # small changes are not sent: the servo was heard working all the time over changes of
-            # a few % that do not change the car's way (18 December 2026)
+            # a few % that do not change the car's way (18 December 2026). Measured on the goal
+            # itself (19 Dec.): measured after the low-pass below, which moves half the way each
+            # frame, the wheel stopped 5% short of every goal - full lock was never reached
+            # (95-97% in every real U-turn), the turn 10% wider than planned
             wheel_goal = self.wheel
+        elif p.wheel_tau > 0:
+            a = min(1.0, dt / p.wheel_tau)
+            wheel_goal = self.wheel + a * (wheel_goal - self.wheel)
         self.wheel += float(np.clip(wheel_goal - self.wheel, -p.wheel_rate * dt, p.wheel_rate * dt))
         self.speed += float(np.clip(speed_goal - self.speed, -p.decel * dt, p.accel * dt))
         if self.escape is not None and self.escape.get("line") and enabled:
