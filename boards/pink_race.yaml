@@ -6,8 +6,10 @@ base: [pink, race]
 # turns it can't make" is ticked - in the simulator, without them the car left the road at the
 # first U-turn in every run; with them, at this speed, 3 of 3 runs drove 1.1-1.5 laps clean.
 control:
-  use_planner: false     # 19 Dec. 22:42: the road's middle, not the race line (it swings out before every bend;
-                         # out only before a sharp turn, as far as it needs: u_hug_decide)
+  use_planner: true      # 19 Dec. 23:33: the race line again, out only where the car's circle does not fit the
+                         # bend (race_feasible) - a left bend (the car's left circle is 15 cm) was missed by the
+                         # road's middle, the car went over its outer line into the strip beyond. Simulator: 12
+                         # exits in 8 runs, 15 with the middle
   min_speed: 1.0         # 18 December: as slow as the car drives steadily - 11-12% throttle,
   max_speed: 2.0         # 19 Dec. 22:01: 16.5% on straights - at 11.5-14% the car ran 0.5 camera heights a
                          # second whatever the throttle (measured): no difference to see. 19:31: 1.8 (1.6 = 14%:
@@ -18,6 +20,9 @@ control:
   slow_turn_deg: 40      # 19 Dec. 18:50: a bend of 40 degrees or more seen within 5 camera heights: min_speed
   bend_commit: 45        # 19 Dec. 21:52: a bend of 45 degrees seen ahead: never steer the other way into it
   slow_turn_from: 15     # 19 Dec. 19:31: a road bending less than 15 degrees is a straight (full speed)
+  outside_return: true   # 19 Dec. 23:33: out over an edge line: full lock back towards the road, slowly
+  hint_learn: true       # 19 Dec. 23:44: the car's motion model scaled by what the camera measures (for the road
+                         # remembered while out of view - the real car ran half the model's speed)
   slow_turn_wall_look: 8.0  # 19 Dec. 22:30: ...and the edge lines' bend within 8 camera heights (they show it
                          # 0.6 s before the road's middle does)
   bend_coast: 0.4        # ...a sharp bend coming into view at speed: throttle down to 9% for 0.4 s (11.5%
@@ -39,7 +44,7 @@ control:
   fear_soft: 0.4         # 18 Dec.: 0.7 swerved the car hard left on a straight, 0.55 off the middle
                          # (the line 0.7 away set off the fear term) - now only nearer than 0.4
   race_outside: 0.0      # (the old pull to the outside, by sharpness: replaced by race_feasible)
-  race_feasible: 0.0     # 19 Dec. 17:37 (Yair): out to the outside edge only for a sharp turn (u_lock's getting
+  race_feasible: 2.0     # 19 Dec. 23:33: back (see use_planner). 19 Dec. 17:37 (Yair): out to the outside edge only for a sharp turn (u_lock's getting
                          # ready), not before every bend - it slowed the car and took it near the outer line.
                          # Was 2.0: 18 Dec.: how far out each bend needs the car, worked out from the car's
   race_feas_margin: 0.3  # turning circle (10 cm right, 15 cm left) against the bend's radius -
@@ -99,7 +104,7 @@ perception:
   mid_by_wall: true      # 18 Dec.: the middle line in the walls' own near-to-far order - built by
                          # walking from the nearest point it ran off backwards (left) at a right-hand
                          # corner and at a U-turn's exit, and the car followed it
-  line_map_keep: 20      # 19 Dec.: the road's short memory: lines seen in the last 20 frames, moved with the car
+  line_map_keep: 30      # 19 Dec.: the road's short map: lines seen in the last 30 frames (was 20), moved with the car
   marker_dashes: true    # 18 Dec. 16:17: dashes from the marker, one point each, smeared ones split
   pair_check: true       # ... the two edges must be one road: a dash between them (no "fake lane")
   local_sides: 3.0       # ... which edge a line is: by the dashes beside its nearest 3 camera heights
@@ -107,6 +112,8 @@ perception:
                          # a line seen on that side (now, or in the last 6 frames) always wins
   orient_walls: true     # 19 Dec. 20:23: each edge line taken from its end nearest the car (round a U-turn's
                          # tip the inner line started on the far leg: the road's middle came out backwards)
+  track_cross: true      # 19 Dec. 23:33: an edge line the car went over stays the road's edge (no new 'road' in
+                         # the strip beyond it - the fake-lane trap)
   flip_outside: true     # 19 Dec. 22:42: a lone edge line with the dashes beyond it: the road is beyond it
   infer_min_len: 1.0     # 19 Dec. 20:23: a guessed edge at least 1 camera height long, going away from the car
   infer_reach: 10.0      # 19 Dec. 15:32: ...from dashes along 10 camera heights of the seen edge (7 was too

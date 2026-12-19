@@ -246,6 +246,18 @@ def board_masks(bev_bgr: np.ndarray, valid: np.ndarray, bev, spec: dict):
     region = (lab_cc == keep).astype(np.uint8)
     ref = float(np.median(L[(region > 0) & board])) if ((region > 0) & board).any() else 128.0
     marker = (region > 0) & ~board & (L < ref - spec.get("line_dark", 40))
+    if spec.get("glare_dl", 0) > 0:
+        # glare (19 Dec.: under a lamp the black lines shine white in patches and vanish there): pixels
+        # much brighter than the board and nearly colourless are not board and not floor - unknown. A
+        # line that runs into such a patch is closed across it, so it is not cut in two
+        chroma = np.hypot(a - 128, b - 128)
+        glare = ok & (L > ref + spec["glare_dl"]) & (chroma < spec.get("glare_chroma", 18))
+        if glare.any():
+            kg = max(3, 2 * int(round(spec.get("glare_bridge", 0.6) * ppu / 2)) + 1)
+            closed = cv2.morphologyEx(marker.astype(np.uint8), cv2.MORPH_CLOSE,
+                                      cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kg, kg))) > 0
+            near_g = cv2.dilate(glare.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+            marker |= closed & near_g & (region > 0)
     if spec.get("edge_reach", 0) > 0:
         # a line along the board's own edge, with only a thin strip of board beyond it: the closing
         # above has nothing on its far side to close against, so the line is not "on the board" -
@@ -362,6 +374,11 @@ class Corridor:
         self.orient_walls = False         # each wall from its end nearest the car
         self.infer_min_len = 0.0          # a guessed edge at least this long, going away from the car
         self.flip_outside = False         # a lone edge the dashes call the other one: the car is outside the road
+        self.track_cross = False          # an edge line crossed keeps its role: the car is outside the road
+        self.cross_match = 0.5            # ...the same line: this close to where it was (camera heights)
+        self.cross_near = 2.6             # ...crossed only where it comes into view (its near end this close)
+        self.outside, self.outside_t = 0, 0   # -1: out over the left edge, +1: over the right edge
+        self._x_left = self._x_right = None
         self.infer_reach = 7.0            # ...from the dashes along this much of the seen edge's near part
         self.local_sides = 0.0            # which edge a line is: by the dashes beside its first metres
         self.keep_frames = keep_frames
@@ -487,7 +504,56 @@ class Corridor:
         right = self._pick(curves, +1, self.right, sides)
         if left is not None and right is not None and left is right:
             right = None
-        if self.flip_outside and sides is not None:
+        if self.track_cross:
+            # a solid edge line crossed (19 Dec. 23:33): the line the car followed as its left edge is now
+            # on its right - the car went over it, out of the road. It stays the road's LEFT edge (the road
+            # lies beyond it), whatever is on this side now: the strip between two roads looks just like
+            # a road (two solid lines), and the car drove up it as if it were one
+            pl, pr = self.left, self.right                    # where the edges were, moved with the car
+            # the same line (any line seen, picked as an edge or not) on the other side of the car now
+            crossed = None
+            if not self.outside:
+                for c in curves:
+                    # a line is crossed beside the car, where it comes into view - not one running across
+                    # the road ahead, whose near end slides from side to side as the car turns into it
+                    if c is None or len(c) < 3 or c[0, 1] > self.cross_near:
+                        continue
+                    if pl is not None and self.left_age <= 2 and _match(c, pl) < self.cross_match \
+                            and _x_near(c) > 0.1 and self._x_left is not None and self._x_left < 0:
+                        crossed = (-1, c)
+                    elif pr is not None and self.right_age <= 2 and _match(c, pr) < self.cross_match \
+                            and _x_near(c) < -0.1 and self._x_right is not None and self._x_right > 0:
+                        crossed = (1, c)
+            if crossed is not None:
+                if crossed[0] < 0:
+                    left, right = crossed[1], None
+                else:
+                    left, right = None, crossed[1]
+                self.outside, self.outside_t = crossed[0], 0
+            elif self.outside:
+                # still out: only the edge crossed counts (whatever else is seen lies off the road), found
+                # again among the lines seen by where it was; not seen, it is remembered
+                keep_ = pl if self.outside < 0 else pr
+                found = None
+                if keep_ is not None:
+                    for c in curves:
+                        if c is not None and len(c) >= 3 and _match(c, keep_) < self.cross_match:
+                            found = c
+                            break
+                if self.outside < 0:
+                    left, right = found, None
+                else:
+                    left, right = None, found
+                self.outside_t += 1
+                # back inside: the crossed edge on its own side of the car again (or out of sight too long)
+                ref = found if found is not None else keep_
+                back = ref is not None and (_x_near(ref) < -0.1 if self.outside < 0 else _x_near(ref) > 0.1)
+                if back or ref is None or self.outside_t > 3 * self.keep_frames:
+                    self.outside, self.outside_t = 0, 0
+        # where the edges were beside the car this frame (for telling a crossing next frame)
+        self._x_left = _x_near(left) if left is not None else None
+        self._x_right = _x_near(right) if right is not None else None
+        if self.flip_outside and sides is not None and not self.outside:
             # the dashes say which edge a line is: a "right" edge with the dashes beyond it, on its right,
             # is the road's left edge, and the car is outside the road (19 Dec. 22:42: off the board's
             # edge, the outer line on the car's right, the road beyond it - the road's middle was put on
@@ -519,7 +585,7 @@ class Corridor:
                 if age > self.keep_frames:
                     setattr(self, side, None)
         self.fake = False
-        if self.infer_after >= 0 and dashes:
+        if self.infer_after >= 0 and dashes and not self.outside:
             self._infer(dashes)
         if self.check_pair and dashes:
             # a wall (seen or remembered) that runs through two dashes is the dashed middle line
@@ -530,7 +596,7 @@ class Corridor:
                     d = np.min(np.linalg.norm(D[:, None, :] - np.asarray(w, float)[None, :, :2], axis=2), axis=1)
                     if int((d < 0.9).sum()) >= 2:
                         setattr(self, side, None)
-        if self.check_pair and self.left is not None and self.right is not None:
+        if self.check_pair and self.left is not None and self.right is not None and not self.outside:
             self._check_pair(dashes, sides, curves)
         # the road's width, where both walls are seen now
         if left is not None and right is not None:

@@ -210,6 +210,8 @@ class ControlParams:
     slow_turn_look: float = 3.0     # ...camera heights ahead: min_speed; less turn, proportionally faster
     slow_turn_from: float = 0.0     # ...from this many degrees on (less: a straight road, full speed)
     bend_commit: float = 0.0        # > 0: a bend of this many degrees seen ahead: never steer the other way
+    outside_return: bool = False    # out over an edge line: full lock back towards the road, slowly
+    hint_learn: bool = False        # the model's motion (for remembering the road unseen) scaled by the camera's measure
     slow_turn_wall_look: float = 0.0  # > 0: the edge lines' bend within this far counts for slowing too
     bend_coast: float = 0.0         # > 0: a sharp bend coming into view while fast: throttle off this long (s)
     bend_coast_pct: float = 0.0     # ...the throttle then (Speed %)
@@ -503,6 +505,9 @@ class Controller:
         self.u_hug = 0.0                  # ...how far out from the road's middle getting ready (u_hug_decide)
         self.u_lock_turned = 0.0          # ...degrees the lock has turned the car (by the model)
         self.bend_seen, self.bend_coast_t = False, 0.0   # slowing for a bend (bend_coast)
+        self.hint_scale = getattr(self, "hint_scale", 1.0)   # learned: camera's distance / model's (kept over resets)
+        self.turn_scale = getattr(self, "turn_scale", 1.0)   # ...and turn per distance
+        self._last_hint = None
         self.u_radius = 9.0               # radius of the bend's middle line, fitted (camera heights)
         self.u_outer_turn = None          # how much the outside edge line bends right in front of the car (deg)
         self.u_togo = 9.0                 # distance left to the bend: seen, then counted down as the car drives
@@ -1009,8 +1014,14 @@ class Controller:
         if self.p.speed_open_loop:                  # the throttle's speed, not the camera's (D63)
             v = self._v_of(self.speed) if self.speed > 0 else 0.0
         if v is None or dt <= 0 or self.escape is not None or self.speed < 0:
+            self._last_hint = None
             return None
         d = v * dt
+        self._last_hint = (d, d * self._kappa_of(self.wheel))     # the model's own, for calibrating it
+        if self.p.hint_learn:
+            # scaled by what the camera measured while it could (19 Dec. 23:44: the real car ran half the
+            # model's speed and turned 1.2 times its turn - the road remembered through a turn drifted)
+            return d * self.hint_scale, d * self.hint_scale * self._kappa_of(self.wheel) * self.turn_scale
         return d, d * self._kappa_of(self.wheel)
 
     def _road_ahead_ok(self, view, near_turn) -> bool:
@@ -1078,6 +1089,15 @@ class Controller:
         p = self.p
         cmd = Command()
         v_meas = self.meter.update(getattr(view, "moved", None) if view is not None else None, dt)
+        if p.hint_learn and view is not None and getattr(self, "_last_hint", None) is not None:
+            # the camera's measure of the last step (the dashes' motion) against the model's: learn the ratio
+            mv, tn = getattr(view, "moved", None), getattr(view, "turned", None)
+            d0, t0 = self._last_hint
+            if mv is not None and d0 > 0.02 and 0.01 < mv < 3.0 * d0:
+                self.hint_scale = float(np.clip(0.95 * self.hint_scale + 0.05 * (mv / d0), 0.3, 2.0))
+                if tn is not None and abs(t0) > 0.01 and np.sign(tn) == np.sign(t0):
+                    r_ = abs(tn) / (abs(t0) * max(mv / d0, 1e-3))
+                    self.turn_scale = float(np.clip(0.95 * self.turn_scale + 0.05 * r_, 0.5, 2.0))
         if p.speed_open_loop and self.speed > 0:
             # the camera's speed is not trusted on the real board: plan with the speed the throttle
             # gives (D61; with v_meas wrong the plan looked too short and missed the turn ahead)
@@ -1803,6 +1823,13 @@ class Controller:
         wheel_goal = float(np.clip(wheel_goal, 50.0 - p.wheel_limit, 50.0 + p.wheel_limit))
         if self.u_exit_t > 0 and p.u_exit_wheel > 0 and not self.u_dir:
             wheel_goal = float(np.clip(wheel_goal, 50.0 - p.u_exit_wheel, 50.0 + p.u_exit_wheel))
+        out_ = int(getattr(view, "outside", 0) or 0) if view is not None else 0
+        if p.outside_return and out_ and enabled and self.escape is None and not self.u_dir:
+            # out over an edge line (perception keeps it as the road's edge): back towards the road, slowly -
+            # never along the strip beyond it as if it were a road (19 Dec. 23:33, the fake-lane trap)
+            wheel_goal = 50.0 - out_ * min(p.wheel_limit, 50.0)
+            speed_goal = min(speed_goal, self._feedforward(p.min_speed, None)) if speed_goal > 0 else speed_goal
+            cmd.limit = "outside: back to the road"
         if self.bend_coast_t > 0:
             self.bend_coast_t -= dt
             if speed_goal > 0 and self.escape is None and not self.u_dir:

@@ -60,6 +60,15 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
         img_pts = _to_image(cam, view.center, out.shape)   # backup line (edges), if enabled
         if img_pts is not None and len(img_pts) >= 2:
             cv2.polylines(out, [img_pts.astype(np.int32)], False, YELLOW, thick, cv2.LINE_AA)
+    # the road's short map (19 Dec.): lines seen lately, out of view now or not, moved with the car - grey dots
+    lm = getattr(view, "line_map", None) if view is not None else None
+    if lm is not None and len(lm):
+        lm = np.asarray(lm, float)[:, :2]
+        lm = lm[(lm[:, 1] > 0.3)][::2]
+        img_pts = _to_image(cam, lm, out.shape) if len(lm) else None
+        if img_pts is not None:
+            for x, y in img_pts:
+                cv2.circle(out, (int(x), int(y)), max(1, thick // 2), (170, 170, 170), -1, cv2.LINE_AA)
     # the corridor (D67): its walls - the edge lines the car keeps away from - in red, its middle in yellow
     if view is not None and getattr(view, "walls", None):
         inf = getattr(view, "inferred", [])

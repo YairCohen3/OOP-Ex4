@@ -107,6 +107,7 @@ class Perception:
         self.corridor.orient_walls = bool(p.get("orient_walls", False))
         self.corridor.infer_min_len = float(p.get("infer_min_len", 0.0))
         self.corridor.flip_outside = bool(p.get("flip_outside", False))
+        self.corridor.track_cross = bool(p.get("track_cross", False))
         self.floor_arc = bool(p.get("floor_arc", False))             # D64
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
         self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at
@@ -441,6 +442,7 @@ class Perception:
             view.left_wall, view.right_wall = self.corridor.left, self.corridor.right
             view.corridor_width = self.corridor.width
             view.fake_lane = self.corridor.fake
+            view.outside = self.corridor.outside
             view.wall_fresh = (self.corridor.left_age == 0 and not self.corridor.left_inferred,
                                self.corridor.right_age == 0 and not self.corridor.right_inferred)
             view.inferred = [side for side in ("left", "right") if getattr(self.corridor, side + "_inferred", False)]
