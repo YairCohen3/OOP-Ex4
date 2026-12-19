@@ -106,6 +106,7 @@ class Perception:
         self.corridor.infer_reach = float(p.get("infer_reach", 7.0))
         self.corridor.orient_walls = bool(p.get("orient_walls", False))
         self.corridor.infer_min_len = float(p.get("infer_min_len", 0.0))
+        self.corridor.flip_outside = bool(p.get("flip_outside", False))
         self.floor_arc = bool(p.get("floor_arc", False))             # D64
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
         self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at

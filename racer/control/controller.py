@@ -216,6 +216,8 @@ class ControlParams:
     bend_coast_above: float = 2.0   # ..."fast": this many Speed % above min_speed's
     u_togo_keep: bool = False       # the outside line bending from its first point seen: keep counting down
     u_togo_scale: float = 1.0       # the distance counted down: the model's speed times this
+    u_hug_decide: bool = False      # getting ready: out only as far as the bend needs (its radius against the car's)
+    u_hug_extra: float = 0.3        # ...plus this (camera heights)
     u_exit_time: float = 0.0        # > 0: after the lock is let go, this long easing out: the road's middle
     u_exit_look: float = 1.5        # ...this far ahead (camera heights) followed, slowly (min_speed),
     u_exit_wheel: float = 30.0      # ...the wheel at most this far from straight (%)
@@ -498,6 +500,7 @@ class Controller:
         self.u_lock_phase = None          # the sharp turn's lock (u_lock): None, "prepare", "turn"
         self.u_lock_out = False           # ...the car went out over the turn's outer line while locked
         self.u_exit_t = 0.0               # ...easing out of it: time left (u_exit_time)
+        self.u_hug = 0.0                  # ...how far out from the road's middle getting ready (u_hug_decide)
         self.u_lock_turned = 0.0          # ...degrees the lock has turned the car (by the model)
         self.bend_seen, self.bend_coast_t = False, 0.0   # slowing for a bend (bend_coast)
         self.u_radius = 9.0               # radius of the bend's middle line, fitted (camera heights)
@@ -1312,8 +1315,23 @@ class Controller:
                         if ow is not None and len(ow) >= 2 and not far_:
                             ow = np.asarray(ow, float)[:, :2]
                             k_ = int(np.argmin(np.abs(ow[:, 1] - p.u_lock_look)))
+                            off_out = p.car_half_width + p.u_lock_margin     # from the outside edge line
+                            if p.u_hug_decide:
+                                # how far out does this bend need the car? (19 Dec. 22:42, Yair: hug the outside
+                                # only when it is needed.) From the road's middle the car turns round a bend whose
+                                # middle is u_radius round if its own circle is no wider; the difference is how far
+                                # out it must start - none for the right U-turns of the pink board, whose middle
+                                # (2.9 camera heights) is about the car's right circle (3.0)
+                                lane_ = getattr(view, "corridor_width", None) or p.default_lane_width
+                                lane_ = lane_ if 2.0 < lane_ < 6.0 else p.default_lane_width
+                                r_car_ = 1.0 / max(self._kplan["right" if d > 0 else "left"], 1e-6)
+                                need_ = r_car_ - self.u_radius + p.u_hug_extra
+                                slack_ = max(lane_ / 2 - p.car_half_width - p.u_lock_margin, 0.0)
+                                out_ = float(np.clip(need_, 0.0, slack_))
+                                self.u_hug = out_
+                                off_out = lane_ / 2 - out_           # the road's middle moved out by out_
                             if abs(ow[k_, 1] - p.u_lock_look) < 0.8:
-                                tgt = (ow[k_, 0] + d * (p.car_half_width + p.u_lock_margin), ow[k_, 1])
+                                tgt = (ow[k_, 0] + d * off_out, ow[k_, 1])
                                 kappa = float(np.clip(steer_pursuit(None, v_meas, p, tgt),
                                                       -self._kplan["left"], self._kplan["right"]))
                                 cmd.limit = "U-turn: getting ready"

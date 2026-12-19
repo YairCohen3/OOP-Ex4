@@ -14,7 +14,8 @@ car:                        # the real car: connected exactly as in the course's
   send_hz: 20                 # the current command is re-sent this often (heartbeat)
   video_timeout: 0.5          # seconds without a new frame: stop the car
   # packet bytes (starting point: 0x80 straight / stopped, 0x40 and 0xC0 full lock, 0x8A gentle forward)
-  steer_center: 0x73          # straight: car1, found by tools/car_compare.py straight (1 cm off over 71 cm)
+  steer_center: 0x78          # 19 Dec. 22:42: on the straights of five drives the steering held 52-58% (median 55)
+                              # to go straight - the car pulls left at 0x73 now. Was 0x73 (tools/car_compare.py straight)
   steer_left: 0x00            # Wheel 0%: full lock left. car1 (tools/car_compare.py): 0x00 turns a 30 cm circle, 0x40 only 47 cm
   steer_right: 0xD0           # Wheel 100%: full lock right. car1: 0xFF 20 cm, 0xC0 23 cm; full lock is reached by about 0xD0 (D58)
   throttle_stop: 0x80

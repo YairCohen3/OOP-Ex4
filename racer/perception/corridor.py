@@ -361,6 +361,7 @@ class Corridor:
         self.infer_after = -1             # the missing edge from the dashes (-1 off; see _infer)
         self.orient_walls = False         # each wall from its end nearest the car
         self.infer_min_len = 0.0          # a guessed edge at least this long, going away from the car
+        self.flip_outside = False         # a lone edge the dashes call the other one: the car is outside the road
         self.infer_reach = 7.0            # ...from the dashes along this much of the seen edge's near part
         self.local_sides = 0.0            # which edge a line is: by the dashes beside its first metres
         self.keep_frames = keep_frames
@@ -486,6 +487,16 @@ class Corridor:
         right = self._pick(curves, +1, self.right, sides)
         if left is not None and right is not None and left is right:
             right = None
+        if self.flip_outside and sides is not None:
+            # the dashes say which edge a line is: a "right" edge with the dashes beyond it, on its right,
+            # is the road's left edge, and the car is outside the road (19 Dec. 22:42: off the board's
+            # edge, the outer line on the car's right, the road beyond it - the road's middle was put on
+            # the car's side, on nothing)
+            lab = {id(c): k for c, k in zip(curves, sides)}
+            if right is not None and left is None and lab.get(id(right), 0) == -1:
+                left, right = right, None
+            elif left is not None and right is None and lab.get(id(left), 0) == 1:
+                left, right = None, left
         for side, new in (("left", left), ("right", right)):
             prev = getattr(self, side)
             if new is not None and prev is not None and len(prev) >= 3 and _match(new, prev) < 0.6:
