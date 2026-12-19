@@ -103,6 +103,7 @@ class Perception:
         self.corridor.keep_tracked = bool(p.get("keep_tracked", False))
         self.corridor.local_sides = float(p.get("local_sides", 0.0))
         self.corridor.infer_after = int(p.get("infer_edge", -1))
+        self.corridor.infer_reach = float(p.get("infer_reach", 7.0))
         self.floor_arc = bool(p.get("floor_arc", False))             # D64
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
         self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at

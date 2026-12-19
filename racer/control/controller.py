@@ -195,6 +195,11 @@ class ControlParams:
     u_prep_turn: float = 0.3        # ...getting ready without the outside edge in view: turn in at most this share
     u_lock_inner: float = 0.1       # ...let go early if the inner edge line comes this near the body
     u_lock_timeout: float = 12.0    # ...and never longer (s)
+    u_lock_release: str = "road"    # "road": let go only inside a road running straight on (_road_ahead_ok);
+                                    # "aligned": that only if the car went out over the turn's outer line
+                                    # (its turning circle too wide); else as soon as the road ahead runs
+                                    # straight on from the car, or bends against the turn (turned too far)
+    u_lock_over: float = 20.0       # ("aligned") the road ahead bends this many degrees against the turn: let go
     u_hold_near: float = 0.0        # deg: ...and only while the road 0.3-2.8 ahead runs at least this
                                     # far the U-turn's way from the car's heading (0 = off)
     u_hold_end: float = 0.0         # ...full lock until this many degrees (0 = u_angle)
@@ -471,6 +476,7 @@ class Controller:
         self.u_kmax = 0.0
         self.u_between = False
         self.u_lock_phase = None          # the sharp turn's lock (u_lock): None, "prepare", "turn"
+        self.u_lock_out = False           # ...the car went out over the turn's outer line while locked
         self.u_radius = 9.0               # radius of the bend's middle line, fitted (camera heights)
         self.u_outer_turn = None          # how much the outside edge line bends right in front of the car (deg)
         self.u_togo = 9.0                 # distance left to the bend: seen, then counted down as the car drives
@@ -1319,6 +1325,7 @@ class Controller:
                             r_car = 1.0 / max(self._kplan["right" if self.u_dir > 0 else "left"], 1e-6)
                             tight = self.u_radius <= p.u_lock_ratio * r_car
                             self.u_lock_phase, self.u_lock_t = ("turn" if tight else "follow"), 0.0
+                            self.u_lock_out = False
                     if self.u_lock_phase == "turn":
                         # full lock turns tighter than this road: the inner edge line comes up beside the
                         # car - the lock is let go and the usual steering goes on round (19 Dec.: on a
@@ -1331,7 +1338,26 @@ class Controller:
                                 self.u_lock_phase = "follow"
                     if self.u_lock_phase == "turn":
                         self.u_lock_t += dt
-                        done = self.u_lock_t >= p.u_lock_min and self._road_ahead_ok(view, near_turn)
+                        if p.u_lock_release == "aligned":
+                            # (19 Dec. 15:32, Yair: the lock is held until the car is back inside a road only
+                            # when it left the turning circle - went out over the outer line, the circle wider
+                            # than the bend; otherwise it is let go once the car points along the road: held
+                            # on, the car turned on past the leg's way, towards its inner line)
+                            ow_ = getattr(view, "left_wall" if self.u_dir > 0 else "right_wall", None)
+                            if ow_ is not None and len(ow_) >= 2:
+                                ow_ = np.asarray(ow_, float)[:, :2]
+                                near_o = ow_[(ow_[:, 1] > -0.3) & (ow_[:, 1] < 1.5)]
+                                if len(near_o) and float(np.max(self.u_dir * near_o[:, 0])) > -0.2 * p.car_half_width:
+                                    self.u_lock_out = True       # the outer line under the car: out of the circle
+                            if self.u_lock_out:
+                                done = self.u_lock_t >= p.u_lock_min and self._road_ahead_ok(view, near_turn)
+                            else:
+                                fresh_ = getattr(view, "wall_fresh", (False, False))
+                                seen_ = bool(fresh_[0] or fresh_[1]) and not getattr(view, "fake_lane", False)
+                                done = self.u_lock_t >= p.u_lock_min and seen_ and near_turn is not None \
+                                    and (abs(near_turn) < p.u_lock_straight or near_turn <= -p.u_lock_over)
+                        else:
+                            done = self.u_lock_t >= p.u_lock_min and self._road_ahead_ok(view, near_turn)
                         if done or self.u_lock_t > p.u_lock_timeout:
                             self.u_dir, self.u_since, self.u_lock_phase = 0, 0.0, None
                             self.u_phase, self.u_bend = "setup", 9.0
