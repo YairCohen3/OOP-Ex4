@@ -80,8 +80,15 @@ control:
 # D70: the video link as measured on car1 (tools/car_compare.py): 25.7 fps, 2% of frames lost, no stall over 150 ms
 sim_car: {max_steer_left_deg: 16.52, max_steer_right_deg: 24.28, speed_tau: 0.5, motor_brake: 1.0, max_speed: 27.6,
   min_speed_pct: 7.8, wheelbase: 1.375, rolling: 0.001, fps: 25.7, drop_rate: 0.02, freeze_rate: 0.005,
-  steer_trim_deg: 0.0, steer_trim_sd: 1.0, scrub: 0.0028, scrub_per_side: true, kinematic_below: 0.1, latency: 0.42, latency_jitter: 0.004,
+  steer_trim_deg: 0.0, steer_trim_sd: 1.0, scrub: 0.0028, scrub_per_side: true, kinematic_below: 0.1, latency: 0.42, latency_jitter: 0.004, gyro_gain: 0.0,
   throttle_map: [[10.0, 0.0], [11.5, 0.86], [12.5, 0.96], [13.5, 1.21], [15.3, 4.0], [16.5, 5.8], [20.0, 9.0], [30.0, 14.0]]}
+# 20 Dec. (simulator, loop cycle 5): gyro_gain 0.0 (was not set: half the runs drew a steering gyro of 0.005-0.03 s
+# from CarParams.random). The steering angles above come from the full-lock circles measured at 25% throttle
+# (runs/cars/car1.json: 20 cm right, 30 cm left), so whatever the real car's gyro does at that speed is already in
+# them - a simulated gyro on top counted it twice: at 25% the simulated circles were 21.3 / 33 cm (median of 12 cars)
+# and up to 27 / 39 with a gyro (e.g. the car of bench seed 3), against 20 / 30 measured; with 0: 19.8 / 32.3 (the
+# left a little wide from the drawn trims). A real gyro counter-steers less at our slower speeds, so 0 is still the
+# careful side
 # 20 Dec. (simulator, loop cycle 4): scrub_per_side true, scrub 0.002 -> 0.0028. The scrub was scaled by the
 # steering angle over the larger side's lock (24.3 right), so the left full lock (16.5) got 46% of it: full lock
 # at 13.5% drove 3.47 cm/s left and 2.98 right, against 2.5-2.7 tracked (19 Dec., top-down videos; straight 3.9).

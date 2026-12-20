@@ -60,6 +60,10 @@ control:
                          # Was 2.0: 18 Dec.: how far out each bend needs the car, worked out from the car's
   race_feas_margin: 0.3  # turning circle (10 cm right, 15 cm left) against the bend's radius -
   race_feas_lead: 2.5    # nothing where the circle fits, out by the difference where it does not.
+  # race_feas_margin: 1.0  # 20 Dec. (loop, cycle 5, simulator, 300 s, 6 runs): out to the outside for more bends,
+  # race_feas_lead: 4.0    # or from farther before them, against the exits at full lock in bends tighter than the
+                         # car's circle. Neither on: margin 1.0 28 exits against 21 (0 falls against 1, 0 of 6
+                         # passing either way); lead 4.0 23 exits and a fall on the real board (base: 0 there)
                          # In the simulator: the fewest exits of all versions (2 in 6 runs, both
                          # in one run on the pink board; none on the random boards)
   race_aim: 0.9          # 18 Dec.: the plan may use 90% of the car's turn before it swings out
