@@ -118,6 +118,9 @@ control:
   u_cross: true          # 18 Dec.: in a U-turn only, its outer edge line may be crossed (never the
                          # board's border); the car keeps turning the U-turn's way until it is
                          # round and back between the lines
+  # servo_lock_left: 17   # 20 Dec. (loop, cycle 6, simulator with the measured left servo curve, 300 s, 6 runs): the
+                         # Wheel % sent mapped so the left lock is full at 17 (as car1 measured). Not on: 28 exits
+                         # against 37 but 8 laps against 14, 734 s off the road against 837, 0 of 6 passing either way
   line_escape: false     # 20 Dec. (loop, cycle 4, 300 s runs): on (three-point turns) 19 exits in 6 runs against 16,
                          # 1 fall in both, 0 of 6 passing either way; with reverse_escape too 22 - not on here (the web
                          # app's "Back up at turns it can't make" sets it for each drive anyway)
@@ -158,5 +161,14 @@ perception:
                              # truth better on the generated board (3 ahead p90 0.25 both, 1.5 ahead median 0.43 ->
                              # 0.38) but worse on real_pink seed 2 (3 ahead p90 0.38 -> 0.73, wrong road 0 -> 0.06;
                              # 25: 0.83, 0.08) - a closer wrong line wins the lower percentile
+  # board_specks: 10      # 20 Dec. (loop, cycle 6): board-colored specks under 10 pixels are not the board (a dark wood
+                         # floor's grain was taken for lines along the border; bench real_pink_r+68 seed 3 at 28.3 s).
+                         # Not on: against the simulator's truth fewer wrong roads with the car on the middle (real_pink
+                         # 3 ahead 0.045 -> 0.034, 0.014 -> 0.001) but more with it weaving over the edge lines (real_pink
+                         # seed 2: 0.008 -> 0.075 - a false "crossed the edge" latch); bench 24 exits against 37 but 7
+                         # laps against 14, as long off the road (876 s against 837), 0 of 6 passing either way.
+                         # Also tried, off: board marker_mix_tol 10 (the marker's color between black and the board's:
+                         # the generated boards' ink reads a little green, has 0.97 -> 0.37 on one) and flip_reach 6
+                         # (a lone line ahead labelled by the dashes 6 along it: wrong_d 0 -> 0.006)
   lane_switch: 0         # 18 Dec.: it stopped the car on a plain straight ("the line jumped
                          # sideways") - it watches the dashes, which the edge-line road no longer uses

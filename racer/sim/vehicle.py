@@ -56,6 +56,13 @@ class VehicleParams:
     steer_play_deg: float = 0.5      # backlash in the linkage
     steer_trim_deg: float = 0.0      # straight-ahead error: + pulls right
     gyro_gain: float = 0.0           # s: counter-steer per yaw rate (0 = gyro off)
+    # 20 Dec. 2026 (loop, cycle 6): the Wheel % at which each side reaches its full lock (0 / 100 = linear over the
+    # whole range, as before). The real servo is not linear on the left: car1 (runs/cars/car1.json) turned a 47 cm
+    # circle at byte 0x40 and 30 cm at 0x00 - 64% of the full curvature at 44% of the bytes from straight (0x73
+    # then), i.e. full lock about 80 bytes from straight; with config.yaml (0x00 at Wheel 0, straight 0x78) that is
+    # Wheel ~17%. Right: 0xC0 23 cm against 20 at 0xFF (87%), full by ~0xD0 = Wheel 100 - linear, as before
+    steer_lock_wheel_left: float = 0.0
+    steer_lock_wheel_right: float = 100.0
     # tyres
     mu: float = 0.7                  # grip (tyre on that surface)
     stiffness_front: float = 9.0     # cornering stiffness / axle load, per radian
@@ -118,7 +125,10 @@ class Vehicle:
     # -------------------------------------------------------------- inputs
     def _steer_target(self, wheel_pct: float) -> float:
         p = self.p
-        frac = (wheel_pct - 50.0) / 50.0
+        if wheel_pct >= 50.0:
+            frac = min(1.0, (wheel_pct - 50.0) / max(p.steer_lock_wheel_right - 50.0, 1e-6))
+        else:
+            frac = -min(1.0, (50.0 - wheel_pct) / max(50.0 - p.steer_lock_wheel_left, 1e-6))
         side = p.max_steer_right_deg if frac >= 0 else p.max_steer_left_deg
         deg = frac * side + p.steer_trim_deg
         return math.radians(deg) - p.gyro_gain * self.r

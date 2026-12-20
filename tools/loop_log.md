@@ -201,3 +201,62 @@ the outer line), then a fix for the strip beyond the outer line / the board's bo
 
 Margin 1.0 got more laps and no fall but clearly more exits; lead 4.0 a fall on the real board. **Nothing adopted**
 (noted in boards/pink_race.yaml).
+
+## 2026-12-20 21:10 (cycle 6)
+
+**1. Simulator realism - the left steering is not linear.** New `steer_lock_wheel_left` / `steer_lock_wheel_right` in
+the vehicle (and sim_car; default 0 / 100 = linear, as before): the Wheel % at which each side reaches its full lock.
+`trained/our_car.yaml` sim_car `steer_lock_wheel_left: 17`. Data: car1 (`runs/cars/car1.json`) turned a 47 cm circle at
+byte 0x40 and 30 cm at 0x00 - 64% of the full left curvature at 44% of the bytes from straight (0x73 then), i.e. full
+lock ~80 bytes from straight = Wheel ~17 with config.yaml (0x00 at Wheel 0, straight 0x78). Simulated circle at the
+Wheel of 0x40, 25% throttle: 48 cm (was 75 with the linear servo); right side checked linear (0xC0: 23 cm, as
+measured). So the real car turns ~1.5x more at a part-left Wheel than the simulator did. **Kept.**
+`tools/sim_perception.py`'s ideal driver keeps a linear servo (the measure unchanged).
+
+**2. Baseline, 300 s** (new sim; `BOARD=pink_race TRACKS=real_pink_r+68,col:pink:rand:1_cw`, seeds 1,3,4,
+u_lock_count_scale 0.83): **0 of 6 pass**. Exits 37 [1,7,2,2,15,10], 0 falls, laps [0,1,0,1,7,5] (14; cycle 5: 7),
+837 s off the road in all (exits mostly 7-26 s long; rp1 and col1 end stuck for ~250 s).
+
+Exit classification (tools/sim_exit_frames.py, overlay + trace against the truth):
+- PERCEPTION, the floor taken for lines: rp3 @28.3 - a dark wood floor (L 80 against the board's 122) beside the
+  board; ~2% of its grain passes as pink in 2-5 pixel specks, the board's closing bridged them into the board's
+  region and the grain inside it became marker lines along the border; the corridor and the road's middle were put
+  on the floor and the car steered off the board into it (14 s out).
+- PERCEPTION, outer line ahead taken for the right wall: col1 @52.4 - in a right bend, heading out, the left (outer)
+  edge line ahead started 1.0 right of the car; only one dash within local_sides (3) of its near end, so no label; it
+  stayed the RIGHT wall, the middle was put half a road to its left, beyond it, and the car stayed out 247 s.
+- DRIVING, cannot make the radius: col1 @23.7, col4 @22.8, col3 @42.5, rp4 @57.8 - full right lock 3-5 s from the
+  middle, drifting out ~0.1 road widths/s, perception within 0.1-0.2 of the truth 3 ahead.
+- DRIVING, recovery: rp1 @38.0 - after 3 s of full right lock, "fear" swung the wheel to 21 (now really full left
+  lock), the road went out of view and "recovering" held Wheel 21 for 3 s, the car facing the board's border (stuck).
+  rp4 @37.2: a slow drift out at Wheel 51.
+
+**3. Fixes.** Perception (all new, default off), `python tools/sim_perception.py real_pink,col:pink:rand:1_cw 1,2 40`
+(and `WEAVE=0.65`: the ideal driver over the edge lines):
+
+| | has | wrong3 per run (rp1, rp2, col1, col2) | wrong_d total | d15 med/p90 | d30 med/p90 | WEAVE 0.65: wrong_d rp1 / rp2 |
+|---|---|---|---|---|---|---|
+| base | 0.975 | 0.045 0.014 0 0 | 0 | 0.252 / 0.410 | 0.079 / 0.219 | 0.032 / 0.008 |
+| board marker_mix_tol 10 | 0.810 | 0.005 0.001 0 0 | 0 | 0.285 / 0.525 | 0.111 / 0.389 | - |
+| flip_reach 6 | 0.975 | 0.059 0.026 0 0 | 0.006 | 0.248 / 0.408 | 0.079 / 0.221 | - |
+| board_specks 10 | 0.975 | 0.034 0.001 0 0 | 0 | 0.264 / 0.409 | 0.077 / 0.218 | 0.032 / 0.075 |
+
+marker_mix_tol (the marker's color must lie between black and the board's): the generated boards' ink reads slightly
+green (a 122) and was dropped (has 0.37 on col seed 2). flip_reach (a lone line ahead labelled by the dashes 6 along
+it, all on one side): more wrong roads. board_specks (board pieces under 10 px dropped; an opening 3 x 3 did the same):
+better with the car on the middle, but weaving it gave real_pink seed 2 a false "crossed the edge" latch (track_cross
+held outside -1 with the right edge line taken for the crossed left one, the car inside the road): 0.008 -> 0.075.
+Driving: `servo_lock_left` (controller; default 0 = off): the Wheel % sent mapped so that the left lock is full at 17,
+the controller's own model stays linear. Bench, same seeds, 300 s (base not re-run: deterministic, defaults unchanged):
+
+| variant | passing | exits | falls | laps | off the road |
+|---|---|---|---|---|---|
+| base | 0/6 | 37 [1,7,2,2,15,10] | 0 | 14 [0,1,0,1,7,5] | 837 s |
+| board_specks 10 | 0/6 | 24 [1,5,2,2,8,6] | 0 | 7 [0,1,0,1,3,2] | 876 s |
+| servo_lock_left 17 | 0/6 | 28 [2,1,2,9,4,10] | 0 | 8 [0,0,0,4,1,3] | 734 s |
+
+board_specks removed the rp3 @28.3 exit (first exit 48.1 s) but the count fell mostly because exits got longer (col3
+ends 136 s out): as long off the road, half the laps, and the weaving regression - **not on**. servo_lock_left: fewer
+exits and less time out but half the laps - **not on**. **Nothing adopted** (noted in boards/pink_race.yaml).
+Next: the false track_cross latch (perception) and the long exits (outside_return brings the car back in 7-26 s,
+the bar is 1.5 s).

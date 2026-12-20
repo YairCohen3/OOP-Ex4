@@ -87,6 +87,10 @@ class Perception:
         self.corridor_threshold = float(p.get("corridor_threshold", 10.0))
         self.corridor_board = float(p.get("corridor_board", 30.0))    # Lab distance from the board's color
         self.board_spec = p.get("board")                              # D68: a known board (boards/*.yaml)
+        if self.board_spec and "board_specks" in p:
+            # 20 Dec. 2026 (loop, cycle 6): board_specks may also be set beside the board's spec (a driving style's
+            # board file replaces the whole perception.board block, so it cannot add one key to it)
+            self.board_spec = {**self.board_spec, "board_specks": int(p["board_specks"])}
         self.board_ref = None                                         # ...its color, when learned
         self._color_board = bool(self.board_spec) and self.board_spec.get("kind") == "color"   # D70
         # D71: every edge-line point seen in the last map_keep frames, moved with the car - in a
@@ -118,6 +122,7 @@ class Perception:
         self.corridor.infer_min_len = float(p.get("infer_min_len", 0.0))
         self.corridor.flip_outside = bool(p.get("flip_outside", False))
         self.corridor.track_cross = bool(p.get("track_cross", False))
+        self.corridor.flip_reach = float(p.get("flip_reach", 0.0))   # 20 Dec. 2026 (loop, cycle 6): see Corridor.update
         self.floor_arc = bool(p.get("floor_arc", False))             # D64
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
         self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at

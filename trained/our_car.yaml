@@ -81,7 +81,13 @@ control:
 sim_car: {max_steer_left_deg: 16.52, max_steer_right_deg: 24.28, speed_tau: 0.5, motor_brake: 1.0, max_speed: 27.6,
   min_speed_pct: 7.8, wheelbase: 1.375, rolling: 0.001, fps: 25.7, drop_rate: 0.02, freeze_rate: 0.005,
   steer_trim_deg: 0.0, steer_trim_sd: 1.0, scrub: 0.0028, scrub_per_side: true, kinematic_below: 0.1, latency: 0.42, latency_jitter: 0.004, gyro_gain: 0.0,
+  steer_lock_wheel_left: 17.0,
   throttle_map: [[10.0, 0.0], [11.5, 0.86], [12.5, 0.96], [13.5, 1.21], [15.3, 4.0], [16.5, 5.8], [20.0, 9.0], [30.0, 14.0]]}
+# 20 Dec. (simulator, loop cycle 6): steer_lock_wheel_left 17 (was linear to Wheel 0). car1 (runs/cars/car1.json)
+# turned a 47 cm circle at byte 0x40 and 30 cm at 0x00: 64% of the full left curvature at 44% of the bytes from
+# straight (0x73 then) - full lock ~80 bytes from straight, which with config.yaml (Wheel 0 = 0x00, straight 0x78)
+# is Wheel ~17%. So the real car turns ~1.5x more than the simulator's linear servo at a part-left Wheel (25%:
+# 12.4 degrees, not 8.3). Right: 0xC0 23 cm, 0xFF 20 cm (87%), full by ~0xD0 = Wheel 100 - linear, unchanged
 # 20 Dec. (simulator, loop cycle 5): gyro_gain 0.0 (was not set: half the runs drew a steering gyro of 0.005-0.03 s
 # from CarParams.random). The steering angles above come from the full-lock circles measured at 25% throttle
 # (runs/cars/car1.json: 20 cm right, 30 cm left), so whatever the real car's gyro does at that speed is already in

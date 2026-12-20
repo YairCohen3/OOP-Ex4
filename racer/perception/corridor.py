@@ -228,6 +228,21 @@ def board_masks(bev_bgr: np.ndarray, valid: np.ndarray, bev, spec: dict):
         c = spec.get("chroma", 14)
         board = (L >= spec.get("white_l", 150)) & (np.abs(a - 128) <= c) & (np.abs(b - 128) <= c)
     board &= ok
+    if spec.get("board_specks", 0) > 0:
+        # 20 Dec. 2026 (loop, cycle 6; default off): board-colored specks smaller than this (pixels of the bird's-eye
+        # view) are not the board. On a dark wood floor (simulator: L 80, a 138-141, b 141-143 against the board's
+        # 122 / 164 / 125) ~2% of the grain's pixels pass as pink, in specks of 2-5 pixels; the closing below
+        # bridged them into the board's region, the grain inside it was taken for marker lines along the border,
+        # and the road's middle was put on the floor (bench real_pink_r+68 seed 3 at 28.3 s: the car steered off
+        # the board into it). Only pieces smaller than this go: the board itself, and a thin strip of it beyond an
+        # edge line, are long pieces. (Measured, tools/sim_perception.py: wrong roads fewer with the car on the
+        # middle, but more with it weaving over the edge lines - real_pink seed 2, the outer line beside a dark
+        # wood floor: 0.075 of frames against 0.008. An opening 3 x 3 instead did the same)
+        b8 = board.astype(np.uint8)
+        n_s, lab_s, st_s, _ = cv2.connectedComponentsWithStats(b8, connectivity=8)
+        keep_s = st_s[:, cv2.CC_STAT_AREA] >= int(spec["board_specks"])
+        keep_s[0] = False
+        board = keep_s[lab_s]
     ppu = bev.px_per_unit
     k = max(3, int(round(spec.get("fill", 0.45) * ppu)) | 1)
     region = cv2.morphologyEx(board.astype(np.uint8), cv2.MORPH_CLOSE,
@@ -275,6 +290,25 @@ def board_masks(bev_bgr: np.ndarray, valid: np.ndarray, bev, spec: dict):
         bh = cv2.morphologyEx(L.astype(np.uint8), cv2.MORPH_BLACKHAT,
                               cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kk, kk)))
         marker |= (region > 0) & (bh > spec["line_local"])
+    if spec.get("marker_mix_tol", 0) > 0 and marker.any():
+        # 20 Dec. 2026 (loop, cycle 6; default off): the marker is black ink on the board, so its color lies
+        # between black (a, b = 128) and the board's own color - blurred, a line is a mix of the two. A dark
+        # floor is not: in the simulator a dark wood floor (L 80 against the board's 122, a 138-141, b 141-143)
+        # passed the darkness test, the closing above took patches of it into the board's region, and its
+        # grain came out as lines along the board's border - the road's middle was put on the floor and the
+        # car steered off the board into it (bench real_pink_r+68 seed 3 at 28.3 s, 14 s out). Real lines on
+        # the pink board (tracks/photos/pink.jpg) lie within 4.5 of that mix (99%); the dark wood 15 off it
+        sel = (region > 0) & board
+        if sel.sum() >= 50:
+            ra, rb = float(np.median(a[sel])), float(np.median(b[sel]))
+            u = np.array([ra - 128.0, rb - 128.0])
+            n_u = float(np.hypot(*u))
+            if n_u > 4.0:                           # a colorless board (white): every dark is a mix of it
+                u /= n_u
+                qa, qb = a.astype(np.float32) - 128.0, b.astype(np.float32) - 128.0
+                t = np.clip(qa * u[0] + qb * u[1], 0.0, n_u)
+                perp = np.hypot(qa - t * u[0], qb - t * u[1])
+                marker &= perp <= float(spec["marker_mix_tol"])
     # the border: board pixels next to seen pixels that are not board
     # (only well inside the picture: at the edge of the seen area the board's mask is cut, not ended)
     inner = cv2.erode(ok.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
@@ -383,6 +417,7 @@ class Corridor:
         self.infer_min_len = 0.0          # a guessed edge at least this long, going away from the car
         self.flip_outside = False         # a lone edge the dashes call the other one: the car is outside the road
         self.track_cross = False          # an edge line crossed keeps its role: the car is outside the road
+        self.flip_reach = 0.0             # 20 Dec. 2026 (loop, cycle 6): a lone line ahead labelled by the dashes this far along it (0 off)
         self.cross_match = 0.5            # ...the same line: this close to where it was (camera heights)
         self.cross_near = 2.6             # ...crossed only where it comes into view (its near end this close)
         self.outside, self.outside_t = 0, 0   # -1: out over the left edge, +1: over the right edge
@@ -436,6 +471,31 @@ class Corridor:
             left = (cross > 0).sum()
             out.append(-1 if right >= 2 * max(left, 1) else (1 if left >= 2 * max(right, 1) else 0))
         return out
+
+    def _far_side(self, c, dashes) -> int:
+        """20 Dec. 2026 (loop, cycle 6): which edge a line is by the dashes beside its first flip_reach camera
+        heights (see update): -1 left edge (all of them on its right), +1 right edge, 0 unsure or mixed."""
+        D = np.array([[b.cx, b.cy] for b in dashes], float)
+        c = np.asarray(c, float)[:, :2]
+        if len(D) < 2 or len(c) < 3:
+            return 0
+        lane = self.width or self.default_width
+        d = np.linalg.norm(D[:, None, :] - c[None, :, :], axis=2)
+        j = np.argmin(d, axis=1)
+        dj = d[np.arange(len(D)), j]
+        arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))])
+        near = (dj < 0.8 * lane) & (dj > 0.15 * lane) & (arc[j] < self.flip_reach) & (j > 0) & (j < len(c) - 1)
+        if near.sum() < 2:
+            return 0
+        jj = j[near]
+        t = c[jj + 1] - c[jj - 1]
+        r = D[near] - c[jj]
+        cross = t[:, 0] * r[:, 1] - t[:, 1] * r[:, 0]
+        if (cross < 0).all():
+            return -1
+        if (cross > 0).all():
+            return 1
+        return 0
 
     def _pick(self, curves, side: int, prev, sides=None):
         """The wall on one side (-1 left, +1 right): the nearest curve on that side, or the one
@@ -571,6 +631,22 @@ class Corridor:
                 left, right = right, None
             elif left is not None and right is None and lab.get(id(left), 0) == 1:
                 left, right = None, left
+            if self.flip_reach > 0 and dashes and (left is None) != (right is None):
+                # 20 Dec. 2026 (loop, cycle 6; default off): a lone line that starts ahead of the car (not
+                # beside it) with no dashes beside its first local_sides metres - the outer line of a bend
+                # seen across the car's way. Bench col:pink:rand:1_cw seed 1 at 52.4 s: the car in a right
+                # bend, heading out; the left (outer) edge line ahead ran from 1.0 right of the car to the
+                # right, the dashes on its right/near side, 1.8 and 3.6 along it - one within 3, so no label;
+                # the line stayed the RIGHT wall, the middle was put half a road to its left, beyond it, and
+                # the car drove out there and stayed out for 247 s. Here the dashes along flip_reach of the
+                # line decide, only if every one of them (2 or more) is on the same side
+                w = right if right is not None else left
+                if lab.get(id(w), 0) == 0 and len(w) >= 3 and w[0, 1] > 1.5:
+                    k = self._far_side(w, dashes)
+                    if right is not None and k == -1:
+                        left, right = right, None
+                    elif left is not None and k == 1:
+                        left, right = None, left
         for side, new in (("left", left), ("right", right)):
             prev = getattr(self, side)
             if new is not None and prev is not None and len(prev) >= 3 and _match(new, prev) < 0.6:

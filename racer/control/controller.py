@@ -284,6 +284,13 @@ class ControlParams:
     mpc_n: int = 11                 # MPC: steering choices per step (D61: finer steps, less twitching)
     lock_boost: float = 0.0         # Speed % added at full lock (from 30% of the wheel on), against drag
     wheel_deadband: float = 0.0     # Wheel % changes smaller than this are not made (0 = off)
+    # 20 Dec. 2026 (loop, cycle 6): the Wheel % at which the car's servo reaches full lock on each side (0 / 100 =
+    # off: the angle taken as linear in Wheel %, as before). car1 (runs/cars/car1.json): 0x40 turned a 47 cm circle
+    # against 30 at 0x00 - the left lock is full by ~Wheel 17 (trained/our_car.yaml sim_car). Everything inside
+    # the controller stays in the linear Wheel % (its curvature model, the motion hint, the latency replay); only
+    # the Wheel % sent is mapped, so that what the controller plans is what the car turns. Full lock is still 0/100
+    servo_lock_left: float = 0.0
+    servo_lock_right: float = 100.0
     wheel_tau: float = 0.0          # s: smooth the steering goal (D61: 0 = off)
     slow_by_wheel: bool = False     # also slow down as the steering turns: in a turn, min_speed (D60)
     fixed_speed_pct: float = 0.0    # > 0: drive at this Speed % throughout, no speed regulator (D59: first real drives)
@@ -1890,6 +1897,12 @@ class Controller:
             self.brake_left = p.brake_time
         self._was_stopped = self.floor_stopped
         cmd.wheel = float(np.clip(round(self.wheel, 1), 0, 100))
+        wheel_lin = cmd.wheel                      # the controller's own (linear) Wheel %, for its history
+        if p.servo_lock_left > 0 and cmd.wheel < 50.0:
+            # 20 Dec. 2026 (loop, cycle 6): see servo_lock_left
+            cmd.wheel = 0.0 if cmd.wheel <= 0.5 else round(50.0 - (50.0 - cmd.wheel) * (50.0 - p.servo_lock_left) / 50.0, 1)
+        elif p.servo_lock_right < 100 and cmd.wheel > 50.0:
+            cmd.wheel = 100.0 if cmd.wheel >= 99.5 else round(50.0 + (cmd.wheel - 50.0) * (p.servo_lock_right - 50.0) / 50.0, 1)
         cmd.speed = float(np.clip(round(self.speed, 1), -100, 100))     # < 0: backward (D56)
         if self.brake_left > 0:
             self.brake_left -= dt
@@ -1908,6 +1921,6 @@ class Controller:
             self.v_est += (self._v_of(cmd.speed) - self.v_est) * min(1.0, dt / max(p.motor_tau, 1e-3))
         else:
             self.v_est += (0.0 - self.v_est) * min(1.0, dt / max(p.motor_tau, 1e-3))
-        self.wheel_history.append(cmd.wheel)
+        self.wheel_history.append(wheel_lin)
         self.speed_history.append(cmd.speed)
         return cmd

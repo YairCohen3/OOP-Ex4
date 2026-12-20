@@ -57,6 +57,8 @@ class CarParams:
     steer_play_deg: float = 0.5
     steer_trim_deg: float = 0.0
     gyro_gain: float = 0.0
+    steer_lock_wheel_left: float = 0.0     # 20 Dec. 2026 (loop, cycle 6): Wheel % of full left lock (see vehicle)
+    steer_lock_wheel_right: float = 100.0  # ...and of full right lock (0 / 100: linear, as before)
     motor_brake: float = 0.3
     rolling: float = 0.05
     scrub: float = 0.0              # extra resistance at full lock, share of the weight (see vehicle)
@@ -85,7 +87,8 @@ class CarParams:
             cg_to_rear=self.cg_share_rear * L, max_steer_left_deg=self.max_steer_left_deg,
             max_steer_right_deg=self.max_steer_right_deg, steer_rate_dps=self.steer_rate_dps,
             steer_tau=self.steer_tau, steer_play_deg=self.steer_play_deg, steer_trim_deg=self.steer_trim_deg,
-            gyro_gain=self.gyro_gain, mu=self.mu, stiffness_front=self.stiffness_front,
+            gyro_gain=self.gyro_gain, steer_lock_wheel_left=self.steer_lock_wheel_left,
+            steer_lock_wheel_right=self.steer_lock_wheel_right, mu=self.mu, stiffness_front=self.stiffness_front,
             stiffness_rear=self.stiffness_rear, top_speed=self.max_speed * M_PER_UNIT,
             accel_time=self.speed_tau, dead_zone=self.min_speed_pct / 100.0, motor_brake=self.motor_brake,
             reverse_share=self.reverse_share,

@@ -65,6 +65,9 @@ def run(track_name, seed, seconds, per_over):
     rng = np.random.default_rng(seed + 7)
     car, fx = draw_car(sim_cfg, rng), Effects.random(rng)
     car.max_steer_left_deg = car.max_steer_right_deg = 40.0      # the ideal driver's car turns sharply
+    # 20 Dec. 2026 (loop, cycle 6): ...with a linear servo (the measured car's left lock at Wheel 17%, see
+    # trained/our_car.yaml, would change the ideal driver's path - and this measure - for nothing)
+    car.steer_lock_wheel_left, car.steer_lock_wheel_right = 0.0, 100.0
     sim = Simulator(cs.get_track(track_name), cam, car, fx, fps=sim_cfg.get("fps"), seed=seed,
                     camera_error=(float(rng.normal(0, 0.5)), float(rng.normal(0, 0.5))))
     per = Perception(cam, cfg["perception"])
