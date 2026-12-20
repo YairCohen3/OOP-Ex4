@@ -107,6 +107,8 @@ class Perception:
         self.corridor.orient_walls = bool(p.get("orient_walls", False))
         self.odo_margin = float(p.get("odo_margin", 0.15))
         self.corridor.mid_extend_only = bool(p.get("mid_extend_only", False))
+        self.corridor.width_interior = bool(p.get("width_interior", False))   # 20 Dec. (loop): see Corridor.update
+        self.width_from_dashes = bool(p.get("width_from_dashes", True))       # 20 Dec. (loop): off = width from the two walls only
         self.corridor.infer_min_len = float(p.get("infer_min_len", 0.0))
         self.corridor.flip_outside = bool(p.get("flip_outside", False))
         self.corridor.track_cross = bool(p.get("track_cross", False))
@@ -448,9 +450,14 @@ class Perception:
             # the dashed line helps where only one wall is seen: it lies half a road from it
             fresh = [w for w, age in ((left, self.corridor.left_age), (right, self.corridor.right_age)) if age == 0 and w is not None
                      and not getattr(self.corridor, ("left" if w is left else "right") + "_inferred", False)]
-            if len(fresh) == 1 and len(view.dashes) >= 3 and seen is not None:
-                d = np.min(np.linalg.norm(seen[:, None, :] - fresh[0][None, :, :], axis=2), axis=1)
-                half = float(np.median(d))
+            if self.width_from_dashes and len(fresh) == 1 and len(view.dashes) >= 3 and seen is not None:
+                dist = np.linalg.norm(seen[:, None, :] - fresh[0][None, :, :], axis=2)
+                d = np.min(dist, axis=1)
+                if self.corridor.width_interior:
+                    # 20 Dec. (loop): as for two walls - only dashes beside the wall, not beyond its ends
+                    j = np.argmin(dist, axis=1)
+                    d = d[(j > 0) & (j < len(fresh[0]) - 1)]
+                half = float(np.median(d)) if len(d) >= 2 else 0.0
                 if 1.0 < half < 3.0:
                     w = 2 * half
                     self.corridor.width = w if self.corridor.width is None else 0.95 * self.corridor.width + 0.05 * w

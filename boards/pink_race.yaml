@@ -137,5 +137,9 @@ perception:
                          # dashes are on - the car drove outside the outer line, taking it for the
                          # right edge (the dashes were on its right: it was the left edge)
   corridor_only: true
+  # width_interior: true     # 20 Dec. (loop): the road's width only where the other wall goes on past, and not
+  # width_from_dashes: false # from the dashes - road middle 1.5 ahead against the simulator's truth: median error
+                             # 0.39 -> 0.09, p90 0.71 -> 0.60 (has 0.97, wrong road the same). Not on: driving in the
+                             # simulator 11 exits in 6 runs against 10, slower (0.45 laps/min against 0.70)
   lane_switch: 0         # 18 Dec.: it stopped the car on a plain straight ("the line jumped
                          # sideways") - it watches the dashes, which the edge-line road no longer uses

@@ -373,6 +373,7 @@ class Corridor:
         self.infer_after = -1             # the missing edge from the dashes (-1 off; see _infer)
         self.orient_walls = False         # each wall from its end nearest the car
         self.mid_extend_only = False      # the second wall's middle only beyond the first one's ends
+        self.width_interior = False       # the road's width only where the other wall goes on past (see update)
         self.infer_min_len = 0.0          # a guessed edge at least this long, going away from the car
         self.flip_outside = False         # a lone edge the dashes call the other one: the car is outside the road
         self.track_cross = False          # an edge line crossed keeps its role: the car is outside the road
@@ -603,7 +604,18 @@ class Corridor:
         if left is not None and right is not None:
             near = left[left[:, 1] < 5.0]
             if len(near) >= 4:
-                w = float(np.median(np.min(np.linalg.norm(near[:, None, :] - right[None, :, :], axis=2), axis=1)))
+                dist = np.linalg.norm(near[:, None, :] - right[None, :, :], axis=2)
+                dmin = np.min(dist, axis=1)
+                if self.width_interior:
+                    # 20 Dec. (loop, simulator against the truth): only left points whose nearest right point
+                    # lies inside the right wall, not at one of its ends - where the right wall ends sooner
+                    # (in a bend, out of the picture) the nearest point is its end, farther than the road is
+                    # wide, and the width came out 0.3-1.3 too big (4.1-4.9 for 3.1-3.5); a lone wall moved
+                    # inward by half that put the road's middle near the car to the inside of the bend
+                    j = np.argmin(dist, axis=1)
+                    inner = (j > 0) & (j < len(right) - 1)
+                    dmin = dmin[inner] if inner.sum() >= 4 else np.zeros(0)
+                w = float(np.median(dmin)) if len(dmin) else 0.0
                 if 2.0 < w < 6.0:
                     self.width = w if self.width is None else 0.9 * self.width + 0.1 * w
         return self.left, self.right
