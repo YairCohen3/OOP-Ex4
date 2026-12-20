@@ -149,6 +149,12 @@ class CarParams:
                 v = max(0.0, v + rng.uniform(-0.5, 0.5))
             elif k == "scrub":
                 v *= rng.uniform(0.7, 1.3)
+            elif k == "latency_jitter":
+                # 20 Dec. (loop, cycle 3): measured (runs/cars/car*.json: longest frame gap 73-84 ms over
+                # 10 s), so only a small spread around it, not the 0.005-0.04 s drawn for an unknown link.
+                # x0.5-1.5 from the value random() already drew (uniform 0.005-0.04): no new draw, so every
+                # seed keeps its light and camera effects as before (they are drawn from the same rng after)
+                v = max(0.0, v * (0.5 + (c.latency_jitter - 0.005) / 0.035))
             elif k == "steer_trim_deg":
                 # 20 Dec. (loop, cycle 2): the spread is a parameter, steer_trim_sd in the measured block
                 # (default 0.3 as before). The real trim drifts between sessions: 0x73 drove straight on

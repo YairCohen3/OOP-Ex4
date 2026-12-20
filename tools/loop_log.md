@@ -67,3 +67,39 @@ Better near, worse 3 ahead (where the steering looks): **not on** (noted in boar
 
 Every run the same or fewer exits, one clean first lap (base none). **Adopted** in boards/pink_race.yaml.
 (The baseline itself went from 10 exits in cycle 1 to 20 with the wider trim spread: trim matters.)
+
+## 2026-12-20 (cycle 3)
+
+**1. Simulator realism - video link jitter.** `trained/our_car.yaml` sim_car `latency_jitter: 0.004` (was not set:
+drawn 0.005-0.04 s, median 0.022, for an unknown link); `CarParams.around` spreads it x0.5-1.5 using the value
+random() already drew (no new random draw, so every seed keeps its light and camera effects). Data: the three cars'
+video tests (`runs/cars/car*.json`, 10 s each) had a longest gap between delivered frames of 73, 73 and 84 ms -
+under two frame intervals (78 ms) with 2% lost. A replica of the simulated link gives a longest gap over 10 s of
+78-94 ms (p10-p90) with 0.004 s, 100-134 ms with 0.02 and 126-172 ms with 0.04 (the exponential extra delay
+reorders frames and the reader drops the late ones). latency 0.42 + 0.004 is also the 0.425 s the calibration fit
+gave (cycle 1). **Kept.**
+
+**2. Perception - width percentile.** New `width_pct` (default 50 = median, as before): the road's width from a
+lower percentile of the wall-to-wall (and dash-to-wall) distances. Diagnosis first (signed errors against the
+simulator's truth): the width read 0.27 too big (median; p10-p90 -0.30..+0.78), and with one wall the middle's error
+3 ahead grows with it (correlation 0.55); the large 1.5-ahead errors are in sharp bends, where the middle crosses
+y = 1.5 nearly sideways. `python tools/sim_perception.py real_pink,col:pink:rand:1_cw 1,2 40`:
+
+| | real_pink 1 e30 p90 / wrong | real_pink 2 e15 med / e30 p90 / wrong | col 1 e15 med / e30 p90 | col 2 e15 med / e30 p90 |
+|---|---|---|---|---|
+| before (median) | 0.917 / 0.211 | 0.627 / 0.379 / 0.000 | 0.539 / 0.232 | 0.315 / 0.275 |
+| width_pct 37 | 0.953 / 0.224 | 0.241 / 0.734 / 0.057 | 0.492 / 0.226 | 0.268 / 0.272 |
+| width_pct 25 | 0.976 / 0.192 | 0.451 / 0.832 / 0.075 | 0.460 / 0.234 | 0.223 / 0.267 |
+
+(before, total: has 0.974, e15 0.482/0.804, e30 0.103/0.349, wrong 0.024.) Better near on the generated board,
+but a wrong road appears on real_pink seed 2: **not on** (noted in boards/pink_race.yaml).
+
+**3. Driving** (`BOARD=pink_race TRACKS=real_pink_r+68,col:pink:rand:1_cw`, seeds 1,3,4, 100 s, new jitter):
+
+| variant | exits | falls | laps/min (sum of 6) |
+|---|---|---|---|
+| base (u_lock_count_scale 0.83) | 14 [2,0,5,3,1,3] | 0 | 3.42 |
+| max_speed 5.0 (was 5.8) | 15 [2,3,1,5,2,2] | 0 | 3.78 |
+| decel_rate 2.0 (was 3.0) | 12 [4,0,2,2,2,2] | 0 | 2.70 |
+
+Differences of 1-2 exits are noise: **nothing adopted.**

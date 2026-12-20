@@ -374,6 +374,12 @@ class Corridor:
         self.orient_walls = False         # each wall from its end nearest the car
         self.mid_extend_only = False      # the second wall's middle only beyond the first one's ends
         self.width_interior = False       # the road's width only where the other wall goes on past (see update)
+        # 20 Dec. (loop, cycle 3): which percentile of the wall-to-wall distances is the road's width (50 = the
+        # median, as before). The nearest distance between two parallel edges is never less than the road's
+        # width, only more (a wall's end, a far point with the camera's pitch error): against the simulator's
+        # truth the width came out 0.27 too big (median; p90 +0.78), and a lone wall moved inward by half of
+        # it put the road's middle to the inside of the bend
+        self.width_pct = 50.0
         self.infer_min_len = 0.0          # a guessed edge at least this long, going away from the car
         self.flip_outside = False         # a lone edge the dashes call the other one: the car is outside the road
         self.track_cross = False          # an edge line crossed keeps its role: the car is outside the road
@@ -615,7 +621,7 @@ class Corridor:
                     j = np.argmin(dist, axis=1)
                     inner = (j > 0) & (j < len(right) - 1)
                     dmin = dmin[inner] if inner.sum() >= 4 else np.zeros(0)
-                w = float(np.median(dmin)) if len(dmin) else 0.0
+                w = float(np.percentile(dmin, self.width_pct)) if len(dmin) else 0.0
                 if 2.0 < w < 6.0:
                     self.width = w if self.width is None else 0.9 * self.width + 0.1 * w
         return self.left, self.right

@@ -147,5 +147,10 @@ perception:
   # mid_dash_pull: 1.0       # 20 Dec. (loop, cycle 2): the road's middle pulled onto the dashes seen beside it. Not
                              # on: against the simulator's truth 1.5 ahead median 0.45 -> 0.39, but 3 ahead (where
                              # the steering looks) median 0.107 -> 0.121, p90 0.42 -> 0.44
+  # width_pct: 37           # 20 Dec. (loop, cycle 3): the road's width from a lower percentile of the wall-to-wall
+                             # distances (median = 50, which reads 0.27 too wide). Not on: against the simulator's
+                             # truth better on the generated board (3 ahead p90 0.25 both, 1.5 ahead median 0.43 ->
+                             # 0.38) but worse on real_pink seed 2 (3 ahead p90 0.38 -> 0.73, wrong road 0 -> 0.06;
+                             # 25: 0.83, 0.08) - a closer wrong line wins the lower percentile
   lane_switch: 0         # 18 Dec.: it stopped the car on a plain straight ("the line jumped
                          # sideways") - it watches the dashes, which the edge-line road no longer uses

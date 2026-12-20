@@ -109,6 +109,7 @@ class Perception:
         self.corridor.mid_extend_only = bool(p.get("mid_extend_only", False))
         self.corridor.width_interior = bool(p.get("width_interior", False))   # 20 Dec. (loop): see Corridor.update
         self.width_from_dashes = bool(p.get("width_from_dashes", True))       # 20 Dec. (loop): off = width from the two walls only
+        self.corridor.width_pct = float(p.get("width_pct", 50.0))  # 20 Dec. (loop, cycle 3): see Corridor.__init__
         # 20 Dec. (loop, cycle 2): the corridor's middle pulled onto the dashed middle line where its dashes are
         # seen beside it (0 = off, 1 = onto the dashes): the middle is the walls moved inward by an estimated
         # half width, the dashes ARE the middle; see _pull_to_dashes
@@ -462,7 +463,8 @@ class Perception:
                     # 20 Dec. (loop): as for two walls - only dashes beside the wall, not beyond its ends
                     j = np.argmin(dist, axis=1)
                     d = d[(j > 0) & (j < len(fresh[0]) - 1)]
-                half = float(np.median(d)) if len(d) >= 2 else 0.0
+                # 20 Dec. (loop, cycle 3): the same percentile as for two walls (50 = the median, as before)
+                half = float(np.percentile(d, self.corridor.width_pct)) if len(d) >= 2 else 0.0
                 if 1.0 < half < 3.0:
                     w = 2 * half
                     self.corridor.width = w if self.corridor.width is None else 0.95 * self.corridor.width + 0.05 * w
