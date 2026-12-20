@@ -148,6 +148,9 @@ class ControlParams:
     slow_down_gain: float = 3.0     # when too fast, react this many times harder (the car only coasts)
     start_output: float = 30.0      # Speed % to start from before the speed is known
     accel: float = 40.0             # max increase of Speed %, per second
+    accel_rate: float = 0.0         # > 0: the target speed rises at most this fast (camera heights / s^2):
+                                    # speeding up gradually - out of a turn, after slowing for a bend (20 Dec.:
+                                    # 40%/s took the throttle from min to max in 0.1 s when easing out ended)
     decel: float = 400.0            # max decrease of Speed %, per second
     # safety
     min_confidence: float = 0.2
@@ -220,6 +223,9 @@ class ControlParams:
     u_togo_scale: float = 1.0       # the distance counted down: the model's speed times this
     u_hug_decide: bool = False      # getting ready: out only as far as the bend needs (its radius against the car's)
     u_hug_extra: float = 0.3        # ...plus this (camera heights)
+    u_hug_max: float = 0.0          # > 0: getting ready, never more than this far out from the road's middle
+                                    # (camera heights) - the radius fitted to the bend's middle comes out short
+                                    # (it bends inside, 0.2-0.4), and the hug was always nearly the whole half road
     u_exit_time: float = 0.0        # > 0: after the lock is let go, this long easing out: the road's middle
     u_exit_look: float = 1.5        # ...this far ahead (camera heights) followed, slowly (min_speed),
     u_exit_wheel: float = 30.0      # ...the wheel at most this far from straight (%)
@@ -488,6 +494,7 @@ class Controller:
         self.race_sh = None               # ...and the share of the car's turn it needs along it
         self.outer_side = 0               # the wall followed by the "outer" planner (D71)
         self.speed = 0.0                  # Speed % sent
+        self.v_ramp = None                # the target speed last used (accel_rate)
         self.v_est = 0.0                  # the car's speed, from what was sent (D70, active braking)
         self.integral = 0.0 if self.p.feedforward else self.p.start_output
         self.lost_time = 0.0
@@ -1348,6 +1355,8 @@ class Controller:
                                 need_ = r_car_ - self.u_radius + p.u_hug_extra
                                 slack_ = max(lane_ / 2 - p.car_half_width - p.u_lock_margin, 0.0)
                                 out_ = float(np.clip(need_, 0.0, slack_))
+                                if p.u_hug_max > 0:
+                                    out_ = min(out_, p.u_hug_max)
                                 self.u_hug = out_
                                 off_out = lane_ / 2 - out_           # the road's middle moved out by out_
                             if abs(ow[k_, 1] - p.u_lock_look) < 0.8:
@@ -1592,6 +1601,15 @@ class Controller:
                 v_wheel = p.max_speed - (p.max_speed - p.min_speed) * share
                 if v_wheel < v_target:
                     v_target, cmd.limit = v_wheel, "turning"
+            if p.accel_rate > 0:
+                # speeding up gradually (20 Dec., Yair: slow down into the turn, then speed up again - not a
+                # jump): the target speed climbs at most accel_rate; slowing down is never held back
+                v0_ = self.v_ramp if self.v_ramp is not None else p.min_speed
+                if v_target > v0_ + p.accel_rate * dt:
+                    v_target = v0_ + p.accel_rate * dt
+                    if cmd.limit in ("race fast", None, "", "free"):
+                        cmd.limit = "speeding up"
+                self.v_ramp = v_target
             cmd.speed_target = v_target
             # regulator: from measured speed to Speed %; hold the output if speed is unknown
             ff = self._feedforward(v_target, v_meas)      # also learns the motor model (used below)

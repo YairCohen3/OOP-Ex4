@@ -36,6 +36,9 @@ control:
   race_margin: 0.5       # 19 Dec. 16:46: the car's side 0.5 camera heights (1.6 cm) off the edge lines in the plan
                          # (was 0.25: twice over the outer line before a corner; drawn on the overlay, dashed)
   slow_by_wheel: true    # ...and the throttle goes with the wheel: max_speed straight, min_speed at full lock
+  accel_rate: 0.5        # 20 Dec. 22:07 (Yair: "the speeding up out of the U-turn"): the target speed climbs at
+                         # most 0.5 camera heights/s each second - from min_speed to max_speed over 2 s. Before,
+                         # when the 2.5 s easing out ended the throttle went from min to max in 0.1 s (accel 40%/s)
   reverse_pct: 16        # backing up (when ticked) slowly too (was 30)
   wheel_rate: 100        # 18 Dec.: smooth steering - at most 10% of wheel per frame (was 400%/s:
   wheel_tau: 0.2         # jumps of 20-30% in one frame), and the goal itself smoothed over 0.2 s.
@@ -69,7 +72,8 @@ control:
                          # (a sharp 90-degree corner set it off, and it held full lock for 150)
   u_one_wall: true       # 18 Dec. 15:44: U-turn mode may start seeing only the outer line
   u_rest: 3.0            # ... but not within 3 s of the last U-turn
-  u_prep_from: 4.0       # 19 Dec. 17:37: out to the outside edge only 4 camera heights before the U-turn's bend
+  u_prep_from: 3.0       # 20 Dec. 22:07: out only 3 camera heights before the bend (6 s along the outer line at 4)
+  # u_prep_from: 4.0       # 19 Dec. 17:37: out to the outside edge only 4 camera heights before the U-turn's bend
                          # (it hugged it for 10 s, crawling, from the corner before)
   u_prep_fear: 0.15      # ...and keeping near it on purpose is no reason to crawl (only nearer than 0.15)
   u_lock_margin: 0.5     # ...the car's side 0.5 off the outside edge (was 0.3: inside the fear distance)
@@ -82,6 +86,12 @@ control:
   u_togo_scale: 1.0      # (0.7 made up for the camera pitch error found 19 Dec. 20:23: distances ahead were 15% short)
   u_hug_decide: true     # 19 Dec. 22:42 (Yair): out before a sharp turn only as far as it needs - its radius
                          # against the car's circle (the pink board's right U-turns: hardly at all)
+  u_hug_extra: 0.0       # 20 Dec. 22:07 (Yair, the best drive yet: "too much hugging the outside"): the drive
+  u_hug_max: 0.4         # crawled 6 s along the outer line before the right U-turn, which it then made with
+                         # room to spare. The bend's middle is fitted short (simulator: 2.68 for about 2.9),
+                         # and with the 0.3 extra the hug came out 0.74 - nearly the whole half road. Now no
+                         # extra, and at most 0.4 (1.3 cm) out from the road's middle
+  # u_hug_extra: 0.3
   u_exit_time: 2.5      # 19 Dec. 17:06: out of a sharp turn, 2.5 s easing out: the road's middle 1.5 ahead,
                          # at min_speed, the wheel within 30% of straight (was: the race line, the inner line, a swing)
   u_lock_release: aligned  # 19 Dec. 15:32: held until back in a road only after going out of the circle
