@@ -80,8 +80,11 @@ control:
 # D70: the video link as measured on car1 (tools/car_compare.py): 25.7 fps, 2% of frames lost, no stall over 150 ms
 sim_car: {max_steer_left_deg: 16.52, max_steer_right_deg: 24.28, speed_tau: 0.5, motor_brake: 1.0, max_speed: 27.6,
   min_speed_pct: 7.8, wheelbase: 1.375, rolling: 0.001, fps: 25.7, drop_rate: 0.02, freeze_rate: 0.005,
-  steer_trim_deg: 0.0, scrub: 0.002, kinematic_below: 0.1, latency: 0.42,
+  steer_trim_deg: 0.0, steer_trim_sd: 1.0, scrub: 0.002, kinematic_below: 0.1, latency: 0.42,
   throttle_map: [[10.0, 0.0], [11.5, 0.86], [12.5, 0.96], [13.5, 1.21], [15.3, 4.0], [16.5, 5.8], [20.0, 9.0], [30.0, 14.0]]}
+# 20 Dec. (simulator, loop cycle 2): steer_trim_sd 1.0 (the trim was drawn +-0.3 degrees around 0): the real
+# trim moved ~2.4 degrees between 13 Dec. (0x73 straight) and 19 Dec. (straights held Wheel 52-58%, median 55,
+# at 0x73; recentred to 0x78), so after a recentring the car can still pull ~1 degree either way
 # 20 Dec. (simulator, loop): latency 0.42 (was not set: drawn 0.15-0.23 s around the report's 0.18). The
 # calibration drive of car1 (runs/real/car1_calibration.json) fitted a total delay of 0.5 s for both speed
 # and steering - the top of the fit's grid, so at least that; the same fit on simulated cars reads 0.075 s

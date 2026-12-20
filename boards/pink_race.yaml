@@ -71,7 +71,10 @@ control:
   lock_boost: 1          # 20 Dec.: min_speed is 12.2% by the new table; +1 (14% at full lock would be fast). Was:
   # lock_boost: 2          # 19 Dec. 18:50: about 13.5% at full lock (15:32: 14.5%, was 16.5%;
                          # at 11.5% it all but stalled, 18 Dec.; in the simulator +1.5 crawled 11 s round a U-turn)
-  wheel_deadband: 3      # 18 Dec.: changes under 3% are not made (the servo worked all the time)
+  wheel_deadband: 1.5    # 20 Dec. (loop, cycle 2, simulator with the real trim drift): 10 exits in 6 runs against
+                         # 20 with 3, no falls in either, 4.96 laps/min (sum) against 4.66 - a car that pulls ~1
+                         # degree needs a steady 3-6% of wheel, and with 3 a small correction was never made. Was:
+  # wheel_deadband: 3      # 18 Dec.: changes under 3% are not made (the servo worked all the time)
   u_script: false        # (off since 18 Dec. afternoon: forced full lock went the wrong way once,
                          # across the board; the turning-circle plan does the U-turn better)
                          # 18 Dec.: a U-turn as a fixed manoeuvre - out to its outside edge, then
@@ -141,5 +144,8 @@ perception:
   # width_from_dashes: false # from the dashes - road middle 1.5 ahead against the simulator's truth: median error
                              # 0.39 -> 0.09, p90 0.71 -> 0.60 (has 0.97, wrong road the same). Not on: driving in the
                              # simulator 11 exits in 6 runs against 10, slower (0.45 laps/min against 0.70)
+  # mid_dash_pull: 1.0       # 20 Dec. (loop, cycle 2): the road's middle pulled onto the dashes seen beside it. Not
+                             # on: against the simulator's truth 1.5 ahead median 0.45 -> 0.39, but 3 ahead (where
+                             # the steering looks) median 0.107 -> 0.121, p90 0.42 -> 0.44
   lane_switch: 0         # 18 Dec.: it stopped the car on a plain straight ("the line jumped
                          # sideways") - it watches the dashes, which the edge-line road no longer uses

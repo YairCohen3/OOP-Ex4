@@ -109,6 +109,11 @@ class Perception:
         self.corridor.mid_extend_only = bool(p.get("mid_extend_only", False))
         self.corridor.width_interior = bool(p.get("width_interior", False))   # 20 Dec. (loop): see Corridor.update
         self.width_from_dashes = bool(p.get("width_from_dashes", True))       # 20 Dec. (loop): off = width from the two walls only
+        # 20 Dec. (loop, cycle 2): the corridor's middle pulled onto the dashed middle line where its dashes are
+        # seen beside it (0 = off, 1 = onto the dashes): the middle is the walls moved inward by an estimated
+        # half width, the dashes ARE the middle; see _pull_to_dashes
+        self.mid_dash_pull = float(p.get("mid_dash_pull", 0.0))
+        self.mid_dash_reach = float(p.get("mid_dash_reach", 0.8))   # ...only dashes this close to the middle
         self.corridor.infer_min_len = float(p.get("infer_min_len", 0.0))
         self.corridor.flip_outside = bool(p.get("flip_outside", False))
         self.corridor.track_cross = bool(p.get("track_cross", False))
@@ -470,6 +475,8 @@ class Perception:
                                self.corridor.right_age == 0 and not self.corridor.right_inferred)
             view.inferred = [side for side in ("left", "right") if getattr(self.corridor, side + "_inferred", False)]
             mid = self.corridor.center()
+            if mid is not None and self.mid_dash_pull > 0 and len(view.dashes) >= 3 and not self.corridor.outside:
+                mid = _pull_to_dashes(mid, view.dashes, self.mid_dash_pull, self.mid_dash_reach)
             if mid is not None:
                 view.center, view.source = mid, "corridor"
                 view.confidence = 0.9 if (self.corridor.left_age == 0 or self.corridor.right_age == 0) else 0.6
@@ -497,6 +504,40 @@ class Perception:
         else:
             a = self.width_smoothing
             self.road_width = (1 - a) * self.road_width + a * w
+
+
+def _pull_to_dashes(mid: np.ndarray, dashes, pull: float, reach: float) -> np.ndarray:
+    """The corridor's middle moved toward the dashed middle line (20 Dec., loop cycle 2).
+
+    The corridor's middle is each wall moved inward by half the estimated road width: in a bend, with
+    one wall or a wrong width, it came out 0.2-0.4 camera heights to the inside (simulator against the
+    truth). The dashes of a chain are the road's middle itself, measured. Each dash within `reach` of
+    the middle gives the offset from its nearest middle point; the offsets are interpolated along the
+    middle between dashes, held for one camera height past the first and last dash and faded out
+    beyond, and `pull` of them is applied. Only a chain of 3+ dashes (validated), never while outside.
+    """
+    m = np.asarray(mid, float)
+    if len(m) < 3:
+        return mid
+    D = np.array([[b.cx, b.cy] for b in dashes], float)
+    d = np.linalg.norm(D[:, None, :] - m[None, :, :2], axis=2)
+    j = np.argmin(d, axis=1)
+    ok = d[np.arange(len(D)), j] < reach
+    if ok.sum() < 3:
+        return mid
+    j, off = j[ok], D[ok] - m[j[ok], :2]
+    order = np.argsort(j, kind="stable")
+    j, off = j[order], off[order]
+    arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(m[:, :2], axis=0), axis=1))])
+    sj = arc[j]
+    ox = np.interp(arc, sj, off[:, 0])
+    oy = np.interp(arc, sj, off[:, 1])
+    gap = np.maximum(sj[0] - arc, arc - sj[-1])            # how far beyond the dashes' ends
+    w = pull * np.clip(1.0 - (gap - 1.0), 0.0, 1.0)         # full within 1 camera height, gone by 2
+    out = m.copy()
+    out[:, 0] += w * ox
+    out[:, 1] += w * oy
+    return out
 
 
 def _x_at(curve, y: float):

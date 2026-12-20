@@ -150,7 +150,12 @@ class CarParams:
             elif k == "scrub":
                 v *= rng.uniform(0.7, 1.3)
             elif k == "steer_trim_deg":
-                v += rng.normal(0, 0.3)
+                # 20 Dec. (loop, cycle 2): the spread is a parameter, steer_trim_sd in the measured block
+                # (default 0.3 as before). The real trim drifts between sessions: 0x73 drove straight on
+                # 13 Dec. (1 cm off over 71 cm) and on 19 Dec. the car pulled left there - five drives held
+                # Wheel 52-58% (median 55, ~2.4 degrees) on their straights (config.yaml steer_center)
+                sd = float(measured.get("steer_trim_sd", 0.3))
+                v = float(np.clip(v + rng.normal(0, sd), -2.5, 2.5))
             setattr(c, k, v)
         return c
 
