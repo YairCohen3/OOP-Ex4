@@ -382,6 +382,21 @@ def _inward(curve: np.ndarray, shift: float, to_right: bool) -> np.ndarray:
     return curve + (right if to_right else -right) * shift
 
 
+def _runs_against(new, prev) -> bool:
+    """20 Dec. 2026 (loop, cycle 6b): True when a curve runs the opposite way to the wall it matches: the mean of
+    the dot products of their directions at the nearest point pairs is clearly negative."""
+    a, b = np.asarray(new, float)[:, :2], np.asarray(prev, float)[:, :2]
+    ta, tb = np.gradient(a, axis=0), np.gradient(b, axis=0)
+    ta /= np.linalg.norm(ta, axis=1, keepdims=True) + 1e-9
+    tb /= np.linalg.norm(tb, axis=1, keepdims=True) + 1e-9
+    d = np.linalg.norm(a[:, None, :] - b[None, :, :], axis=2)
+    j = np.argmin(d, axis=1)
+    near = d[np.arange(len(a)), j] < 0.6
+    if near.sum() < 3:
+        return False
+    return float(np.mean(np.sum(ta[near] * tb[j[near]], axis=1))) < -0.5
+
+
 def _from_near(c):
     """A line that goes out and comes back (both ends near, its middle well beyond them) is turned to
     start at its end nearest the car; any other line is left as it is."""
@@ -415,6 +430,21 @@ class Corridor:
         # it put the road's middle to the inside of the bend
         self.width_pct = 50.0
         self.infer_min_len = 0.0          # a guessed edge at least this long, going away from the car
+        # 20 Dec. (loop, cycle 6b): > 0: a wall with no dash label is turned round when the car lies beyond its road
+        # side by more than this (camera heights) - the car is on the road unless a crossing was seen (track_cross)
+        # or the dashes say so (flip_outside). Simulator, coming out of a right U-turn on the pink board: the outer
+        # line ran across ahead, from the car's left near to its right far; a frame cut it and its "nearest end"
+        # became its middle (3.31 away against 3.41), so the left wall ran from the middle back to the left -
+        # its road side, its right, beyond the line. The middle went into the strip beyond the line and the car
+        # followed it off the road (3 runs out of 6). 0 = off (as before). Tried at 0.2: worse on the perception
+        # bench (real_pink wrong_road 0.238 -> 0.342 and 0.052 -> 0.122) - near a wall's end the car is off its end,
+        # not beside it, and the side test turned good walls round. See wall_keep_dir
+        self.wall_car_side = 0.0
+        # 20 Dec. (loop, cycle 6b): True = a wall that is the same line as before (matched) keeps its direction - a new
+        # piece running the other way along it is turned round. The case above: the frame's piece of the line began
+        # at its cut middle, and the wall, followed left to right until then, ran right to left from that frame on.
+        # False = off (as before)
+        self.wall_keep_dir = False
         self.flip_outside = False         # a lone edge the dashes call the other one: the car is outside the road
         self.track_cross = False          # an edge line crossed keeps its role: the car is outside the road
         self.flip_reach = 0.0             # 20 Dec. 2026 (loop, cycle 6): a lone line ahead labelled by the dashes this far along it (0 off)
@@ -572,6 +602,12 @@ class Corridor:
         right = self._pick(curves, +1, self.right, sides)
         if left is not None and right is not None and left is right:
             right = None
+        if self.wall_car_side > 0 and not self.outside:
+            lab = {id(c): k for c, k in zip(curves, sides)} if sides is not None else {}
+            if left is not None and lab.get(id(left), 0) == 0:
+                left = self._car_side(left, +1)
+            if right is not None and lab.get(id(right), 0) == 0:
+                right = self._car_side(right, -1)
         if self.track_cross:
             # a solid edge line crossed (19 Dec. 23:33): the line the car followed as its left edge is now
             # on its right - the car went over it, out of the road. It stays the road's LEFT edge (the road
@@ -649,6 +685,9 @@ class Corridor:
                         left, right = None, left
         for side, new in (("left", left), ("right", right)):
             prev = getattr(self, side)
+            if self.wall_keep_dir and new is not None and prev is not None and len(prev) >= 3 and len(new) >= 3 \
+                    and _match(new, prev) < 0.6 and _runs_against(new, prev):
+                new = np.asarray(new, float)[::-1].copy()          # 20 Dec. (loop, cycle 6b): see __init__
             if new is not None and prev is not None and len(prev) >= 3 and _match(new, prev) < 0.6:
                 # the same wall: what is seen now, then what was known beyond its far end (in a
                 # turn the wall's far part leaves the picture first)
@@ -701,6 +740,22 @@ class Corridor:
                 if 2.0 < w < 6.0:
                     self.width = w if self.width is None else 0.9 * self.width + 0.1 * w
         return self.left, self.right
+
+    def _car_side(self, wall, road: int):
+        """20 Dec. (loop, cycle 6b): the wall in the order that puts the car on its road side (road +1: the road on
+        the wall's right, a left wall; -1: on its left), judged at the wall's point nearest the car (the camera)."""
+        c = np.asarray(wall, float)
+        if len(c) < 3:
+            return wall
+        i = int(np.argmin(np.hypot(c[:, 0], c[:, 1])))
+        a, b = c[max(i - 1, 0), :2], c[min(i + 1, len(c) - 1), :2]
+        t = b - a
+        n = np.linalg.norm(t)
+        if n < 1e-6:
+            return wall
+        t = t / n
+        side = road * (t[1] * (0.0 - c[i, 0]) - t[0] * (0.0 - c[i, 1]))   # > 0: the car on the road side
+        return c[::-1].copy() if side < -self.wall_car_side else wall
 
     def _infer(self, dashes):
         """The edge line not seen, from the one seen and the dashes (18 December 2026): the road is

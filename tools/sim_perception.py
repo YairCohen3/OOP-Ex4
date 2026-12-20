@@ -132,7 +132,10 @@ def summary(rows):
             "e15_p90": round(f(e15, 90), 3), "e30_med": round(f(e30, 50), 3), "e30_p90": round(f(e30, 90), 3),
             "wrong_road": round(wrong, 3), "wrong3": round(wrong3, 3),
             "d15_med": round(f(d15, 50), 3), "d15_p90": round(f(d15, 90), 3), "d30_med": round(f(d30, 50), 3),
-            "d30_p90": round(f(d30, 90), 3), "wrong_d": round(wrong_d, 3)}
+            "d30_p90": round(f(d30, 90), 3), "wrong_d": round(wrong_d, 3),
+            # 20 Dec. 2026 (loop, cycle 6b): the counts behind the shares - a change can add frames with a middle 1.5
+            # ahead, and a share of more frames hides more wrong ones
+            "n15": int(len(e15)), "n_wrong": int((e15 > 1.2).sum()), "n30": int(len(e30)), "n_wrong3": int((e30 > 1.6).sum())}
 
 
 def main():

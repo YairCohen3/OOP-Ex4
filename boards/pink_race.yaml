@@ -170,5 +170,16 @@ perception:
                          # Also tried, off: board marker_mix_tol 10 (the marker's color between black and the board's:
                          # the generated boards' ink reads a little green, has 0.97 -> 0.37 on one) and flip_reach 6
                          # (a lone line ahead labelled by the dashes 6 along it: wrong_d 0 -> 0.006)
+  # wall_keep_dir: true    # 20 Dec. (loop, cycle 6b, a second run of cycle 6): a wall that is the same line as before
+                         # keeps its direction (out of a right U-turn the outer line ran across ahead; a frame cut it
+                         # at its middle, the left wall then ran back from there and its road side - the middle - lay
+                         # beyond the line: bench real_pink_r+68 seed 1 at 38 s, stuck 262 s). Not on: against the
+                         # truth (car weaving 0.4 of the road) real_pink_r+68 seed 1 d15 median 1.31 -> 0.42, wrong_d 0
+                         # both, but more frames off at a fixed y (1.5 ahead 15 -> 29, 3 ahead 65 -> 72); with the car
+                         # on the middle no change. Bench 300 s: 34 exits against 37, 0 of 6 passing either way, laps
+                         # 13 against 14 (rp1 no longer stuck at 38 s, rp3 stuck from 28 s instead)
+  # wall_car_side: 0.2      # 20 Dec. (loop, cycle 6b): a wall turned round when the car is beyond its road side. Not
+                         # on: real_pink wrong road 0.24 -> 0.34 and 0.05 -> 0.12 (near a wall's end the car is off
+                         # its end, not beside it)
   lane_switch: 0         # 18 Dec.: it stopped the car on a plain straight ("the line jumped
                          # sideways") - it watches the dashes, which the edge-line road no longer uses

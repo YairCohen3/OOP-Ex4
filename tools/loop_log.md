@@ -260,3 +260,41 @@ ends 136 s out): as long off the road, half the laps, and the weaving regression
 exits and less time out but half the laps - **not on**. **Nothing adopted** (noted in boards/pink_race.yaml).
 Next: the false track_cross latch (perception) and the long exits (outside_return brings the car back in 7-26 s,
 the bar is 1.5 s).
+
+## 2026-12-20 23:55 (cycle 6b - a second run of cycle 6, in parallel with the one above)
+
+This run started from the same commit as cycle 6 and did not see it until the end. **1. Simulator realism:** it found
+the same gap from the same data (the left servo's lock at ~66% of the Wheel range = Wheel 17; its own version gave
+44-48 cm at 0x40 against 47 measured) - dropped in favour of cycle 6's `steer_lock_wheel_left`. Its baseline (300 s,
+6 runs) came out identical to cycle 6's (0/6, 37 exits [1,7,2,2,15,10], 0 falls, laps [0,1,0,1,7,5]), so its runs
+below compare with that.
+
+**2. Exits** (as cycle 6, plus a corridor-state dump): rp1 @38.0 is PERCEPTION, not only driving - out of the right
+U-turn the outer line ran across ahead (car's left near -> right far, no dashes seen) and was the corridor's left
+wall; at 33.21 the frame's piece of it began at its cut middle (3.31 from the camera against 3.41 for its real near
+end), so the left wall ran from the middle back to the left, its road side (its right) lay beyond the line, the
+middle went into the strip beyond it, "fear" took the wheel 100 -> 21 and the car drove off. rp3 @28.3: the left
+wall was a line beyond the outer line (the line ahead was not "along" enough to be a wall; cycle 6 saw the floor's
+grain there). rp4 @37.2: the corridor taken on a far leg's dashes, the near outer line curving across ahead in no
+wall. col1/col4: DRIVING, radius (as cycle 6); col3 @33.2: DRIVING, turned too late (perception within 0.1).
+
+**3. Fixes** (new, default off). `wall_car_side` (a wall turned round when the car lies beyond its road side): worse,
+`real_pink,col:pink:rand:1_cw 1,2 40` real_pink wrong_road 0.238 -> 0.342 and 0.052 -> 0.122 - stopped.
+`wall_keep_dir` (a wall matching the one before keeps its direction): with the car on the middle identical in all 4
+runs; `WEAVE=0.4` on real_pink_r+68 seed 1: d15 median 1.305 -> 0.417, wrong_d 0 both, but more frames with a middle
+and more of them off at a fixed y (1.5 ahead 15 of 16 -> 29 of 79; 3 ahead 65 of 716 -> 72 of 785); seed 2 has
+0.958 -> 0.924, the rest the same; real_pink unchanged. (These perception numbers were taken before cycle 6's
+linear-servo ideal driver, before and after alike. sim_perception now also prints the counts n15, n_wrong, n30,
+n_wrong3.) Driving: the Wheel sent squeezed so the left lock is at 17 (= cycle 6's servo_lock_left; this run's own
+implementation, not kept).
+
+| variant (300 s, 6 runs) | passing | exits | falls | laps |
+|---|---|---|---|---|
+| base | 0/6 | 37 [1,7,2,2,15,10] | 0 | [0,1,0,1,7,5] |
+| wall_keep_dir | 0/6 | 34 [4,1,2,2,15,10] | 0 | [0,0,0,1,7,5] |
+| left lock squeezed to 17 | 0/6 | 37 [1,6,3,13,7,7] | 0 | [0,0,1,5,2,5] |
+
+wall_keep_dir: rp1 no longer stuck at 38 s (out 13.6 s, back, stuck at the end), rp3 stuck from 28 s instead and lost
+its lap; the generated board identical. **Nothing adopted** (wall_keep_dir and wall_car_side stay in the code, off,
+noted in boards/pink_race.yaml). Next: a line running across the road ahead belongs in no wall (not "along"), so
+nothing keeps the middle on its near side after a right U-turn - the real-board runs' stuck exits.

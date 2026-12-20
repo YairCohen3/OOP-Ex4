@@ -123,6 +123,8 @@ class Perception:
         self.corridor.flip_outside = bool(p.get("flip_outside", False))
         self.corridor.track_cross = bool(p.get("track_cross", False))
         self.corridor.flip_reach = float(p.get("flip_reach", 0.0))   # 20 Dec. 2026 (loop, cycle 6): see Corridor.update
+        self.corridor.wall_car_side = float(p.get("wall_car_side", 0.0))  # 20 Dec. (loop, cycle 6b): see Corridor.__init__
+        self.corridor.wall_keep_dir = bool(p.get("wall_keep_dir", False))  # 20 Dec. (loop, cycle 6b): see Corridor.__init__
         self.floor_arc = bool(p.get("floor_arc", False))             # D64
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
         self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at
