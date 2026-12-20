@@ -74,6 +74,10 @@ class VehicleParams:
     scrub: float = 0.0               # extra resistance at full lock, share of the weight (the front
                                      # wheels scrub and the motor strains: measured on our car,
                                      # 18 Dec. - at 12% it slows to half, and at 11.5% it can stall)
+    # 20 Dec. 2026 (loop, cycle 4): True = "full lock" is each side's own lock (the scrub is the front wheels at
+    # their stop, whichever side). False (as before) = relative to the larger side's lock, so the car's left
+    # full lock (16.5 degrees against 24.3 right) got only 46% of the scrub and slowed far less than measured
+    scrub_per_side: bool = False
     drag_area: float = 3.8e-4        # Cd x frontal area, m^2
     battery: float = 1.0             # charge at the start (1 = full)
     battery_drain: float = 0.006     # share of speed lost per minute of driving
@@ -194,7 +198,10 @@ class Vehicle:
         # longitudinal: motor (limited by the rear tyres' grip), rolling and air resistance
         fx = self._drive_force(speed_pct)
         fx = max(-p.mu * fz_r, min(p.mu * fz_r, fx))
-        lock = abs(d) / max(math.radians(max(p.max_steer_left_deg, p.max_steer_right_deg)), 1e-6)
+        if p.scrub_per_side:   # 20 Dec. 2026: each side's own full lock (positive delta = right)
+            lock = min(1.0, abs(d) / max(math.radians(p.max_steer_right_deg if d >= 0 else p.max_steer_left_deg), 1e-6))
+        else:
+            lock = abs(d) / max(math.radians(max(p.max_steer_left_deg, p.max_steer_right_deg)), 1e-6)
         f_scrub = p.scrub * m * G * lock * lock
         f_res = p.rolling * m * G + f_scrub + 0.5 * RHO_AIR * p.drag_area * self.vx * self.vx
         if self.vx < 1e-3 and abs(fx) <= self.f_res_static + f_scrub:    # standing: static friction holds

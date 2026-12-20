@@ -148,7 +148,9 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
                 cv2.polylines(out, [pp.astype(np.int32)], False, GREEN, 1, cv2.LINE_AA)
         if cmd.target is not None:
             tp = _to_image(cam, np.array([cmd.target]), out.shape)
-            if tp is not None and len(tp):
+            # 20 Dec. 2026 (loop): a target far behind the camera projects to NaN/huge pixels - the debug
+            # overlay crashed the simulated drive (cv2.circle) at an exit; skip such a point
+            if tp is not None and len(tp) and np.all(np.isfinite(tp[0])) and np.all(np.abs(tp[0]) < 1e5):
                 cv2.circle(out, tuple(int(c) for c in tp[0]), thick * 2, GREEN, -1, cv2.LINE_AA)
         # steering bar: centre = straight
         x0 = int(w - 230 * scale)

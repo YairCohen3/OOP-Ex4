@@ -61,6 +61,7 @@ class CarParams:
     rolling: float = 0.05
     scrub: float = 0.0              # extra resistance at full lock, share of the weight (see vehicle)
     kinematic_below: float = 0.03   # m/s: slower than this the car moves without tyre slip (see vehicle)
+    scrub_per_side: bool = False    # 20 Dec. 2026 (loop, cycle 4): scrub at each side's own full lock (see vehicle)
     drag_area: float = 3.8e-4
     battery: float = 1.0
     battery_drain: float = 0.006
@@ -89,7 +90,7 @@ class CarParams:
             accel_time=self.speed_tau, dead_zone=self.min_speed_pct / 100.0, motor_brake=self.motor_brake,
             reverse_share=self.reverse_share,
             throttle_map=None if not self.throttle_map else [[float(r[0]), float(r[1]) * M_PER_UNIT] for r in self.throttle_map],
-            rolling=self.rolling, scrub=self.scrub, kinematic_below=self.kinematic_below, drag_area=self.drag_area, battery=self.battery,
+            rolling=self.rolling, scrub=self.scrub, scrub_per_side=bool(self.scrub_per_side), kinematic_below=self.kinematic_below, drag_area=self.drag_area, battery=self.battery,
             battery_drain=self.battery_drain)
 
     @classmethod
@@ -284,6 +285,10 @@ class Simulator:
         self.exited = False        # left the track at least once
         self.exit_time = None      # first time
         self.exit_times = []       # every exit's time
+        # 20 Dec. 2026: how long each exit lasted (s), for the owner's bar - an exit is small if the car
+        # is back on the road by itself within 1.5 s; an exit still open when the run ends counts to the end
+        self.exit_durations = []
+        self._exit_start = None
         self.fell_off = False      # drove off the board (ends the run, D54)
         self.fell_time = None
         self.exits = 0             # how many times it left the track
@@ -411,9 +416,13 @@ class Simulator:
             if not self._off:                  # a new exit
                 self.exits += 1
                 self.exit_times.append(round(self.t, 2))
+                self._exit_start = self.t
                 if not self.exited:
                     self.exited, self.exit_time = True, self.t
                     self.progress_at_exit = self.progress
+        elif self._off and self._exit_start is not None:   # back on the road (20 Dec. 2026)
+            self.exit_durations.append(round(self.t - self._exit_start, 2))
+            self._exit_start = None
         self._off = off_now
         # over the board's border: the board is thicker than the car's clearance, so a car that
         # drives off it cannot climb back - the run ends. Leaving the lane but staying on the board
@@ -543,6 +552,9 @@ class Simulator:
             "lost": self.lost,
             "exit_time": None if self.exit_time is None else round(self.exit_time, 2),
             "exit_times": list(self.exit_times),
+            # 20 Dec. 2026: each exit's duration (s); an exit still open at the end counts to the end
+            "exit_durations": list(self.exit_durations) + ([round(self.t - self._exit_start, 2)]
+                                                           if self._exit_start is not None else []),
             "fell_off": self.fell_off,
             "fell_time": self.fell_time,
             # laps with no exit in them (an exit voids its lap), per minute of the run (D49)

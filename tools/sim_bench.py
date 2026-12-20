@@ -17,6 +17,15 @@ import control_study as cs
 
 TRACK = __import__("os").environ.get("TRACK", "real_pink_r")
 
+def bench_pass(r, laps_needed=3, max_exit=1.5):
+    """(passes, laps completed, exits longer than max_exit within the first laps_needed laps)."""
+    lt = r.get("lap_times") or []; laps = r.get("laps", len(lt))
+    end = lt[laps_needed - 1] if len(lt) >= laps_needed else r.get("time", 1e9)
+    long_ex = sum(1 for t0, d in zip(r.get("exit_times", []), r.get("exit_durations", []))
+                  if t0 <= end and d > max_exit)
+    return (laps >= laps_needed and not r.get("fell_off") and long_ex == 0), laps, long_ex
+
+
 def job(a):
     name, over, sim_over, seed, dur = a
     over = dict(over); per_over = over.pop("perception", {}); tname = over.pop("_t", TRACK)
@@ -50,4 +59,18 @@ if __name__ == "__main__":
         ex = [r["exits"] for r in rs]; fell = [bool(r.get("fell_off")) for r in rs]
         print(f"{n:22s} exits {ex} fell {sum(fell)}  clean_first_lap {sum(bool(r.get('clean_lap')) for r in rs)}/{len(rs)}"
               f"  clean {[r["clean_progress"] for r in rs]} prog {[r["laps_per_min"] for r in rs]}  ms {[round(r["median_ms"]) for r in rs]}  first_exit {[r['exit_time'] for r in rs]}")
+    if __import__("os").environ.get("OUT"):   # 20 Dec. 2026: every run's summary, to find its exits later
+        json.dump([[m, s, r] for m, s, r in res], open(__import__("os").environ["OUT"], "w"), default=str)
+    # 20 Dec. 2026: the owner's bar - a run passes if it completes 3 laps without falling off the board and
+    # every exit up to the end of the 3rd lap is small (back on the road by itself within 1.5 s)
+    print("pass bar: 3 laps, no fall, every exit in them back on the road within 1.5 s")
+    for n in variants:
+        rows = [(s, r) for m, s, r in res if m == n]
+        cells = []
+        for s, r in rows:
+            p, laps, long_ex = bench_pass(r)
+            cells.append(f"{r.get('track', '?')[:10]}/{s}:{'PASS' if p else 'fail'}(laps {laps}, long exits {long_ex}"
+                         f"{', FELL' if r.get('fell_off') else ''})")
+        print(f"{n:22s} passing {sum(bench_pass(r)[0] for s, r in rows)}/{len(rows)}  " + "  ".join(cells))
+        print(f"{'':22s} exit durations {[r.get('exit_durations') for s, r in rows]}")
     print("seconds", round(time.time() - t))

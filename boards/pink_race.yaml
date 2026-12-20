@@ -114,7 +114,9 @@ control:
   u_cross: true          # 18 Dec.: in a U-turn only, its outer edge line may be crossed (never the
                          # board's border); the car keeps turning the U-turn's way until it is
                          # round and back between the lines
-  line_escape: false
+  line_escape: false     # 20 Dec. (loop, cycle 4, 300 s runs): on (three-point turns) 19 exits in 6 runs against 16,
+                         # 1 fall in both, 0 of 6 passing either way; with reverse_escape too 22 - not on here (the web
+                         # app's "Back up at turns it can't make" sets it for each drive anyway)
 perception:
   mid_by_wall: true      # 18 Dec.: the middle line in the walls' own near-to-far order - built by
                          # walking from the nearest point it ran off backwards (left) at a right-hand
