@@ -340,3 +340,70 @@ Confirmed on seeds 2,5 (4 more runs): base 0/4, 14 exits [2,1,4,7], laps [0,0,7,
 bend_commit_car stay, off). No perception change this cycle (the real-board exits are the known line-across-ahead
 case; wall_car_side / wall_keep_dir were tried in 6b). Next: the real board's stuck exits after the right U-turn
 (perception: the outer line across ahead on the car's side), and col4's U-turn lock held after the road turned.
+
+## 2026-12-21 11:10 (cycle 8)
+
+**1. Simulator realism - the real board's "truth" was not the board in its picture.** `tracks/real_pink.yaml`: the
+picture has been the redrawn board since 18 Dec., but the centre line, the edges and the width were still the old
+photo's. Overlay: the "true" middle up to 0.42 off the dashes the car sees (the upper right U-turn, the long left
+side), road_width 3.56 for a road 4.02 between its lines' outer edges (3.85 between their middles). Traced again from
+the picture. **So "the width reads 0.27 too wide" on the real board (cycles 1-3) was mostly the truth's error, not the
+perception's** - the same perception against the new truth: real_pink wrong_road 0.088 -> 0, wrong3 0.029 -> 0.013.
+Also `steer_stops` (vehicle, sim_car; on in trained/our_car.yaml): the trim shifts the servo's centre and cannot turn
+the wheels past the full lock (a car pulling 1.6 degrees right turned 25.4 right and only 14.7 left; now 23.8 and
+16.3, its own locks). `tools/sim_exit_frames.py` drew the edges at half the median width - now those the exits are
+counted by (`Simulator.true_edges`). **Kept.**
+
+**2. Baseline, 300 s** (new sim; `BOARD=pink_race TRACKS=real_pink_r+68,col:pink:rand:1_cw`, seeds 1,3,4,
+u_lock_count_scale 0.83): **1 of 6 passes** (col3). Exits 20 [2,4,4,4,0,6], 0 falls, laps [0,0,1,5,6,6], 313 s off.
+
+Exit classification (overlay + trace + the bird's-eye marker mask against the truth; 4 of the 5 runs with exits):
+- PERCEPTION, a missed edge line (real board, the U-turn's run-in, 17-20 s): the inner line round the tip was whole and
+  clear in the marker mask, but the traced middle cut across the tip, off the stroke; the gap test then called it
+  dashed (28-56% "gaps") and dropped it. A straight guessed edge took its place, no middle for seconds, the car entered
+  the U-turn from the inside.
+- PERCEPTION, the outer line across ahead (rp1, rp3, rp4, the stuck exits of cycles 5-7): traced from its nearest point =
+  its middle, so only one half of it, now the left, now the right; its near end slid across, the left wall became the
+  right one or "was crossed", the middle went beyond it. Same false crossing on col seed 2 (the perception bench).
+- DRIVING (col4, and every exit once the lines were seen right): the U-turn lock on 2-4 camera heights early, over the
+  inner line; let go by the car's count at ~110 real degrees, over the outer one; the right U-turn beyond a left bend
+  set "the turn's way only" in the left bend.
+
+**3. Fixes.** Perception (parameters, default off; on in boards/pink_race.yaml): `line_snap` 0.3, `line_whole`,
+`wall_identity`, `cross_dashes`, `cross_angle` 50. `python tools/sim_perception.py real_pink,col:pink:rand:1_cw 1,2 40`
+(both against the new truth):
+
+| | has | d15 med/p90 | d30 med/p90 | wrong3 per run (rp1, rp2, col1, col2) | wrong_d |
+|---|---|---|---|---|---|
+| before | 0.973 | 0.274 / 0.390 | 0.130 / 0.331 | 16 3 0 0 of 3046 | 0.000 |
+| line_snap alone | 0.982 | 0.246 / 0.398 | 0.147 / 0.328 | 12 1 0 **35** (false crossing) | 0.010 |
+| all five | 0.986 | 0.270 / 0.427 | 0.150 / 0.324 | 13 1 0 0 of 3268 | 0.000 |
+| before, WEAVE 0.4 | 0.955 | 0.183 / 0.387 | 0.129 / 0.367 | 6 22 0 0 of 2903 | 0.005 |
+| all five, WEAVE 0.4 | 0.988 | 0.204 / 0.346 | 0.133 / 0.330 | 7 1 4 0 of 3243 | 0.000 |
+
+(1.5 ahead: 12 frames of 554 more than 1.2 off before, 15 of 832 after, weaving.) Alone in the bench (all five, old
+driving) 1/6, 21 exits, half the time off: the driving had to follow. Driving (parameters, default off; on in boards/pink_race.yaml):
+`u_lock_fit` 0.35 / `u_lock_fit_share` 0.9 (locked when the car's circle clears the inner line), `u_lock_mid` 0.5 (then only
+as hard as the outer line asks), `u_lock_hold_turn` 25 (not let go while the road seen turns on), `u_first_deg` 25,
+`u_lock_timeout` 22 (was 12). 300 s:
+
+| variant | passing | exits | falls | laps | off the road |
+|---|---|---|---|---|---|
+| base | 1/6 | 20 [2,4,4,4,0,6] | 0 | [0,0,1,5,6,6] | 313 s |
+| perception only | 1/6 | 21 [4,2,4,4,0,7] | 0 | [0,0,0,5,6,6] | 169 s |
+| + lock when it fits, held (share 0.7, no u_lock_mid) | 1/6 | 18 [2,4,4,4,0,4] | 0 | [1,1,2,5,6,5] | 281 s |
+| + u_lock_mid, share 0.9, timeout 14 | 3/6 | 8 [2,3,3,0,0,0] | 0 | [0,2,2,5,6,5] | 130 s |
+| **adopted** (the same, timeout 22) | **3/6** (col1,3,4) | 10 [3,3,3,0,1,0] | 0 | [2,2,2,5,6,5] | 121 s |
+| adopted + main's 53ebd57 values | 1/6 | 11 [5,1,1,2,2,0] | 1 (col1) | [0,0,0,0,6,5] | 521 s |
+
+Seeds not tuned on (2,5; timeout 14): base 0/4, 6 exits, laps [0,2,7,0]; new **3/4**, 3 exits, laps [3,2,7,6], 0 falls - the
+first pass on the real board (seed 2: 3 laps, no exit). **Adopted** (perception and driving).
+main's commit 53ebd57 (accel_rate 0.5, u_hug_max 0.4, u_hug_extra 0, u_prep_from 3) is not on this branch; its code was
+taken over here (default off) and its values measured with the new lock: clearly worse in the simulator, **not on**.
+They came from a real drive, with the old perception - to decide when the branches meet.
+
+Exits left on the real board (viewed): rp4 @156 DRIVING - out of the right U-turn on the inner side of the left bend that
+follows, whose radius (~3.4) is under the car's left circle (4.6): full left lock 5 s, wide; rp3 @214 PERCEPTION, then
+driving - the dark edge of the wooden floor taken for walls (206-211 s), the lock eased off for 2 s, the U-turn run
+wide. (rp1 @271 not viewed.) Next: out to the right before the left bend after a U-turn (the lines are now seen early
+enough), and walls only on the board.

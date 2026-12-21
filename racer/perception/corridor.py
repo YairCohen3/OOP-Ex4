@@ -25,12 +25,25 @@ from .edge_extend import _order, _resample, _smooth, _thin, _trace
 from .memory import move_points
 
 
+def _snap(curve: np.ndarray, pts: np.ndarray, reach: float) -> np.ndarray:
+    """21 Dec. 2026 (loop, cycle 8): a traced curve moved onto the stroke it follows: each point (every 0.15 along
+    it) to the middle of the stroke's points within `reach` of the stroke's point nearest to it."""
+    c = _resample(np.asarray(curve, float), 0.15)
+    P = np.asarray(pts, float)
+    near = P[np.argmin(np.linalg.norm(c[:, None, :] - P[None, :, :], axis=2), axis=1)]
+    w = (np.linalg.norm(near[:, None, :] - P[None, :, :], axis=2) < reach).astype(float)
+    out = (w @ P) / w.sum(axis=1, keepdims=True)
+    keep = np.concatenate([[True], np.linalg.norm(np.diff(out, axis=0), axis=1) > 0.03])
+    return out[keep]
+
+
 def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float = 10.0,
                  kernel: float = 0.43, min_length: float = 1.8, max_thickness: float = 0.3,
                  max_y: float = 9.0, near_y: float = 4.5, exclude: np.ndarray | None = None,
                  max_gaps: float | None = 0.08, board: np.ndarray | None = None,
                  min_board: float = 0.5, line_mask: np.ndarray | None = None, order_step: float = 0.6,
-                 join_far: float = 1.0, trace: bool = False) -> list:
+                 join_far: float = 1.0, trace: bool = False, snap: float = 0.0,
+                 whole: bool = False) -> list:
     """Long dark thin strokes in the bird's-eye view, each as an ordered curve (near to far).
     line_mask: the marker's pixels already found (a known board, D68); else a black-hat filter."""
     ppu = bev.px_per_unit
@@ -80,13 +93,30 @@ def detect_lines(bev_bgr: np.ndarray, valid: np.ndarray, bev, threshold: float =
             # the sliding window walks the stroke's middle (see _trace); the near end: the point
             # nearest the car of the stroke's points
             curve = _trace(pts, int(np.argmin(np.hypot(pts[:, 0], pts[:, 1]))))
+            if whole and len(curve) >= 2:
+                # 21 Dec. 2026 (loop, cycle 8; default off): a line running across the road ahead has its nearest
+                # point in its middle, and the walk from there took only one half of it - now the left one, now the
+                # right one (out of a U-turn the outer line ahead jumped so between "left wall" and "right wall").
+                # Walked again from the far end found: if the stroke goes on past the start, that is the line, from
+                # its end nearer the car
+                back = _trace(pts, int(np.argmin(np.linalg.norm(pts - curve[-1], axis=1))))
+                arc = lambda c: float(np.linalg.norm(np.diff(c, axis=0), axis=1).sum()) if len(c) > 1 else 0.0
+                if arc(back) > arc(curve) + 0.6:
+                    curve = back[::-1] if np.hypot(*back[-1]) < np.hypot(*back[0]) else back
+            if snap > 0 and len(curve) >= 6:
+                # 21 Dec. 2026 (loop, cycle 8; default off): the traced middle put back onto the stroke. The window
+                # (0.45) and the smoothing below (over 1.5 camera heights) cut the corners of a tight bend - the
+                # inner line round a U-turn's tip - and the gap test below then found no marker under the curve in
+                # 28-56% of it, called the line dashed and dropped it: the inner line, whole and clear in the
+                # picture, was missed for the whole U-turn (real_pink, 17-20 s of bench seed 3)
+                curve = _snap(curve, pts, snap)
         else:
             pts = _thin(pts, 0.25)                      # one point across the stroke
             curve = _order(pts, int(np.argmin(pts[:, 1])), max_step=order_step)
         # from its near end on, as far as it goes on without a gap (a long stroke may fork far off)
         if len(curve) < 6 or np.linalg.norm(np.diff(curve, axis=0), axis=1).sum() < min_length:
             continue
-        curve = _smooth(curve, 2)
+        curve = _smooth(curve, 1 if (trace and snap > 0) else 2)
         # a solid line, not the dashed one: along a dashed line the darkness drops in every gap
         # (on the real boards 1 cm in every 5); a few dashes blurred together still show it
         if max_gaps is not None:
@@ -447,6 +477,19 @@ class Corridor:
         self.wall_keep_dir = False
         self.flip_outside = False         # a lone edge the dashes call the other one: the car is outside the road
         self.track_cross = False          # an edge line crossed keeps its role: the car is outside the road
+        # 21 Dec. 2026 (loop, cycle 8; default off): the dashes can say a line was not crossed. A line taken for the
+        # right edge, now on the car's left, "was crossed" - and stayed so for up to 3 x keep_frames - even where
+        # the dashes, on its other side, called it the left edge: a line across ahead cut at another place slid from
+        # x +0.5 to -0.2 (col:pink:rand:1_cw seed 2 at 25.6 s, the road's middle beyond the line for 4.7 s)
+        self.cross_dashes = False
+        self.cross_angle = 0.0            # 21 Dec. (loop, cycle 8): > 0: only a line within this angle of the car's way
+        # 21 Dec. 2026 (loop, cycle 8; default off): a line that lies where one of the walls was is that wall, on
+        # whichever side of the car its near end is, and keeps the wall's direction; the other wall may not take
+        # it. Only the dashes overrule it. Out of a right U-turn the outer line runs across ahead: its near end slid
+        # from the car's left to its right, the LEFT wall became the RIGHT one, the middle went beyond the line
+        self.wall_identity = False
+        self.identity_frames = 5          # ...after this many frames in a row of saying so
+        self._against = {-1: 0, 1: 0}
         self.flip_reach = 0.0             # 20 Dec. 2026 (loop, cycle 6): a lone line ahead labelled by the dashes this far along it (0 off)
         self.cross_match = 0.5            # ...the same line: this close to where it was (camera heights)
         self.cross_near = 2.6             # ...crossed only where it comes into view (its near end this close)
@@ -465,6 +508,7 @@ class Corridor:
         self.left_inferred = self.right_inferred = False
         self.width = None
         self.fake = False
+        self._against = {-1: 0, 1: 0}
 
     def edge_sides(self, curves, dashes) -> list:
         """Which edge of the road each solid line is, by where the dashed middle line lies from
@@ -533,6 +577,16 @@ class Corridor:
         taken; one they show to be this edge is taken even on the car's other side (the car is
         then outside the road)."""
         sides = sides or [0] * len(curves)
+        ident = getattr(self, "_ident", {})
+        if ident:       # 21 Dec. 2026 (loop, cycle 8): see wall_identity
+            mine = [c for c in curves if ident.get(id(c), 0) == side]
+            pairs = [(c, k) for c, k in zip(curves, sides) if ident.get(id(c), side) == side]
+            curves, sides = [c for c, _ in pairs], [k for _, k in pairs]
+            if mine:
+                c0 = min(mine, key=lambda c: _match(c, prev))
+                near = [c for c, k in zip(curves, sides) if k == side and side * _x_near(c) > 0]
+                if not near or min(abs(_x_near(c)) for c in near) > abs(_x_near(c0)) - 0.3:
+                    return c0
         def beside(c):
             # a side edge runs along the car near it - not a line seen across the road ahead (at a
             # corner the outer line ahead got the right edge's label, on the car's left, and the
@@ -598,6 +652,7 @@ class Corridor:
             curves = [_from_near(c) for c in curves]
         sides = self.edge_sides(curves, dashes) if dashes else None
         self.sides = sides
+        self._ident = self._identity(curves, sides) if self.wall_identity else {}
         left = self._pick(curves, -1, self.left, sides)
         right = self._pick(curves, +1, self.right, sides)
         if left is not None and right is not None and left is right:
@@ -622,12 +677,33 @@ class Corridor:
                     # the road ahead, whose near end slides from side to side as the car turns into it
                     if c is None or len(c) < 3 or c[0, 1] > self.cross_near:
                         continue
+                    if self.cross_angle > 0:
+                        # 21 Dec. 2026 (loop, cycle 8): cross_near alone let them in - the camera sees nothing nearer
+                        # than ~2, so in a U-turn the outer line ahead always "came into view" there
+                        q_ = c[min(len(c) - 1, max(2, int(np.searchsorted(np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1)), 1.0))))] - c[0]
+                        if abs(np.degrees(np.arctan2(q_[0], q_[1]))) > self.cross_angle:
+                            continue
                     if pl is not None and self.left_age <= 2 and _match(c, pl) < self.cross_match \
                             and _x_near(c) > 0.1 and self._x_left is not None and self._x_left < 0:
                         crossed = (-1, c)
                     elif pr is not None and self.right_age <= 2 and _match(c, pr) < self.cross_match \
                             and _x_near(c) < -0.1 and self._x_right is not None and self._x_right > 0:
                         crossed = (1, c)
+            if self.cross_dashes and sides is not None:
+                # 21 Dec. 2026 (loop, cycle 8): the line called the crossed RIGHT edge has its dashes on its right (or
+                # the left one on its left): it is the other edge - nothing was crossed (see __init__)
+                lab_ = {id(c): k for c, k in zip(curves, sides)}
+                if crossed is not None and lab_.get(id(crossed[1]), 0) == -crossed[0]:
+                    crossed = None
+                if self.outside:
+                    was_ = pl if self.outside < 0 else pr
+                    if was_ is not None and any(k == -self.outside and _match(c, was_) < self.cross_match
+                                                for c, k in zip(curves, sides) if c is not None and len(c) >= 3):
+                        self.outside, self.outside_t = 0, 0
+                        self.left = self.right = pl = pr = None        # the wall held was the other edge
+                        self.left_age = self.right_age = 0
+                        left = self._pick(curves, -1, None, sides)
+                        right = self._pick(curves, +1, None, sides)
             if crossed is not None:
                 if crossed[0] < 0:
                     left, right = crossed[1], None
@@ -685,7 +761,7 @@ class Corridor:
                         left, right = None, left
         for side, new in (("left", left), ("right", right)):
             prev = getattr(self, side)
-            if self.wall_keep_dir and new is not None and prev is not None and len(prev) >= 3 and len(new) >= 3 \
+            if (self.wall_keep_dir or self.wall_identity) and new is not None and prev is not None and len(prev) >= 3 and len(new) >= 3 \
                     and _match(new, prev) < 0.6 and _runs_against(new, prev):
                 new = np.asarray(new, float)[::-1].copy()          # 20 Dec. (loop, cycle 6b): see __init__
             if new is not None and prev is not None and len(prev) >= 3 and _match(new, prev) < 0.6:
@@ -740,6 +816,39 @@ class Corridor:
                 if 2.0 < w < 6.0:
                     self.width = w if self.width is None else 0.9 * self.width + 0.1 * w
         return self.left, self.right
+
+    def _identity(self, curves, sides) -> dict:
+        """21 Dec. 2026 (loop, cycle 8): {id(curve): -1 / +1} for the curves that lie where the left / right wall was
+        (moved with the car; not a guessed one), unless the dashes call them the other edge."""
+        out = {}
+        against = {-1: False, 1: False}
+        for i, c in enumerate(curves):
+            if c is None or len(c) < 3:
+                continue
+            # ...or the wall on the line: a longer piece of it (out of the U-turn the outer line comes into view with
+            # all of the next bend) lies mostly beyond what was known of it
+            m = [(min(_match(c, w), _match(np.asarray(w, float), np.asarray(c, float))), side) for side, w, inf in ((-1, self.left, self.left_inferred),
+                                                           (1, self.right, self.right_inferred))
+                 if w is not None and len(w) >= 3 and not inf]
+            if not m:
+                continue
+            d, side = min(m)
+            if d >= self.cross_match:
+                continue
+            k = sides[i] if sides is not None else 0
+            if k == -side:
+                # the dashes call it the other edge: believed only when they go on saying so (two "dashes" may be
+                # letters written on the board beyond the line, or the floor's pattern)
+                against[side] = True
+                if self._against[side] + 1 >= self.identity_frames:
+                    continue
+                sides[i] = 0
+            out[id(c)] = side
+        for side in (-1, 1):
+            self._against[side] = self._against[side] + 1 if against[side] else 0
+        if self.outside:
+            return {}
+        return out
 
     def _car_side(self, wall, road: int):
         """20 Dec. (loop, cycle 6b): the wall in the order that puts the car on its road side (road +1: the road on

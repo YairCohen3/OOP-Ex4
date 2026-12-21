@@ -125,6 +125,11 @@ class Perception:
         self.corridor.flip_reach = float(p.get("flip_reach", 0.0))   # 20 Dec. 2026 (loop, cycle 6): see Corridor.update
         self.corridor.wall_car_side = float(p.get("wall_car_side", 0.0))  # 20 Dec. (loop, cycle 6b): see Corridor.__init__
         self.corridor.wall_keep_dir = bool(p.get("wall_keep_dir", False))  # 20 Dec. (loop, cycle 6b): see Corridor.__init__
+        self.line_snap = float(p.get("line_snap", 0.0))              # 21 Dec. 2026 (loop, cycle 8): see detect_lines
+        self.line_whole = bool(p.get("line_whole", False))           # 21 Dec. 2026 (loop, cycle 8): see detect_lines
+        self.corridor.cross_dashes = bool(p.get("cross_dashes", False))    # 21 Dec. (loop, cycle 8): see Corridor.__init__
+        self.corridor.cross_angle = float(p.get("cross_angle", 0.0))       # 21 Dec. (loop, cycle 8): see Corridor.update
+        self.corridor.wall_identity = bool(p.get("wall_identity", False))  # 21 Dec. (loop, cycle 8): see Corridor.__init__
         self.floor_arc = bool(p.get("floor_arc", False))             # D64
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
         self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at
@@ -441,7 +446,8 @@ class Perception:
                 curves = detect_lines(bev_img, self.valid, self.bev, line_mask=marker,
                                       order_step=float(self.board_spec.get("order_step", 0.6)),
                                       max_thickness=float(self.board_spec.get("max_thick", 0.3)),
-                                      trace=bool(self.board_spec.get("trace", False)))
+                                      trace=bool(self.board_spec.get("trace", False)), snap=self.line_snap,
+                                      whole=self.line_whole)
                 view.border = border[(border[:, 1] < 6.0)] if len(border) else border
             else:
                 curves = detect_lines(bev_img, self.valid, self.bev, self.corridor_threshold, exclude=exclude,

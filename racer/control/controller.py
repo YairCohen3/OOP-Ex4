@@ -148,6 +148,9 @@ class ControlParams:
     slow_down_gain: float = 3.0     # when too fast, react this many times harder (the car only coasts)
     start_output: float = 30.0      # Speed % to start from before the speed is known
     accel: float = 40.0             # max increase of Speed %, per second
+    accel_rate: float = 0.0         # > 0: the target speed rises at most this fast (camera heights / s^2):
+                                    # speeding up gradually - out of a turn, after slowing for a bend (20 Dec.:
+                                    # 40%/s took the throttle from min to max in 0.1 s when easing out ended)
     decel: float = 400.0            # max decrease of Speed %, per second
     # safety
     min_confidence: float = 0.2
@@ -191,6 +194,29 @@ class ControlParams:
     u_lock_min: float = 1.0         # ...but not before this long (s)
     u_lock_ratio: float = 1.3       # ...only in a bend whose middle line's radius is under this times the car's
     u_lock_outer: float = 10.0      # ...the outside edge line's bend starts where it has turned this much its way (deg)
+    u_lock_fit: float = 0.0         # 21 Dec. 2026 (loop, cycle 8): > 0: the wheel locked only once the car's own turning
+                                    # circle passes the inner edge line by this much (camera heights), and turned no
+                                    # harder than that while it is locked. The lock came by the distance to the bend,
+                                    # counted down from the outside line's first turning: with the lines now seen
+                                    # right it came 2-4 camera heights early and the car drove over the inner line -
+                                    # every generated-board exit of the bench. 0 = off (as before)
+    u_lock_hold_turn: float = 0.0   # 21 Dec. 2026 (loop, cycle 8): > 0 (deg): the car's own count does not let go of the lock while
+                                    # the road seen right ahead still runs this much the turn's way (an edge line seen
+                                    # in this frame), up to u_lock_timeout. The count is a model's, not a
+                                    # measure: in the simulator it said 175 after ~110 real degrees, the road 97 degrees
+                                    # to the right, and the car drove straight on over the outer line. 0 = off
+    u_first_deg: float = 0.0        # 21 Dec. 2026 (loop, cycle 8): > 0: no U-turn mode yet while the road first bends the other
+                                    # way by this much. With the lines seen whole, the right U-turn beyond a left bend
+                                    # set the mode on in the left bend, "the turn's way only", and the car went straight
+                                    # on over the bend's outer line. 0 = off
+    u_lock_mid: float = 0.0         # 21 Dec. 2026 (loop, cycle 8): > 0: "locked" the car turns only as hard as the outer edge line
+                                    # asks for: on the circle that keeps this share of the road's width (0.5 = the
+                                    # middle) off it, at most the car's own. Full lock is right only in a bend as tight
+                                    # as the car's circle; how tight a bend is was fitted to a few points of the middle
+                                    # and came out 0.5-0.9 for a 4.3 bend, and the car cut over its inner line. The
+                                    # outer line stays in view all the way round. 0 = off (full lock)
+    u_lock_fit_from: float = 3.0    # ...looked at from this near the bend on (camera heights to go)
+    u_lock_fit_share: float = 0.7   # ...locked when the inner line allows this share of the car's tightest turn
     u_lock_near: tuple = (1.5, 6.0) # ...looked for over this stretch ahead (camera heights)
     u_prep_turn: float = 0.3        # ...getting ready without the outside edge in view: turn in at most this share
     u_lock_inner: float = 0.1       # ...let go early if the inner edge line comes this near the body
@@ -226,6 +252,9 @@ class ControlParams:
     u_togo_scale: float = 1.0       # the distance counted down: the model's speed times this
     u_hug_decide: bool = False      # getting ready: out only as far as the bend needs (its radius against the car's)
     u_hug_extra: float = 0.3        # ...plus this (camera heights)
+    u_hug_max: float = 0.0          # > 0: getting ready, never more than this far out from the road's middle
+                                    # (camera heights) - the radius fitted to the bend's middle comes out short
+                                    # (it bends inside, 0.2-0.4), and the hug was always nearly the whole half road
     u_exit_time: float = 0.0        # > 0: after the lock is let go, this long easing out: the road's middle
     u_exit_look: float = 1.5        # ...this far ahead (camera heights) followed, slowly (min_speed),
     u_exit_wheel: float = 30.0      # ...the wheel at most this far from straight (%)
@@ -501,6 +530,7 @@ class Controller:
         self.race_sh = None               # ...and the share of the car's turn it needs along it
         self.outer_side = 0               # the wall followed by the "outer" planner (D71)
         self.speed = 0.0                  # Speed % sent
+        self.v_ramp = None                # the target speed last used (accel_rate)
         self.v_est = 0.0                  # the car's speed, from what was sent (D70, active braking)
         self.integral = 0.0 if self.p.feedforward else self.p.start_output
         self.lost_time = 0.0
@@ -602,6 +632,13 @@ class Controller:
                 bend = abs(np.degrees(h[-1] - h[0]))          # how far the road ahead turns, in view
                 if over.sum() * 0.2 >= p.u_len and bend >= p.u_min_bend:
                     sharp, k_dir = True, int(np.sign(np.sum(k[over])))
+                    if p.u_first_deg > 0 and not self.u_dir:
+                        # (21 Dec., loop, cycle 8) the road's way up to where it starts to bend k_dir's way: the most
+                        # it runs the other way there, from the car's own heading
+                        k_own = np.nonzero(k * k_dir > p.u_k)[0]
+                        i_own = int(k_own[0]) + 1 if len(k_own) else len(h)
+                        if np.degrees(np.min(h[:i_own + 1] * k_dir)) <= -p.u_first_deg:
+                            sharp = False
                     self.u_kpeak = float(np.mean(np.abs(k[over])))    # how sharp it bends, on average
                     self.u_bend = float(m[int(np.argmax(over)) + 1, 1])     # how far ahead it starts
                     if self.u_bend >= 1.2 and not getattr(self, "u_togo_outer", False):
@@ -1037,6 +1074,48 @@ class Controller:
             return d * self.hint_scale, d * self.hint_scale * self._kappa_of(self.wheel) * self.turn_scale
         return d, d * self._kappa_of(self.wheel)
 
+    def _k_inner(self, view, d: int, v, dt: float) -> float | None:
+        """21 Dec. 2026 (loop, cycle 8): the hardest turn (curvature, >= 0) the way d of a sharp turn that keeps the car's
+        body u_lock_fit off the inner edge line, turning on one circle from now on; None: no inner line in view.
+        The rear axle runs on a circle of radius R round (R, -rear_axle); the body's inner side on R - h. A point
+        (x, y) of the line stays inside it when (x - R)^2 + (y + rear_axle)^2 <= (R - h)^2, that is
+        1/R <= 2 (x - h) / (x^2 + (y + rear_axle)^2 - h^2). Only the line's part up to the circle's own middle
+        counts (the first quarter of the turn: what lies beyond is judged again from there)."""
+        p = self.p
+        w = getattr(view, "right_wall" if d > 0 else "left_wall", None)
+        if w is None or len(w) < 3:
+            return None
+        w = self._predict(np.asarray(w, float)[:, :2], v, dt)
+        k_lock = self._kplan["right" if d > 0 else "left"]
+        x, y = w[:, 0] * d, w[:, 1] + p.rear_axle
+        arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(w, axis=0), axis=1))])
+        sel = (y > 0.0) & (x < 1.0 / max(k_lock, 1e-6)) & (arc < 5.0)
+        if sel.sum() < 2:
+            return None
+        x, y = x[sel], y[sel]
+        h = p.car_half_width + p.u_lock_fit
+        den = np.maximum(x * x + y * y - h * h, 1e-3)
+        return float(max(0.0, np.min(2.0 * (x - h) / den)))
+
+    def _k_outer(self, view, d: int, v, dt: float) -> float | None:
+        """21 Dec. 2026 (loop, cycle 8): the turn (curvature, >= 0) the way d that takes the car round u_lock_mid of the
+        road's width inside the outer edge line; None: no outer line in view. As in _k_inner, the other way: a point
+        of the line stays h outside the rear axle's circle when 1/R >= 2 (x + h) / (x^2 + (y + rear_axle)^2 - h^2)."""
+        p = self.p
+        w = getattr(view, "left_wall" if d > 0 else "right_wall", None)
+        if w is None or len(w) < 3:
+            return None
+        w = self._predict(np.asarray(w, float)[:, :2], v, dt)
+        lane = getattr(view, "corridor_width", None) or p.default_lane_width
+        h = p.u_lock_mid * float(np.clip(lane, 2.0, 5.0))
+        x, y = w[:, 0] * d, w[:, 1] + p.rear_axle
+        arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(w, axis=0), axis=1))])
+        den = x * x + y * y - h * h
+        sel = (y > 0.0) & (arc < 5.0) & (den > 0.5)
+        if sel.sum() < 2:
+            return None
+        return float(max(0.0, np.max(2.0 * (x[sel] + h) / den[sel])))
+
     def _road_ahead_ok(self, view, near_turn) -> bool:
         """The lock of a sharp turn may be let go (u_lock): the car is inside a road - between two
         edge lines seen now (not remembered, not guessed), the dashed line ahead of it between
@@ -1361,6 +1440,8 @@ class Controller:
                                 need_ = r_car_ - self.u_radius + p.u_hug_extra
                                 slack_ = max(lane_ / 2 - p.car_half_width - p.u_lock_margin, 0.0)
                                 out_ = float(np.clip(need_, 0.0, slack_))
+                                if p.u_hug_max > 0:
+                                    out_ = min(out_, p.u_hug_max)
                                 self.u_hug = out_
                                 off_out = lane_ / 2 - out_           # the road's middle moved out by out_
                             if abs(ow[k_, 1] - p.u_lock_look) < 0.8:
@@ -1405,6 +1486,13 @@ class Controller:
                                         self.u_togo = togo_
                                     self.u_togo_outer = True
                         trigger = self.u_togo <= p.u_lock_at
+                        if p.u_lock_fit > 0:
+                            k_in = self._k_inner(view, self.u_dir, v_meas, dt)
+                            if k_in is not None:
+                                # the inner line in view decides: as soon as it lets the car turn, not by the distance
+                                # counted down (a bend tighter than the car's circle needs the lock early)
+                                trigger = self.u_togo <= p.u_lock_fit_from and \
+                                    k_in >= p.u_lock_fit_share * self._kplan["right" if self.u_dir > 0 else "left"]
                         if trigger or (near_turn is not None and near_turn >= p.u_lock_start):
                             # locked only in a bend about as tight as the car's tightest turn; a wider
                             # one (a hairpin the car can follow) by the usual steering (19 Dec.: full lock
@@ -1458,13 +1546,24 @@ class Controller:
                             # degrees past the road's way, onto the inner line). The car's own count, scaled by
                             # those two drives (it turned 1.2 times what the model counts), says when
                             done = True
+                            if p.u_lock_hold_turn > 0:      # 21 Dec. (loop, cycle 8): not while the road is seen to turn on
+                                fr_ = getattr(view, "wall_fresh", (False, False))
+                                if near_turn is not None and near_turn >= p.u_lock_hold_turn and (fr_[0] or fr_[1]):
+                                    done = False
                         if done or self.u_lock_t > p.u_lock_timeout:
                             self.u_dir, self.u_since, self.u_lock_phase = 0, 0.0, None
                             self.u_phase, self.u_bend = "setup", 9.0
                             self.u_exit_t = p.u_exit_time
                             cmd.limit = "U-turn: done" if done else "U-turn: lock timed out"
                         else:
-                            kappa = self.u_dir * (self._kplan["right"] if self.u_dir > 0 else self._kplan["left"])
+                            k_lock_ = self._kplan["right"] if self.u_dir > 0 else self._kplan["left"]
+                            if p.u_lock_fit > 0:          # 21 Dec. (loop, cycle 8): no harder than the inner line allows
+                                k_in = self._k_inner(view, self.u_dir, v_meas, dt)
+                                k_lock_ = k_lock_ if k_in is None else min(k_lock_, k_in)
+                            if p.u_lock_mid > 0:          # 21 Dec. (loop, cycle 8): ...nor than the bend is round
+                                k_out = self._k_outer(view, self.u_dir, v_meas, dt)
+                                k_lock_ = k_lock_ if k_out is None else min(k_lock_, k_out)
+                            kappa = self.u_dir * k_lock_
                             cmd.limit = "U-turn: locked"
                 elif not self.u_dir:
                     self.u_lock_phase = None
@@ -1605,6 +1704,15 @@ class Controller:
                 v_wheel = p.max_speed - (p.max_speed - p.min_speed) * share
                 if v_wheel < v_target:
                     v_target, cmd.limit = v_wheel, "turning"
+            if p.accel_rate > 0:
+                # speeding up gradually (20 Dec., Yair: slow down into the turn, then speed up again - not a
+                # jump): the target speed climbs at most accel_rate; slowing down is never held back
+                v0_ = self.v_ramp if self.v_ramp is not None else p.min_speed
+                if v_target > v0_ + p.accel_rate * dt:
+                    v_target = v0_ + p.accel_rate * dt
+                    if cmd.limit in ("race fast", None, "", "free"):
+                        cmd.limit = "speeding up"
+                self.v_ramp = v_target
             cmd.speed_target = v_target
             # regulator: from measured speed to Speed %; hold the output if speed is unknown
             ff = self._feedforward(v_target, v_meas)      # also learns the motor model (used below)

@@ -118,6 +118,17 @@ control:
                          # Only in a bend about as tight as the car's tightest turn (u_lock_ratio); the u_hold
                          # rules below are not used with it
   u_lock_ratio: 1.15
+  # 21 Dec. (loop, cycle 8, simulator, 300 s): the sharp turn's lock by what the camera sees, not by a count. With
+  # the perception fix below, seeds 1,3,4: 3 of 6 runs pass against 1, 10 exits against 20, 121 s off the road
+  # against 313, 0 falls both; seeds 2,5: 3 of 4 against 0, 3 exits against 6, 0 falls (its first real-board pass).
+  # With the edge lines seen whole (line_snap below) every exit left was driving: locked 2-4 camera heights
+  # early, over the inner line; or let go half way round, over the outer one
+  u_lock_fit: 0.35       # locked once the car's own circle clears the inner edge line by 0.35 (0 = by the distance)
+  u_lock_fit_share: 0.9  # ...as soon as that line allows 90% of the car's tightest turn
+  u_lock_mid: 0.5        # ...then turning only as hard as the outer line asks: along the road's middle, off it
+  u_lock_hold_turn: 25   # ...and not let go while the road right ahead is seen to run on 25 degrees its way
+  u_lock_timeout: 22     # ...12 s was less than a U-turn takes at 0.6 camera heights/s (it was let go half way)
+  u_first_deg: 25        # no U-turn mode while the road first bends the other way (the U-turn beyond a left bend)
   u_hold_lock: 30        # ... and once 30 degrees round, full lock to the end of the U-turn
   u_hold_end: 999        # 19 Dec.: the full lock is not ended by the car's own turn count any more - at full
                          # lock the car slows and the count ran 1.45 times ahead of the truth (simulator);
@@ -144,6 +155,17 @@ perception:
                          # a line seen on that side (now, or in the last 6 frames) always wins
   orient_walls: true     # 19 Dec. 20:23: each edge line taken from its end nearest the car (round a U-turn's
                          # tip the inner line started on the far leg: the road's middle came out backwards)
+  # 21 Dec. (loop, cycle 8): the overlay of the real board's exits against the truth. Together, against the simulator's
+  # truth (real_pink, col:pink:rand:1_cw, seeds 1,2, 40 s): frames with a middle 0.973 -> 0.986, wrong roads 3 ahead
+  # 19 of 3046 -> 14 of 3268, none worse in any run; weaving 0.4: 0.955 -> 0.988, 28 of 2903 -> 12 of 3243
+  # (one run 0 -> 4, none by the distance to the true line)
+  line_snap: 0.3         # each line's traced middle put back onto its stroke: a U-turn's inner line was cut across at
+                         # its tip, taken for a dashed one and dropped - missed all through the U-turn's run-in
+  line_whole: true       # a line across the road ahead traced from its end, not from its middle (half of it was lost)
+  wall_identity: true    # an edge line stays the left / right one while it is followed, wherever its near end is
+                         # (out of a right U-turn the outer line slid across and became the right edge)
+  cross_dashes: true     # a line the dashes call the other edge was not crossed (a false "outside the road" for 4.7 s)
+  cross_angle: 50        # ...nor one running across ahead
   track_cross: true      # 19 Dec. 23:33: an edge line the car went over stays the road's edge (no new 'road' in
                          # the strip beyond it - the fake-lane trap)
   flip_outside: true     # 19 Dec. 22:42: a lone edge line with the dashes beyond it: the road is beyond it
