@@ -298,3 +298,45 @@ wall_keep_dir: rp1 no longer stuck at 38 s (out 13.6 s, back, stuck at the end),
 its lap; the generated board identical. **Nothing adopted** (wall_keep_dir and wall_car_side stay in the code, off,
 noted in boards/pink_race.yaml). Next: a line running across the road ahead belongs in no wall (not "along"), so
 nothing keeps the middle on its near side after a right U-turn - the real-board runs' stuck exits.
+
+## 2026-12-21 03:30 (cycle 7)
+
+**1. Simulator realism - the laptop decides ~10 times a second, not at every frame.** `trained/our_car.yaml` sim_car
+`process_time: 0.1` and `latency: 0.42 -> 0.32` (read by `run_sim` when the cars are drawn around ours; `sim:
+process_time` still wins). The simulated laptop processed all 25.7 frames a second with no processing time; the real
+one decided ~10 times a second (config.yaml min_fps note, 19 Dec.: "3.8 a second instead of 10"; 18 Dec.: 9.5 -> 7
+with the dash finder, a fifth saved since - racer/perception/perception.py), and the frames arriving meanwhile are
+never seen. The calibration fit's 0.5 s ran from a frame's time to the command's effect, so it already held that
+drive's processing: link 0.32 + processing 0.1 keeps the measured total. Also `run_sim` now advances the processing
+time in 0.01 s steps (one 0.1 s step took one picture at its end and checked exits once). **Kept.**
+
+**2. Baseline, 300 s** (new sim; seeds 1,3,4): **0 of 6 pass**. Exits 19 [1,1,1,5,6,6], 0 falls, laps 10
+[0,0,0,5,2,3], 1059 s off the road (old sim, cycle 6: 37 exits, laps 14, 837 s). All 3 real-board runs end stuck after
+one exit at 29-40 s; every generated-board exit is 4-17 s long.
+
+Exit classification (tools/sim_exit_frames.py + a controller trace):
+- DRIVING, bend_commit in an S-bend: col1 @42.6 (and the same place each lap: 99.6, 144.8, 201.6, 289.0), col3 @32.7 -
+  the road's middle heading 0.8-1.1 to the left 2-3 ahead (perception within 0.1-0.2 of the truth), the target left,
+  yet the wheel held 50-52 for 3-5 s (then turned right): the middle turns back right later, and bend_commit measured
+  from the middle's first piece read it as a 45+ degree right bend - "never steer the other way". The car drove over
+  the right (inner) line of the left bend.
+- DRIVING, U-turn lock held past the turn: col4 @22.7 - Wheel 100 (u_dir right) for 3+ s while the road and the target
+  had turned left.
+- PERCEPTION (as cycle 6b), the outer line across ahead after a right U-turn: rp1 @39.6 - the line taken as the RIGHT
+  wall, the corridor and the middle beyond it, in the strip by the board's border; rp3 @28.7 - the line in no wall,
+  a middle on the board's far edge, then "searching"/"recovering" toward it (Wheel 21) and over the line.
+
+**3. Fix (driving).** New `bend_commit_car` (controller, default off): the bend measured from the car's heading.
+Bench, same seeds, 300 s (base not re-run: deterministic, defaults unchanged):
+
+| variant | passing | exits | falls | laps | off the road |
+|---|---|---|---|---|---|
+| base | 0/6 | 19 [1,1,1,5,6,6] | 0 | 10 [0,0,0,5,2,3] | 1059 s |
+| bend_commit_car | 0/6 | 18 [2,1,1,6,2,6] | 0 | 18 [0,0,0,5,7,6] | 366 s |
+| bend_commit 0 (was 45) | **2/6** (col1, col3) | 14 [1,1,2,1,0,9] | 0 | 18 [0,1,0,5,6,6] | 348 s |
+
+Confirmed on seeds 2,5 (4 more runs): base 0/4, 14 exits [2,1,4,7], laps [0,0,7,6]; bend_commit 0: 1/4 (col2),
+9 exits [1,3,1,4], laps [0,2,7,6]; 0 falls both. **Adopted: bend_commit 0** in boards/pink_race.yaml (the code and
+bend_commit_car stay, off). No perception change this cycle (the real-board exits are the known line-across-ahead
+case; wall_car_side / wall_keep_dir were tried in 6b). Next: the real board's stuck exits after the right U-turn
+(perception: the outer line across ahead on the car's side), and col4's U-turn lock held after the road turned.

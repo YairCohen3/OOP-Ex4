@@ -132,6 +132,10 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
 
     tick = 0.01                    # the loop checks for a new frame this often; physics runs finer
     process_time = float(sim_cfg.get("process_time", 0.0))
+    # 21 Dec. (loop, cycle 7): or our measured car's (trained/our_car.yaml sim_car process_time) when the
+    # simulator draws its cars around ours - the laptop decides ~10 times a second, not at every frame
+    if "process_time" not in sim_cfg and sim_cfg.get("car_mode") == "ours" and randomize:
+        process_time = float((sim_cfg.get("our_car") or {}).get("process_time", 0.0))
     # or this many times this computer's own processing time: the car's laptop took about 4 times
     # as long as the development machine for the same frames (17 December 2026)
     process_scale = float(sim_cfg.get("process_scale", 0.0))
@@ -160,7 +164,13 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
                 # the laptop's processing time: the car drives on with the last command meanwhile,
                 # and the next frame is the newest one when processing ends (frames in between are
                 # never seen) - the real car was processed at 7 frames a second while driving
-                sim.advance(pt)
+                # 21 Dec. (loop, cycle 7): in steps of `tick`, not one step - the camera goes on taking
+                # pictures (at its own times) and the exits / the board's border are checked as often
+                # as while waiting for a frame; one 0.1 s step took one picture at its end
+                left = pt
+                while left > 1e-9 and not sim.lost:
+                    sim.advance(min(tick, left))
+                    left -= tick
                 if sim.lost:
                     break
             sim.send(cmd.wheel, cmd.speed)

@@ -210,6 +210,12 @@ class ControlParams:
     slow_turn_look: float = 3.0     # ...camera heights ahead: min_speed; less turn, proportionally faster
     slow_turn_from: float = 0.0     # ...from this many degrees on (less: a straight road, full speed)
     bend_commit: float = 0.0        # > 0: a bend of this many degrees seen ahead: never steer the other way
+    # 21 Dec. (loop, cycle 7): the bend measured from the car's own heading, not from the road middle's first
+    # piece (default off = as before). In an S-bend seen from its first half (the middle heading 40 degrees
+    # left, then back to 10 right) the old measure saw a 50-degree right bend and held the wheel straight or
+    # right while the road went left - the car drove over the line on the left bend's inner side, once a lap
+    # on the generated board (simulator, 300 s: 5 of col seed 1's exits, col seed 3's first)
+    bend_commit_car: bool = False
     outside_return: bool = False    # out over an edge line: full lock back towards the road, slowly
     hint_learn: bool = False        # the model's motion (for remembering the road unseen) scaled by the camera's measure
     slow_turn_wall_look: float = 0.0  # > 0: the edge lines' bend within this far counts for slowing too
@@ -1510,7 +1516,7 @@ class Controller:
                     m_ = m_[arc_ <= p.slow_turn_look + 1.5]
                     if len(m_) >= 3:
                         h_ = np.unwrap(np.arctan2(np.diff(m_[:, 0]), np.diff(m_[:, 1])))
-                        dh = np.degrees(h_ - h_[0])
+                        dh = np.degrees(h_ - (0.0 if p.bend_commit_car else h_[0]))
                         k_b = np.nonzero(np.abs(dh) >= p.bend_commit)[0]
                         if len(k_b):
                             bdir = 1.0 if dh[k_b[0]] > 0 else -1.0
