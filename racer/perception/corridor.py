@@ -475,6 +475,14 @@ class Corridor:
         # at its cut middle, and the wall, followed left to right until then, ran right to left from that frame on.
         # False = off (as before)
         self.wall_keep_dir = False
+        # 21 Dec. 2026 (loop, cycle 8): a line is no wall of this road when another edge line, seen now, lies between it and
+        # the car (the straight way from the car to its nearest point crosses that line) - it belongs to another
+        # stretch of road. Unless the dashes say the road is beyond the nearer line (the car is outside the road).
+        # Simulator, real_pink_r+68 seed 4 at 46.4 s, a left bend: the outer line ran across 2.3 ahead, a followed
+        # wall; behind it, 5.5 ahead, the next stretch's line got the "right edge" label from that stretch's own
+        # dashes and took the wall's place (keep_tracked compares sideways distances only: 0.5 against 1.2); the
+        # road's middle was lost, the wheel let go of its left lock, "no line", and the car went over the outer line
+        self.wall_in_sight = False
         self.flip_outside = False         # a lone edge the dashes call the other one: the car is outside the road
         self.track_cross = False          # an edge line crossed keeps its role: the car is outside the road
         # 21 Dec. 2026 (loop, cycle 8; default off): the dashes can say a line was not crossed. A line taken for the
@@ -653,8 +661,13 @@ class Corridor:
         sides = self.edge_sides(curves, dashes) if dashes else None
         self.sides = sides
         self._ident = self._identity(curves, sides) if self.wall_identity else {}
-        left = self._pick(curves, -1, self.left, sides)
-        right = self._pick(curves, +1, self.right, sides)
+        pc, ps = curves, sides
+        if self.wall_in_sight and not self.outside:
+            ok_ = self._in_sight(curves, sides or [0] * len(curves))
+            pc = [c for c, k in zip(curves, ok_) if k]
+            ps = [c for c, k in zip(sides, ok_) if k] if sides is not None else None
+        left = self._pick(pc, -1, self.left, ps)
+        right = self._pick(pc, +1, self.right, ps)
         if left is not None and right is not None and left is right:
             right = None
         if self.wall_car_side > 0 and not self.outside:
@@ -848,6 +861,33 @@ class Corridor:
             self._against[side] = self._against[side] + 1 if against[side] else 0
         if self.outside:
             return {}
+        return out
+
+    @staticmethod
+    def _in_sight(curves, sides) -> list:
+        """21 Dec. 2026 (loop, cycle 8): for each line, whether the straight way from the car (the camera) to its
+        nearest point crosses no other line (see wall_in_sight)."""
+        C = [np.asarray(c, float)[:, :2] for c in curves]
+        out = []
+        for i, c in enumerate(C):
+            q = c[int(np.argmin(np.hypot(c[:, 0], c[:, 1])))]
+            seen = True
+            for j, w in enumerate(C):
+                if j == i or len(w) < 3 or np.min(np.hypot(*(w - q).T)) < 0.3:
+                    continue
+                x0 = float(w[int(np.argmin(np.hypot(w[:, 0], w[:, 1]))), 0])
+                if sides[j] * x0 < 0:            # a left edge on the right, a right edge on the left: the road is beyond it
+                    continue
+                a, b = w[:-1], w[1:]
+                # which side of the way (0,0) -> q each end lies on, and the car and q of each piece of the line
+                s1, s2 = q[0] * a[:, 1] - q[1] * a[:, 0], q[0] * b[:, 1] - q[1] * b[:, 0]
+                d = b - a
+                t1 = d[:, 0] * (0.0 - a[:, 1]) - d[:, 1] * (0.0 - a[:, 0])
+                t2 = d[:, 0] * (q[1] - a[:, 1]) - d[:, 1] * (q[0] - a[:, 0])
+                if np.any((s1 * s2 <= 0) & (t1 * t2 < 0)):
+                    seen = False
+                    break
+            out.append(seen)
         return out
 
     def _car_side(self, wall, road: int):
@@ -1083,6 +1123,43 @@ class Corridor:
         if len(c) < 3:
             return None
         return _resample(_smooth(c, 2), 0.1)
+
+    def flip_off_board(self, mid, is_floor, valid, bev, share: float):
+        """21 Dec. 2026 (loop, cycle 8): a road lies on the board. When one edge line only is seen now and the middle it
+        gives runs over the floor beyond the board (more than `share` of its points in view), that line is the
+        road's other edge: it changes sides and the middle is taken again. The outer line of a turn, close ahead or
+        just crossed, starts on the car's inner side and was taken for the inner edge, with the road's middle on
+        the floor (simulator, real_pink_r+68 seeds 1 and 3, 2nd lap: the car followed it off the board). Kept as it was
+        when the other side is no better. Returns the middle to use."""
+        def off(m):
+            if m is None:
+                return None
+            c, r = bev.to_px(m[:, 0], m[:, 1])
+            c, r = np.round(c).astype(int), np.round(r).astype(int)
+            ok = (c >= 0) & (r >= 0) & (r < valid.shape[0]) & (c < valid.shape[1])
+            c, r = c[ok], r[ok]
+            seen = valid[r, c] > 0
+            return float(np.mean(is_floor[r[seen], c[seen]])) if seen.sum() >= 5 else None
+        o0 = off(mid)
+        if o0 is None or o0 <= share:
+            return mid
+        lf = self.left is not None and self.left_age == 0 and not self.left_inferred
+        rf = self.right is not None and self.right_age == 0 and not self.right_inferred
+        if lf == rf:
+            return mid
+        keep = (self.left, self.right, self.left_age, self.right_age, self._x_left, self._x_right, self.left_inferred, self.right_inferred)
+        if rf:
+            self.left, self.right, self.left_age, self.right_age = self.right, None, 0, self.keep_frames + 1
+            self._x_left, self._x_right, self.left_inferred = _x_near(self.left), None, False
+        else:
+            self.left, self.right, self.left_age, self.right_age = None, self.left, self.keep_frames + 1, 0
+            self._x_left, self._x_right, self.right_inferred = None, _x_near(self.right), False
+        m2 = self.center()
+        o2 = off(m2)
+        if m2 is None or (o2 is not None and o2 >= o0):
+            (self.left, self.right, self.left_age, self.right_age, self._x_left, self._x_right, self.left_inferred, self.right_inferred) = keep
+            return mid
+        return m2
 
     def walls(self) -> list:
         return [w for w in (self.left, self.right) if w is not None and len(w) >= 2]

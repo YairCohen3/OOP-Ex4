@@ -13,6 +13,8 @@ heights ahead (median and 90th percentile), and frames where it was more than ha
 (a wrong road - the fake-lane kind of mistake).
 20 Dec. 2026 (loop, cycle 5): also wrong3 (more than 1.6 off 3 ahead) and the distance to the true line
 (d15/d30, median and p90, and wrong_d: either more than 1.6 from it), which does not blow up in sharp bends.
+21 Dec. 2026 (loop, cycle 8): dn (median, p90, and n_dn12: frames over 1.2): the largest distance to the true line over
+the middle's first camera height, from its near end wherever that is.
 """
 import contextlib, io, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -98,8 +100,14 @@ def run(track_name, seed, seconds, per_over):
                 v = per.process(frame, max(dt, 1e-3))
             truth = sim.true_center(sim.frame_pose)
             row = {"has": v.center is not None and len(v.center) >= 2, "e15": None, "e30": None,
-                   "d15": None, "d30": None}
+                   "d15": None, "d30": None, "dn": None}
             if row["has"]:
+                # 21 Dec. 2026 (loop, cycle 8): the middle's first camera height (from its near end, wherever that is):
+                # its largest distance to the true line. d15 has a value only where the middle reaches 1.5 ahead, so a
+                # change that only makes the same wrong middle reach nearer read as more wrong frames
+                c_ = np.asarray(v.center, float)[:, :2]
+                s_ = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(c_, axis=0), axis=1))])
+                row["dn"] = max(perp_dist(q, truth) for q in c_[s_ <= 1.0][::3])
                 for y, key in ((1.5, "e15"), (3.0, "e30")):
                     a, b = x_at(v.center, y), x_at(truth, y)
                     if a is not None and b is not None:
@@ -124,6 +132,7 @@ def summary(rows):
     # from the true middle, as a share of the frames with a middle at either
     d15 = np.array([r.get("d15") for r in rows if r.get("d15") is not None])
     d30 = np.array([r.get("d30") for r in rows if r.get("d30") is not None])
+    dn = np.array([r.get("dn") for r in rows if r.get("dn") is not None])
     dd = [max(x for x in (r.get("d15"), r.get("d30")) if x is not None) for r in rows
           if r.get("d15") is not None or r.get("d30") is not None]
     wrong_d = float(np.mean(np.array(dd) > 1.6)) if dd else 0.0
@@ -133,6 +142,7 @@ def summary(rows):
             "wrong_road": round(wrong, 3), "wrong3": round(wrong3, 3),
             "d15_med": round(f(d15, 50), 3), "d15_p90": round(f(d15, 90), 3), "d30_med": round(f(d30, 50), 3),
             "d30_p90": round(f(d30, 90), 3), "wrong_d": round(wrong_d, 3),
+            "dn_med": round(f(dn, 50), 3), "dn_p90": round(f(dn, 90), 3), "n_dn12": int((dn > 1.2).sum()),
             # 20 Dec. 2026 (loop, cycle 6b): the counts behind the shares - a change can add frames with a middle 1.5
             # ahead, and a share of more frames hides more wrong ones
             "n15": int(len(e15)), "n_wrong": int((e15 > 1.2).sum()), "n30": int(len(e30)), "n_wrong3": int((e30 > 1.6).sum())}

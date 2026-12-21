@@ -130,6 +130,9 @@ class Perception:
         self.corridor.cross_dashes = bool(p.get("cross_dashes", False))    # 21 Dec. (loop, cycle 8): see Corridor.__init__
         self.corridor.cross_angle = float(p.get("cross_angle", 0.0))       # 21 Dec. (loop, cycle 8): see Corridor.update
         self.corridor.wall_identity = bool(p.get("wall_identity", False))  # 21 Dec. (loop, cycle 8): see Corridor.__init__
+        # 21 Dec. 2026 (loop, cycle 8), both off by default: see Corridor.__init__, flip_off_board
+        self.mid_on_board = float(p.get("mid_on_board", 0.0))    # share of the middle on the floor that flips a lone wall (0 off)
+        self.corridor.wall_in_sight = bool(p.get("wall_in_sight", False))
         self.floor_arc = bool(p.get("floor_arc", False))             # D64
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
         self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at
@@ -481,6 +484,9 @@ class Perception:
                 if 1.0 < half < 3.0:
                     w = 2 * half
                     self.corridor.width = w if self.corridor.width is None else 0.95 * self.corridor.width + 0.05 * w
+            if self.mid_on_board > 0 and is_floor is not None and not self.corridor.outside:
+                # 21 Dec. 2026 (loop, cycle 8): see Corridor.flip_off_board
+                self.corridor.flip_off_board(self.corridor.center(), is_floor, self.valid, self.bev, self.mid_on_board)
             view.walls = self.corridor.walls()
             view.left_wall, view.right_wall = self.corridor.left, self.corridor.right
             view.corridor_width = self.corridor.width

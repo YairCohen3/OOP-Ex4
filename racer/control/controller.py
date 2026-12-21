@@ -187,6 +187,10 @@ class ControlParams:
                                     # straight road again (see the corridor steering, 19 Dec.)
     u_lock_at: float = 0.6          # ...locked once the bend starts this near ahead (camera heights)
     u_lock_start: float = 60.0      # ...or the road right ahead already turns this much its way (deg)
+    # 21 Dec. 2026 (loop, cycle 8): ...plus the way the car drives in this many seconds: what the picture shows is
+    # ~0.4 s old (video, processing), and the wheel needs ~0.4 s to its lock (wheel_rate, wheel_tau). 0 = off, as
+    # before - the car was ~0.8 camera heights into the bend with the wheel still straight
+    u_lock_lead: float = 0.0
     u_lock_look: float = 1.8        # ...getting ready: aiming this far ahead along the outside edge line
     u_lock_margin: float = 0.3      # ...this far from it besides half the car (camera heights)
     u_lock_straight: float = 15.0   # ...let go once the road ahead runs within this of straight on (deg)
@@ -220,6 +224,13 @@ class ControlParams:
     u_lock_near: tuple = (1.5, 6.0) # ...looked for over this stretch ahead (camera heights)
     u_prep_turn: float = 0.3        # ...getting ready without the outside edge in view: turn in at most this share
     u_lock_inner: float = 0.1       # ...let go early if the inner edge line comes this near the body
+    # 21 Dec. 2026 (loop, cycle 8): getting ready, the wheel turned outwards at most this share of the car's turn (0 = no
+    # limit, as before), less the more the outside edge line already runs the turn's way from the car: none left at
+    # u_prep_angle degrees (the car points at the line, or the bend has begun). Simulator, real_pink: aiming at a
+    # point 1.8 ahead, 0.85 out, the wheel went to full left lock 3 camera heights before a right U-turn and stayed
+    # there until the bend; the car met the outer line head on, the lock right came too late (3 of 3 runs)
+    u_prep_out_max: float = 0.0
+    u_prep_angle: float = 20.0
     u_lock_timeout: float = 12.0    # ...and never longer (s)
     u_lock_release: str = "road"    # "road": let go only inside a road running straight on (_road_ahead_ok);
                                     # "aligned": that only if the car went out over the turn's outer line
@@ -243,6 +254,26 @@ class ControlParams:
     # on the generated board (simulator, 300 s: 5 of col seed 1's exits, col seed 3's first)
     bend_commit_car: bool = False
     outside_return: bool = False    # out over an edge line: full lock back towards the road, slowly
+    # 21 Dec. 2026 (loop, cycle 8): the motion between the last two pictures (motion_hint: moves the remembered walls,
+    # the short map and the line memory while no dashes are near) by a small model of the car instead of the newest
+    # command's steady speed. The pictures are older than the command: what the car did between them, it did under
+    # the commands of hint_delay seconds ago; its speed follows the throttle with hint_tau; at full lock the wheels
+    # scrub and it drives hint_lock_slow slower than straight at the same throttle (tracked top-down, 19 Dec.: 13.5%
+    # 0.8 camera heights/s at full lock against 1.21 straight; 18 Dec.: "slows to half"); and the left servo is at
+    # full lock by Wheel hint_lock_left (car1). Before: with the throttle off for a bend (bend_coast) the hint
+    # said "standing still" while the car rolled on at up to 5 camera heights/s, and in a U-turn it moved the walls
+    # up to twice as far as the car went. hint_delay 0 = off (as before)
+    hint_delay: float = 0.0
+    hint_tau: float = 0.5
+    hint_lock_slow: float = 0.42
+    hint_lock_left: float = 17.0
+    # 21 Dec. 2026 (loop, cycle 8): the same model (hint_tau, hint_lock_slow; at the command, no delay) for what the
+    # controller counts itself: the U-turn's degrees turned (u_turned, u_lock_turned) and the distance left to its
+    # bend (u_togo). With the throttle table alone the count ran 1.45 times ahead of the truth at full lock, and
+    # stood still while the car rolled into the bend with the throttle off. u_lock_count_scale is then 1. The 1.2
+    # measured on 19 Dec. (15:32, 17:37) held for that day's throttle table (14.5% = 1.6 camera heights/s, really
+    # 2.8) and lock throttle (14.5%): the simulated car gives 1.41 there and 0.65 with today's table at 13.5%
+    count_model: bool = False
     hint_learn: bool = False        # the model's motion (for remembering the road unseen) scaled by the camera's measure
     slow_turn_wall_look: float = 0.0  # > 0: the edge lines' bend within this far counts for slowing too
     bend_coast: float = 0.0         # > 0: a sharp bend coming into view while fast: throttle off this long (s)
@@ -551,6 +582,9 @@ class Controller:
         self.hint_scale = getattr(self, "hint_scale", 1.0)   # learned: camera's distance / model's (kept over resets)
         self.turn_scale = getattr(self, "turn_scale", 1.0)   # ...and turn per distance
         self._last_hint = None
+        self.cmd_log = deque(maxlen=60)   # [seconds, Wheel %, Speed %] of the commands sent (hint_delay)
+        self.now_v = 0.0                  # the car's speed now, by the same model (count_model)
+        self.hint_v = 0.0                 # ...the car's speed when the last picture was taken, by the model
         self.u_radius = 9.0               # radius of the bend's middle line, fitted (camera heights)
         self.u_outer_turn = None          # how much the outside edge line bends right in front of the car (deg)
         self.u_togo = 9.0                 # distance left to the bend: seen, then counted down as the car drives
@@ -656,7 +690,7 @@ class Controller:
                             pass
         if self.u_dir:
             # how far round the car has come since the U-turn began (from its own steering and speed)
-            self.u_turned += float(self._v_of(abs(self.speed))) * float(self._kappa_of(self.wheel)) * dt
+            self.u_turned += self._v_count() * float(self._kappa_of(self.wheel)) * dt
             self.u_time += dt
         lw0, rw0 = getattr(view, "left_wall", None), getattr(view, "right_wall", None)
         inside = lw0 is not None and rw0 is not None and len(lw0) and len(rw0) \
@@ -1060,6 +1094,8 @@ class Controller:
         while the dashes are out of view and the odometry has nothing to measure: in a tight
         turn the steering goes on changing after the last measurement, and the turn it makes then
         is the one that matters. None until a speed was measured."""
+        if self.p.hint_delay > 0:
+            return self._delayed_hint(dt)
         v = self.meter.value
         if self.p.speed_open_loop:                  # the throttle's speed, not the camera's (D63)
             v = self._v_of(self.speed) if self.speed > 0 else 0.0
@@ -1115,6 +1151,54 @@ class Controller:
         if sel.sum() < 2:
             return None
         return float(max(0.0, np.max(2.0 * (x[sel] + h) / den[sel])))
+    def _v_steady(self, wheel: float, pct: float) -> float:
+        """The steady speed at this Wheel % and Speed %: the throttle table's, less the wheels' scrub at full lock
+        (hint_lock_slow; 21 Dec. 2026, loop cycle 8)."""
+        p = self.p
+        span = 50.0 if wheel >= 50.0 else max(50.0 - p.hint_lock_left, 1.0)
+        share = min(abs(wheel - 50.0) / span, 1.0)
+        v0 = self._v_of(pct) if pct > 0 else 0.0
+        return max(v0 - p.hint_lock_slow * share ** 2, 0.3 * v0)
+
+    def _v_count(self) -> float:
+        """The speed the U-turn's own counts go by (count_model)."""
+        return self.now_v if self.p.count_model else float(self._v_of(abs(self.speed)))
+
+    def _delayed_hint(self, dt: float):
+        """21 Dec. 2026 (loop, cycle 8): the motion between the last two pictures, by the car's model under the
+        commands that were acting then (see hint_delay). None before the first command and while backing up."""
+        p = self.p
+        if dt <= 0 or not self.cmd_log or self.escape is not None or self.cmd_log[-1][2] < 0:
+            self._last_hint = None
+            self.hint_v = 0.0
+            return None
+        log = list(self.cmd_log)
+        ages, a = [], 0.0
+        for dur, _, _ in reversed(log):          # how long ago each command was sent (the newest: just now)
+            ages.append(a)
+            a += dur
+        ages = ages[::-1]
+        n = max(1, int(np.ceil(dt / 0.02)))
+        h = dt / n
+        d = th = 0.0
+        for i in range(n):
+            age = p.hint_delay + dt - (i + 0.5) * h
+            cmd = None
+            for ag, c in zip(ages, log):         # the newest command at least that old
+                if ag >= age:
+                    cmd = c
+            if cmd is None:
+                w_, v_ss = 50.0, 0.0             # before the first command: standing
+            else:
+                w_ = cmd[1]
+                v_ss = self._v_steady(w_, cmd[2])
+                if w_ < 50.0:                    # the left servo: at full lock by hint_lock_left already
+                    w_ = 50.0 - 50.0 * min((50.0 - w_) / max(50.0 - p.hint_lock_left, 1.0), 1.0)
+            self.hint_v += (v_ss - self.hint_v) * min(1.0, h / max(p.hint_tau, 1e-3))
+            d += self.hint_v * h
+            th += self.hint_v * h * self._kappa_of(w_)
+        self._last_hint = (d, th)
+        return d, th
 
     def _road_ahead_ok(self, view, near_turn) -> bool:
         """The lock of a sharp turn may be let go (u_lock): the car is inside a road - between two
@@ -1180,6 +1264,7 @@ class Controller:
     def step(self, view, dt: float, enabled: bool = True) -> Command:
         p = self.p
         cmd = Command()
+        self.now_v += (self._v_steady(self.wheel, self.speed) - self.now_v) * min(1.0, dt / max(p.hint_tau, 1e-3))
         v_meas = self.meter.update(getattr(view, "moved", None) if view is not None else None, dt)
         if p.hint_learn and view is not None and getattr(self, "_last_hint", None) is not None:
             # the camera's measure of the last step (the dashes' motion) against the model's: learn the ratio
@@ -1448,6 +1533,17 @@ class Controller:
                                 tgt = (ow[k_, 0] + d * off_out, ow[k_, 1])
                                 kappa = float(np.clip(steer_pursuit(None, v_meas, p, tgt),
                                                       -self._kplan["left"], self._kplan["right"]))
+                                if p.u_prep_out_max > 0 and kappa * d < 0:       # 21 Dec. 2026: see u_prep_out_max
+                                    o1_ = self._predict(ow, v_meas, dt)
+                                    o1_ = o1_[o1_[:, 1] > 0.0]
+                                    phi_ = 0.0
+                                    if len(o1_) >= 3:
+                                        s1_ = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(o1_, axis=0), axis=1))])
+                                        e1_ = o1_[int(min(np.searchsorted(s1_, 1.0), len(o1_) - 1))] - o1_[0]
+                                        phi_ = d * float(np.degrees(np.arctan2(e1_[0], e1_[1])))
+                                    lim_ = p.u_prep_out_max * self._kplan["left" if d > 0 else "right"] \
+                                        * float(np.clip(1.0 - phi_ / max(p.u_prep_angle, 1.0), 0.0, 1.0))
+                                    kappa = -d * min(abs(kappa), lim_)
                                 cmd.limit = "U-turn: getting ready"
                                 steered = True
                         if not steered and kappa is not None and d * kappa > p.u_prep_turn * self._kplan["right" if d > 0 else "left"]:
@@ -1458,7 +1554,7 @@ class Controller:
                         # road ahead turned, it came on 2 camera heights early and hit the inner line)
                         # the bend goes out of view before it is reached (the camera sees nothing
                         # nearer than about 1 camera height): the distance last seen, counted down
-                        self.u_togo -= float(self._v_of(abs(self.speed))) * dt * p.u_togo_scale
+                        self.u_togo -= self._v_count() * dt * p.u_togo_scale
                         # ...but when the outside edge line is in view, it says when: the moment it starts
                         # to bend the turn's way right in front of the car (19 Dec. 14:20: the bend
                         # measured far ahead and counted down locked 5 s early, mid-straight)
@@ -1485,7 +1581,7 @@ class Controller:
                                     else:
                                         self.u_togo = togo_
                                     self.u_togo_outer = True
-                        trigger = self.u_togo <= p.u_lock_at
+                        trigger = self.u_togo <= p.u_lock_at + p.u_lock_lead * max(self._v_count(), 0.0)
                         if p.u_lock_fit > 0:
                             k_in = self._k_inner(view, self.u_dir, v_meas, dt)
                             if k_in is not None:
@@ -1513,7 +1609,7 @@ class Controller:
                                 self.u_lock_phase = "follow"
                     if self.u_lock_phase == "turn":
                         self.u_lock_t += dt
-                        self.u_lock_turned += abs(np.degrees(float(self._v_of(abs(self.speed))) * float(self._kappa_of(self.wheel)) * dt))
+                        self.u_lock_turned += abs(np.degrees(self._v_count() * float(self._kappa_of(self.wheel)) * dt))
                         if p.u_lock_release == "aligned":
                             # (19 Dec. 15:32, Yair: the lock is held until the car is back inside a road only
                             # when it left the turning circle - went out over the outer line, the circle wider
@@ -1965,7 +2061,7 @@ class Controller:
             # the sharp turn's lock holds with the lines out of sight too (19 Dec.: round the U-turn
             # the lines left the picture and the "searching" steering let go of the wheel)
             self.u_lock_t += dt
-            self.u_lock_turned += abs(np.degrees(float(self._v_of(abs(self.speed))) * float(self._kappa_of(self.wheel)) * dt))
+            self.u_lock_turned += abs(np.degrees(self._v_count() * float(self._kappa_of(self.wheel)) * dt))
             wheel_goal = 50.0 + min(p.wheel_limit, 50.0) * (1.0 if self.u_dir > 0 else -1.0)
             if p.u_lock_turn_max > 0 and self.u_lock_turned * p.u_lock_count_scale >= p.u_lock_turn_max:
                 self.u_dir, self.u_since, self.u_lock_phase = 0, 0.0, None
@@ -2037,4 +2133,5 @@ class Controller:
             self.v_est += (0.0 - self.v_est) * min(1.0, dt / max(p.motor_tau, 1e-3))
         self.wheel_history.append(wheel_lin)
         self.speed_history.append(cmd.speed)
+        self.cmd_log.append((dt, wheel_lin, cmd.speed))
         return cmd

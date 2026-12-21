@@ -108,3 +108,21 @@ def test_turn_hold_does_not_hold_a_swing_against_the_road():
         c.hold_dir = 0
         cmd = c.step(_view([[0.0, 3.0], [0.0, 4.0]], source="memory", visible=4.0, turn=turn), 0.05)
         assert cmd.limit != "turn hold"
+
+
+def test_motion_hint_follows_the_commands_of_the_picture():
+    """21 Dec. 2026 (loop, cycle 8): hint_delay - the motion between two pictures under the commands acting then."""
+    from racer.control import Controller, ControlParams
+    table = [[10.0, 0.0], [13.5, 1.21], [16.5, 5.8]]
+    c = Controller(ControlParams(speed_open_loop=True, throttle_table=table, hint_delay=0.3))
+    for _ in range(40):                        # a long time straight at 16.5%
+        c.cmd_log.append((0.1, 50.0, 16.5)); c.motion_hint(0.1)
+    d, th = c.motion_hint(0.1)
+    assert abs(d - 0.58) < 0.03 and abs(th) < 1e-6
+    c.cmd_log.append((0.1, 100.0, 0.0))        # throttle off, full lock: not seen in the pictures yet
+    d, th = c.motion_hint(0.1)
+    assert d > 0.5 and abs(th) < 1e-6
+    for _ in range(40):                        # full lock at 13.5%: slower than straight (the wheels scrub)
+        c.cmd_log.append((0.1, 100.0, 13.5)); c.motion_hint(0.1)
+    d, th = c.motion_hint(0.1)
+    assert 0.07 < d < 0.09 and th > 0

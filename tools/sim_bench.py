@@ -26,6 +26,15 @@ def bench_pass(r, laps_needed=3, max_exit=1.5):
     return (laps >= laps_needed and not r.get("fell_off") and long_ex == 0), laps, long_ex
 
 
+def stop_before(r, laps_needed=3):
+    """21 Dec. 2026 (loop, cycle 8): the first time the real car would have stopped and waited for G (run_sim
+    car_stops: no line for too long, or the board's border ahead) before the 3rd lap's end, or None. Printed beside
+    the owner's bar, not part of it."""
+    lt = r.get("lap_times") or []
+    end = lt[laps_needed - 1] if len(lt) >= laps_needed else r.get("time", 1e9)
+    return next((s for s in r.get("car_stops") or [] if s[0] <= end), None)
+
+
 def job(a):
     name, over, sim_over, seed, dur = a
     over = dict(over); per_over = over.pop("perception", {}); tname = over.pop("_t", TRACK)
@@ -70,7 +79,9 @@ if __name__ == "__main__":
         for s, r in rows:
             p, laps, long_ex = bench_pass(r)
             cells.append(f"{r.get('track', '?')[:10]}/{s}:{'PASS' if p else 'fail'}(laps {laps}, long exits {long_ex}"
-                         f"{', FELL' if r.get('fell_off') else ''})")
-        print(f"{n:22s} passing {sum(bench_pass(r)[0] for s, r in rows)}/{len(rows)}  " + "  ".join(cells))
+                         f"{', FELL' if r.get('fell_off') else ''}"
+                         f"{', the real car stops at %.0f s: %s' % tuple(stop_before(r)) if stop_before(r) else ''})")
+        print(f"{n:22s} passing {sum(bench_pass(r)[0] for s, r in rows)}/{len(rows)}, without a stop "
+              f"{sum(bench_pass(r)[0] and not stop_before(r) for s, r in rows)}/{len(rows)}  " + "  ".join(cells))
         print(f"{'':22s} exit durations {[r.get('exit_durations') for s, r in rows]}")
     print("seconds", round(time.time() - t))

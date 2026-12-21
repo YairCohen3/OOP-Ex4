@@ -139,6 +139,13 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
     # or this many times this computer's own processing time: the car's laptop took about 4 times
     # as long as the development machine for the same frames (17 December 2026)
     process_scale = float(sim_cfg.get("process_scale", 0.0))
+    # 21 Dec. 2026 (loop, cycle 8): where the real car would have stopped and waited for G (run_car: no line for
+    # car: lost_line_stop_s, longer in a U-turn or turning hard; a stop at the board's border). The simulated car
+    # drove on through those (up to recovery_time, 8 s, blind) and could count laps the real one never gets to.
+    # Only noted here (summary: car_stops) - the drive goes on, to show what comes after; the bench prints it
+    car_cfg = cfg.get("car", {})
+    lost_stop, u_blind = float(car_cfg.get("lost_line_stop_s", 0.0)), float(car_cfg.get("u_blind_s", 3.0))
+    blind_for, car_stops, stopping = 0.0, [], None
     last = None
     times, sources = [], []
     wall0 = time.perf_counter()
@@ -159,6 +166,13 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
             cmd = controller.step(view, max(dt, 1e-3))
             times.append(time.perf_counter() - t0)
             sources.append(view.source)
+            in_u = bool(getattr(getattr(controller, "base", controller), "u_dir", 0)) or abs(float(cmd.wheel) - 50.0) > 40.0
+            blind_for = blind_for + dt if view.source in ("none", "lost") else 0.0
+            why = cmd.limit if cmd.limit in ("floor stop", "border stop") else \
+                "no line" if 0 < lost_stop and blind_for > (max(lost_stop, u_blind) if in_u else lost_stop) else None
+            if why is not None and stopping is None:          # a stop's first moment
+                car_stops.append((round(sim.t, 2), why))
+            stopping = why
             pt = process_time + process_scale * times[-1]
             if pt > 0:
                 # the laptop's processing time: the car drives on with the last command meanwhile,
@@ -205,6 +219,7 @@ def run_sim(cfg: dict, seed: int = 0, style: str | None = None, duration: float 
     out = sim.summary()
     times_ms = np.array(times) * 1000 if times else np.array([0.0])
     n = max(len(sources), 1)
+    out["car_stops"] = car_stops
     out.update({"track": track.name, "style": track.style, "median_ms": float(np.median(times_ms)),
                 "no_line_pct": round(100 * sources.count("none") / n, 1),
                 "folder": str(rec.folder) if rec else None})
