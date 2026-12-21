@@ -63,6 +63,11 @@ class VehicleParams:
     # Wheel ~17%. Right: 0xC0 23 cm against 20 at 0xFF (87%), full by ~0xD0 = Wheel 100 - linear, as before
     steer_lock_wheel_left: float = 0.0
     steer_lock_wheel_right: float = 100.0
+    # 21 Dec. 2026 (loop, cycle 8): True = the full lock is the wheels' mechanical stop - the trim shifts the servo's
+    # centre, so it cannot turn the wheels past the stop, and what is sent beyond the lock makes up for it. False
+    # (as before) = the trim is added at full lock too: a car pulling 2 degrees right turned 26.3 degrees right
+    # (nobody measured more than 24.3) and only 14.5 left
+    steer_stops: bool = False
     # tyres
     mu: float = 0.7                  # grip (tyre on that surface)
     stiffness_front: float = 9.0     # cornering stiffness / axle load, per radian
@@ -130,6 +135,13 @@ class Vehicle:
         else:
             frac = -min(1.0, (50.0 - wheel_pct) / max(50.0 - p.steer_lock_wheel_left, 1e-6))
         side = p.max_steer_right_deg if frac >= 0 else p.max_steer_left_deg
+        if p.steer_stops:   # 21 Dec. 2026 (loop, cycle 8): trim before the stops, not after them
+            if wheel_pct < 50.0:   # not cut at -1: the Wheel sent beyond the left lock (17 -> 0) takes up the trim
+                frac = -(50.0 - wheel_pct) / max(50.0 - p.steer_lock_wheel_left, 1e-6)
+            else:
+                frac = (wheel_pct - 50.0) / max(p.steer_lock_wheel_right - 50.0, 1e-6)
+            deg = max(-p.max_steer_left_deg, min(p.max_steer_right_deg, frac * side + p.steer_trim_deg))
+            return math.radians(deg) - p.gyro_gain * self.r
         deg = frac * side + p.steer_trim_deg
         return math.radians(deg) - p.gyro_gain * self.r
 

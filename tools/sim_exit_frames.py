@@ -3,7 +3,7 @@
 Re-runs one simulated drive exactly as tools/sim_bench.py does (same board, track, seed and control
 overrides - the runs are deterministic) with the debug overlay, and saves overlay frames from a little
 before each exit to just after it, with the simulator's truth drawn on top: the true road middle in
-magenta and the true road edges (middle +- half the road width) in thin green, both for the pose the
+magenta and the true road edges in thin green, both for the pose the
 frame was taken from (the video delay). Compare them with the car's own lines to tell a PERCEPTION exit
 (wrong middle, wrong road, a missed edge, a fake lane) from a DRIVING one (seen right, driven wrong).
 
@@ -86,11 +86,10 @@ def main():
                     img = overlay.copy()
                     cam = sim.cam
                     truth = sim.true_center(sim.frame_pose, max_dist=9.0)
-                    d = np.gradient(truth, axis=0)
-                    n = np.column_stack([-d[:, 1], d[:, 0]]) / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
-                    hw = sim.track.road_width / 2
-                    for pts, col, th in ((truth, (255, 0, 255), 3), (truth + n * hw, (0, 255, 0), 1),
-                                         (truth - n * hw, (0, 255, 0), 1)):
+                    # 21 Dec. 2026 (loop, cycle 8): the edges the exits are counted by (was: half the road's median
+                    # width from the middle, up to a camera height off the real line in the real board's corners)
+                    e_l, e_r = sim.true_edges(sim.frame_pose, max_dist=9.0)
+                    for pts, col, th in ((truth, (255, 0, 255), 3), (e_l, (0, 255, 0), 1), (e_r, (0, 255, 0), 1)):
                         pts = pts[pts[:, 1] > 0.3]
                         if len(pts) < 2:
                             continue

@@ -81,8 +81,14 @@ control:
 sim_car: {max_steer_left_deg: 16.52, max_steer_right_deg: 24.28, speed_tau: 0.5, motor_brake: 1.0, max_speed: 27.6,
   min_speed_pct: 7.8, wheelbase: 1.375, rolling: 0.001, fps: 25.7, drop_rate: 0.02, freeze_rate: 0.005,
   steer_trim_deg: 0.0, steer_trim_sd: 1.0, scrub: 0.0028, scrub_per_side: true, kinematic_below: 0.1, latency: 0.32, latency_jitter: 0.004, gyro_gain: 0.0,
-  steer_lock_wheel_left: 17.0, process_time: 0.1,
+  steer_lock_wheel_left: 17.0, steer_stops: true, process_time: 0.1,
   throttle_map: [[10.0, 0.0], [11.5, 0.86], [12.5, 0.96], [13.5, 1.21], [15.3, 4.0], [16.5, 5.8], [20.0, 9.0], [30.0, 14.0]]}
+# 21 Dec. (simulator, loop cycle 8): steer_stops true (was not set: the drawn trim, +-1 degree, was added at full
+# lock too, so a car pulling 2 degrees right turned 26.3 degrees right - tighter than the car was ever measured -
+# and only 14.5 left). The locks are the wheels' stops: car1's circle stops changing
+# from ~80 bytes left and ~0xD0 right of the centre byte (runs/cars/car1.json, config.yaml steer_right), and the
+# trim is a shift of that centre (0x73 -> 0x78, 19 Dec.). So a trim to the left still costs right lock (Wheel 100 =
+# 0xD0 is just at the stop), one to the right adds none, and the left lock (0x00, 40 bytes past its stop) is always full
 # 21 Dec. (simulator, loop cycle 7): process_time 0.1, latency 0.42 -> 0.32. The simulated laptop decided at
 # every frame (25.7 a second) with no processing time; the real one decides ~10 times a second (config.yaml
 # min_fps note, 19 Dec.: "3.8 a second instead of 10"; 18 Dec.: 9.5 -> 7 with the dash finder, a fifth saved
