@@ -196,9 +196,16 @@ class Lanes:
             score = 0.0
             # the car is on the road: the road is on the car's side of an edge line
             car_side, car_d = _side(c, t, np.zeros((1, 2)))
-            score += 2.0 * car_side[0]                 # car to the right of the line: it is the LEFT edge (the surest cue
+            # ...weighed by how clearly: the sine of the angle between the line and the way to the car (24 Dec.
+            # 23:31: the outer line pointing away to the side, the sign flipped frame by frame, memory made it R)
+            j_ = int(np.argmin(np.hypot(c[:, 0], c[:, 1])))
+            v_ = -c[j_] / max(np.hypot(*c[j_]), 1e-6)
+            clear_ = abs(t[j_, 0] * v_[1] - t[j_, 1] * v_[0])
+            score += 2.0 * clear_ * car_side[0]        # car to the right of the line: it is the LEFT edge (the surest cue
                                                         # while the car is on the road; 24 Dec. 20:36: one stray dash and the
                                                         # memory outweighed it, the outer line became R in the last U-turn)
+            # where it starts: well to the left of the car, a left edge; well to the right, a right edge
+            score += 1.5 * float(np.clip(-c[j_, 0] / 1.5, -1.0, 1.0))
             # the dashes beside it, half a road off, are on the road's side
             if len(D_in):
                 sd, dd = _side(c, t, D_in)

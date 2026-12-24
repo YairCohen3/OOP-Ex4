@@ -291,6 +291,9 @@ class ControlParams:
     lock_exit_coast: float = 0.0    # > 0: when a sharp bend's held full lock ends, the throttle at most lock_exit_pct
     lock_exit_pct: float = 10.0     # ...for this long (s): straightening, the car speeds up by itself (the full lock's drag
                                     # is gone, Yair) and went wide in the next bend (24 Dec. 22:56)
+    lock_end_deg: float = 0.0       # > 0: held full lock and the bend left ahead under this (degrees): the turn is ending -
+                                    # no extra throttle, at most lock_exit_pct (Yair, 24 Dec. 23:31: power while the wheel is
+                                    # locked, and towards the turn's end the power drops)
     lock_boost_held: bool = False   # True: the extra throttle only while a sharp bend's full lock is held (24 Dec. 22:33:
                                     # at a left full lock after the U-turn it made the car fast and wide, onto the next road)
     lock_boost: float = 0.0         # Speed % added at full lock (from 30% of the wheel on), against drag
@@ -541,6 +544,7 @@ class Controller:
         self._wheel_goals = deque(maxlen=9)
         self.lock_dir, self.lock_t, self.lock_over, self.lock_against = 0, 0.0, 0.0, 0.0
         self.lock_exit_t = 0.0
+        self.lock_deg = 0.0
         self.v_ramp = None                # the target speed last used (accel_rate)
         self.v_est = 0.0                  # the car's speed, from what was sent (D70, active braking)
         self.integral = 0.0 if self.p.feedforward else self.p.start_output
@@ -1897,6 +1901,7 @@ class Controller:
         lock_before_ = self.lock_dir
         if p.lock_bend_deg > 0 and has_line and view is not None and view.center is not None:
             deg_, sgn_ = _bend_deg(view.center, p.lock_look)
+            self.lock_deg = deg_ if sgn_ == self.lock_dir or not self.lock_dir else 0.0
             if self.lock_dir and p.lock_hold > 0:
                 self.lock_t += dt
                 over_ = deg_ < p.lock_release or sgn_ == -self.lock_dir
@@ -1942,7 +1947,12 @@ class Controller:
             if speed_goal > 0 and self.escape is None and not self.u_dir:
                 speed_goal = min(speed_goal, p.bend_coast_pct)   # rolling, throttle low: slowing for the bend
                 cmd.limit = "bend ahead: coasting"
-        if p.lock_boost > 0 and speed_goal > 0 and self.escape is None and (not p.lock_boost_held or self.lock_dir):
+        ending_ = bool(self.lock_dir) and p.lock_end_deg > 0 and self.lock_deg < p.lock_end_deg
+        if ending_ and speed_goal > 0 and self.escape is None:
+            speed_goal = min(speed_goal, p.lock_exit_pct)
+            cmd.limit = "bend ending: coasting"
+        if p.lock_boost > 0 and speed_goal > 0 and self.escape is None and (not p.lock_boost_held or self.lock_dir) \
+                and not ending_:
             # more throttle with the wheels near full lock (18 Dec.): at 11-12% and full lock the car
             # all but stalled in a U-turn - loud, crawling - and the lines slipped out of view
             share = float(np.clip((abs(self.wheel - 50.0) - 30.0) / 20.0, 0.0, 1.0))
