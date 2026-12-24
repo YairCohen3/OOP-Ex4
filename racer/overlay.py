@@ -117,6 +117,22 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
                 nxt = arc[k] + 0.5
                 j = int(min(np.searchsorted(arc, arc[k] + 0.35), len(wp) - 1))
                 cv2.line(out, tuple(ip[k]), tuple(wp[j]), blue, max(1, thick - 1), cv2.LINE_AA)
+    # the road by rules (24 Dec.): each edge marked L or R where it starts, the middle in yellow
+    if view is not None and str(getattr(view, "source", "")).startswith("lanes"):
+        for wall, tag in ((getattr(view, "left_wall", None), "L"), (getattr(view, "right_wall", None), "R")):
+            if wall is None or len(wall) < 2:
+                continue
+            pts = wall[wall[:, 1] > 0.3] if (wall[:, 1] > 0.3).sum() >= 2 else wall
+            ip = _to_image(cam, pts, out.shape)
+            if ip is not None and len(ip):
+                x, y = ip[0]
+                _text(out, tag, (int(x) + 6, int(y) - 6), 0.9 * scale, (0, 0, 255), max(1, int(2 * scale)))
+        if view.center is not None and len(view.center) >= 2:
+            c = view.center[view.center[:, 1] > 0.3] if (view.center[:, 1] > 0.3).sum() >= 2 else view.center
+            ip = _to_image(cam, c, out.shape)
+            ip = ip[np.isfinite(ip).all(axis=1)] if ip is not None else None
+            if ip is not None and len(ip) >= 2:
+                cv2.polylines(out, [ip.astype(np.int32)], False, YELLOW, thick + 1, cv2.LINE_AA)
     # one dot on every dash of the middle line found in this frame (18 Dec.)
     blobs = getattr(view, "dash_blobs", None) if view is not None else None
     if blobs:

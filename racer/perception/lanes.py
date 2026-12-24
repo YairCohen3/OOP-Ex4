@@ -1,0 +1,195 @@
+"""The road by rules (24 Dec. 2026, Yair's rules for the image and the overlay):
+
+1. The edge lines come first: everything else is read from them.
+2. At every moment each edge line seen is either the LEFT edge or the RIGHT edge - decided, not guessed
+   per line on its own: by the car's own side of it, the dashes beside it, the floor beyond it, and which
+   edge it was a moment ago.
+3. Only up to a set distance ahead (`reach`): nothing farther is worked out or drawn.
+4. Nothing lies left of the left edge or right of the right edge: not the middle, not a dash.
+5. The dashed line is between the left and the right edge; a mark outside is not a dash.
+
+The road's middle: halfway between the two edges when both are seen; else the dashes between them; else
+one edge moved half a road towards the road's side.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from .memory import move_points
+
+
+def _prep(c, reach):
+    """A line from its end nearest the car, cut at `reach` (straight-line distance), resampled every 0.1."""
+    c = np.asarray(c, float)[:, :2]
+    if len(c) < 2:
+        return None
+    if np.hypot(*c[-1]) < np.hypot(*c[0]):
+        c = c[::-1]
+    keep = np.hypot(c[:, 0], c[:, 1]) <= reach
+    if keep.sum() < 2:
+        return None
+    # the part within reach, from the near end (a line can leave and come back: stop at the first exit)
+    first_out = np.argmax(~keep) if (~keep).any() else len(c)
+    c = c[:max(first_out, 2)] if keep[0] else c[keep]
+    seg = np.linalg.norm(np.diff(c, axis=0), axis=1)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    if s[-1] < 1e-6:
+        return None
+    t = np.arange(0.0, s[-1] + 1e-9, 0.1)
+    return np.stack([np.interp(t, s, c[:, 0]), np.interp(t, s, c[:, 1])], axis=1)
+
+
+def _frame(c):
+    """Unit direction (near -> far) and right-hand normal at each point."""
+    t = np.gradient(c, axis=0)
+    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-9)
+    return t, np.stack([t[:, 1], -t[:, 0]], axis=1)
+
+
+def _side(c, t, pts):
+    """For each point: + if it lies right of the line (seen along it, near -> far), - if left; and its
+    distance from the line."""
+    d = np.linalg.norm(pts[:, None, :] - c[None, :, :], axis=2)
+    j = np.argmin(d, axis=1)
+    v = pts - c[j]
+    cross = t[j, 0] * v[:, 1] - t[j, 1] * v[:, 0]       # > 0: left of the direction
+    return -np.sign(cross), d[np.arange(len(pts)), j]
+
+
+class Lanes:
+    def __init__(self, p: dict, bev):
+        self.bev = bev
+        self.reach = float(p.get("lane_reach", 4.0))          # rule 3: camera heights ahead at most
+        self.half = float(p.get("lane_half", 1.8))            # half a road, until measured
+        self.min_len = float(p.get("lane_min_len", 0.8))      # an edge line seen at least this long
+        self.floor_probe = float(p.get("lane_floor_probe", 0.5))
+        self.left = None                                      # the edges a moment ago (moved with the car)
+        self.right = None
+        self.age = [99, 99]
+
+    def reset(self):
+        self.left = self.right = None
+        self.age = [99, 99]
+
+    def _floor_side(self, c, n, is_floor):
+        """+1: floor just beyond the line's right side, -1: its left side, 0: neither or both."""
+        if is_floor is None:
+            return 0
+        votes = []
+        for sgn in (1, -1):
+            q = c + sgn * self.floor_probe * n
+            col, row = self.bev.to_px(q[:, 0], q[:, 1])
+            ok = (row >= 0) & (row < is_floor.shape[0]) & (col >= 0) & (col < is_floor.shape[1])
+            votes.append(float(np.mean(is_floor[row[ok].astype(int), col[ok].astype(int)])) if ok.sum() >= 3 else 0.0)
+        if max(votes) > 0.5 and min(votes) < 0.2:
+            return 1 if votes[0] > votes[1] else -1
+        return 0
+
+    @staticmethod
+    def _match(c, old):
+        if old is None or len(old) < 2:
+            return 99.0
+        d = np.min(np.linalg.norm(c[:, None, :] - old[None, :, :], axis=2), axis=1)
+        return float(np.median(d))
+
+    def update(self, curves, dashes, is_floor, motion):
+        """curves: the solid lines found (floor coordinates); dashes: dash blobs (cx, cy).
+        Returns dict: left, right, center, dashes (the ones kept), source."""
+        for k, name in enumerate(("left", "right")):
+            old = getattr(self, name)
+            if old is not None and motion is not None:
+                old = move_points(old, motion[0], motion[1], 0.0)
+                setattr(self, name, old if np.any(old[:, 1] > 0) else None)
+            self.age[k] += 1
+        D = np.array([[d.cx, d.cy] for d in dashes], float) if dashes else np.zeros((0, 2))
+        D_in = D[np.hypot(D[:, 0], D[:, 1]) <= self.reach] if len(D) else D
+        cands = []
+        for c0 in curves or []:
+            c = _prep(c0, self.reach)
+            if c is None or len(c) * 0.1 < self.min_len:
+                continue
+            t, n = _frame(c)
+            score = 0.0
+            # the car is on the road: the road is on the car's side of an edge line
+            car_side, car_d = _side(c, t, np.zeros((1, 2)))
+            score += 1.0 * car_side[0]                 # car to the right of the line: it is the LEFT edge
+            # the dashes beside it, half a road off, are on the road's side
+            if len(D_in):
+                sd, dd = _side(c, t, D_in)
+                near = (dd > 0.6) & (dd < 2.8)
+                if near.any():
+                    score += float(np.clip(1.5 * np.sum(sd[near]), -3.0, 3.0))
+            # floor beyond it: the road is on the other side
+            fs = self._floor_side(c, n, is_floor)
+            score += -2.0 * fs                          # floor on its right: the road is on its left - the RIGHT edge
+            # which edge it was a moment ago
+            ml, mr = self._match(c, self.left), self._match(c, self.right)
+            if min(ml, mr) < 0.5:
+                score += 3.0 if ml < mr else -3.0
+            cands.append({"c": c, "t": t, "n": n, "score": score, "dist": float(car_d[0])})
+        lefts = sorted([x for x in cands if x["score"] > 0], key=lambda x: x["dist"])
+        rights = sorted([x for x in cands if x["score"] < 0], key=lambda x: x["dist"])
+        L = lefts[0] if lefts else None
+        R = rights[0] if rights else None
+        if L is not None and R is not None:
+            # a road is 2.5-5.5 wide and its left edge is left of its right edge: else keep the surer one
+            sd, dd = _side(L["c"], L["t"], R["c"])
+            w = float(np.median(dd))
+            if not (2.5 <= w <= 5.5) or np.mean(sd > 0) < 0.7:
+                if abs(L["score"]) >= abs(R["score"]):
+                    R = None
+                else:
+                    L = None
+            else:
+                self.half = 0.9 * self.half + 0.1 * (w / 2)
+        # rule 5: the dashes between the edges (left edge: on its right; right edge: on its left)
+        keep = np.ones(len(D_in), bool)
+        if len(D_in):
+            if L is not None:
+                sd, dd = _side(L["c"], L["t"], D_in)
+                keep &= (sd > 0) & (dd < 2 * self.half + 0.5)
+            if R is not None:
+                sd, dd = _side(R["c"], R["t"], D_in)
+                keep &= (sd < 0) & (dd < 2 * self.half + 0.5)
+        kept_idx = np.nonzero(keep)[0] if len(D_in) else np.zeros(0, int)
+        # the road's middle
+        center, source = None, "lanes: none"
+        mids = []
+        if L is not None:
+            mids.append(L["c"] + self.half * L["n"])
+        if R is not None:
+            mids.append(R["c"] - self.half * R["n"])
+        if len(mids) == 2:
+            a, b = mids
+            d = np.linalg.norm(a[:, None, :] - b[None, :, :], axis=2)
+            center = 0.5 * (a + b[np.argmin(d, axis=1)])
+            source = "lanes: both edges"
+        elif len(kept_idx) >= 2:
+            P = D_in[kept_idx]
+            center = P[np.argsort(np.hypot(P[:, 0], P[:, 1]))]
+            source = "lanes: dashes"
+        elif mids:
+            center = mids[0]
+            source = "lanes: left edge" if L is not None else "lanes: right edge"
+        elif len(kept_idx) == 1:
+            center = None
+        if center is not None:
+            # rule 4: nothing left of the left edge or right of the right edge (and within reach)
+            ok = np.hypot(center[:, 0], center[:, 1]) <= self.reach
+            if L is not None:
+                ok &= _side(L["c"], L["t"], center)[0] > 0
+            if R is not None:
+                ok &= _side(R["c"], R["t"], center)[0] < 0
+            center = center[ok]
+            if len(center) < 2:
+                center, source = None, "lanes: none"
+        if L is not None:
+            self.left, self.age[0] = L["c"], 0
+        elif self.age[0] > 5:
+            self.left = None
+        if R is not None:
+            self.right, self.age[1] = R["c"], 0
+        elif self.age[1] > 5:
+            self.right = None
+        return {"left": None if L is None else L["c"], "right": None if R is None else R["c"],
+                "center": center, "dash_idx": kept_idx, "dashes_in": D_in, "source": source}

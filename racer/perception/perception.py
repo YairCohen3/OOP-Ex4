@@ -87,6 +87,10 @@ class Perception:
         # outer line, the island between two roads) has no dashes. 87% of a manual drive's frames had
         # two dashes or more. Only where there is no such chain: the walls' middle
         self.dash_first = bool(p.get("dash_first", False))
+        self.lanes = None
+        if p.get("lane_rules"):
+            from .lanes import Lanes
+            self.lanes = Lanes(p, self.bev)
         self.edge_follow = bool(p.get("edge_follow", False))       # without dashes: one edge line, half a road off
         self.edge_half = float(p.get("edge_half", 1.8))               # half a road (camera heights)
         self.edge_side_memory = bool(p.get("edge_side_memory", False))  # the side also from the last dashes (guessed wrong)
@@ -522,7 +526,21 @@ class Perception:
                 ahead = self.last_mid[self.last_mid[:, 1] > 0.3]
                 if len(ahead) >= 3:
                     view.center, view.source, view.confidence = ahead, "dash memory", 0.7
-            if self.edge_follow and view.source not in ("dashes", "dash memory"):
+            if self.lanes is not None:
+                # 24 Dec. 20:15, Yair's rules: the edges first, each one LEFT or RIGHT, only so far ahead,
+                # nothing outside them, the dashes between them (racer/perception/lanes.py)
+                r_ = self.lanes.update(curves, dashes, is_floor, cmotion)
+                view.left_wall, view.right_wall = r_["left"], r_["right"]
+                view.walls = [w for w in (r_["left"], r_["right"]) if w is not None]
+                view.inferred = []
+                view.line_map = None
+                D_in = r_["dashes_in"]
+                kept = [b for b in dashes if np.hypot(b.cx, b.cy) <= self.lanes.reach]
+                view.dash_blobs = [kept[i] for i in r_["dash_idx"]] if len(kept) == len(D_in) else []
+                view.dashes = []
+                view.center, view.source = r_["center"], r_["source"]
+                view.confidence = 0.9 if view.center is not None else 0.0
+            elif self.edge_follow and view.source not in ("dashes", "dash memory"):
                 # no dashes: follow ONE edge line, half a road from it (24 Dec.: the walls' middle made a
                 # hook in the left S-bend and the car turned full right for 5 s, across the inner line)
                 mid = self._edge_follow(curves, is_floor, cmotion)

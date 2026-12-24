@@ -29,12 +29,12 @@ STATIC = Path(__file__).resolve().parent / "static"
 BOARDS_DIR = Path(__file__).resolve().parents[2] / "boards"
 
 # The boards offered on the page: id -> the name shown
-BOARDS = {"white": "White board", "pink": "Pink board", "pink_simple": "Pink board - simple", "pink_dashes": "Pink board - dashes"}
+BOARDS = {"white": "White board", "pink": "Pink board", "pink_simple": "Pink board - simple", "pink_dashes": "Pink board - dashes", "pink_lanes": "Pink board - lanes (rules)"}
 # ...and the settings file in boards/ each one drives with. Pink: the race style (corner-hugging
 # line, three-point turn when no turn fits): in the simulator, on the real pink board clockwise
 # and with the laptop's processing time, 6 of 8 runs drove 1-1.9 laps with no exit, where the
 # plain corridor style left the road at the first U-turn in every run (17 December 2026)
-SETTINGS = {"white": "white", "pink": "pink_race", "pink_simple": "pink_simple", "pink_dashes": "pink_dashes"}   # 24 Dec.: the simple driver
+SETTINGS = {"white": "white", "pink": "pink_race", "pink_simple": "pink_simple", "pink_dashes": "pink_dashes", "pink_lanes": "pink_lanes"}   # 24 Dec.: the simple driver
 
 
 def board_direction(name: str) -> str:
