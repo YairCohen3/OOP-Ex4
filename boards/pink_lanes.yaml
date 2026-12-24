@@ -26,29 +26,11 @@ control:
   slow_turn_look: 5.0
   slow_turn_wall_look: 8.0
   slow_by_wheel: true
-  lock_boost: 2.0
-  lock_end_deg: 45       # 23:31 (Yair): power while the wheel is locked, dropping towards the turn's end - held full lock
-                         # and under 45 degrees of the bend left ahead (90: nearly the whole U - the camera sees only part
-                         # of it): no boost, 10% (coasting) until it ends
-  pred_lock_drag: 0      # (tried 0.5, 24 Dec. 23:50: the full-left out of the top U stayed, and the U-turns held full lock
-                         # longer - off until shown to help)
-                         # at full lock (the car went half as fast: the U took 13 s) and turned the car too far
-  lock_exit_coast: 1.0   # 22:56 (Yair): out of the U-turns the car came fast (straightening, the drag is gone) and went
-  lock_exit_pct: 10      # wide in the next bend: when the held full lock ends, 1 s at 10% throttle (coasting)
-  lock_boost_held: true  # 22:33: only in a recognized sharp bend (the U-turns' held full lock): in the left bend after
-                         # the U-turn (the car's left circle is 15 cm, the right one 10) it made the car fast and wide       # 24 Dec. 22:20: at full lock and 11.5% the car all but stopped in the second U-turn (20 s
-                         # crawling, then it slid out to the edge) - full lock brakes the car (Yair): 2% more
-                         # throttle from 80% wheel to full lock, gone again as the wheel straightens
-  # 24 Dec. 21:01 (Yair: failed again in the second U-turn - the wheel fell from full lock to 60%, then 8%;
-  # and too much jerking of the wheel - it will throw the car off at speed):
-  lock_bend_deg: 100     # a bend of 100 degrees or more ahead and the wheel at least half way its way: full lock
-  lock_hold: 8.0         # ...and held until the bend ahead is under 40 degrees (21:54: full lock one frame, then 70-90%)
-  lock_release: 40
-  lock_share: 0.5        # (a U-turn's middle, radius 2.9, is tighter than the car's own circle, 3.1)
-  # bend_commit: 45      # (24 Dec. replay: tangled with the old steering, it held the wheel straight in the U-turns - off)
-  # center_eps: 0.3      # (24 Dec. 21:54, Yair: the epsilon made zigzags in the lane - off)
-  wheel_rate: 200        # instead: the wheel moves at most 200%/s (full lock in half a second, no sudden jerks)
-  steer_median: 3        # the wheel goal: median of the last 3 (one-frame spikes out)
+  # 25 Dec. 00:06 (Yair): back to the 20:36 drive's settings (nearly a lap); only the second U-turn worked on. At full
+  # lock and 11.5% the car crawls there (full lock brakes it) - the first U-turn has room for a wider turn, the
+  # second, by the board's edge, has not:
+  lock_boost: 1.5        # 1.5% more throttle from 80% wheel to full lock...
+  lock_boost_side: right # ...turning right only (the U-turns; the left bend after the first one went wide with it)
   wheel_limit: 50
   min_speed: 1.0         # 11.5%
   max_speed: 1.3         # about 12.5%: a full lap first
