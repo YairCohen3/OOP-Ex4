@@ -26,6 +26,9 @@ control:
   slow_turn_look: 5.0
   slow_turn_wall_look: 8.0
   slow_by_wheel: true
+  lock_boost: 2.0        # 24 Dec. 22:20: at full lock and 11.5% the car all but stopped in the second U-turn (20 s
+                         # crawling, then it slid out to the edge) - full lock brakes the car (Yair): 2% more
+                         # throttle from 80% wheel to full lock, gone again as the wheel straightens
   # 24 Dec. 21:01 (Yair: failed again in the second U-turn - the wheel fell from full lock to 60%, then 8%;
   # and too much jerking of the wheel - it will throw the car off at speed):
   lock_bend_deg: 100     # a bend of 100 degrees or more ahead and the wheel at least half way its way: full lock
