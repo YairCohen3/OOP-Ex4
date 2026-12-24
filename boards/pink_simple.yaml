@@ -5,20 +5,30 @@
 # laps in 19 s, steady, in the middle of the road. So: the road's middle, followed by Pure Pursuit, at a
 # steady speed, slower only as the wheel turns. Everything else stays in the code, off here.
 # Direction: clockwise
-base: pink
+base: [pink, race]
+# 24 Dec. 17:40, first drive: Pure Pursuit on the middle went into the first 90-degree right corner at 14%,
+# steering a little LEFT (the middle seen ended in a hook) - full right only when it was too late, over the
+# outer line. Back to the race style's corridor steering (the 20 Dec. drive made every corner with it) and
+# its two bend helpers, without the extras (no race line, no moving out, no wheel lock, no backing up)
 control:
-  steering: pursuit      # aim at a point on the road's middle this far ahead
-  lookahead_base: 4.0    # simulator 24 Dec.: 4.0 drove 46 s before its first exit, 2.5 left the board after 21 s
-  lookahead_time: 0.0
-  use_planner: false     # the middle itself, no race line
+  use_planner: false     # the road's middle, no race line
+  race_speed: false      # speed: the bend seen ahead and the wheel, below
   lap_map: false
   corner_setup: false    # no moving out before a turn
   u_lock: false          # no wheel lock in U-turns
   line_escape: false     # no three-point turns
-  fear_speed: false      # no crawling near a line: the speed goes with the wheel only
-  slow_by_wheel: true    # straight: max_speed; full lock: min_speed
+  fear_speed: false      # no crawling near a line
+  slow_turn_deg: 40      # a bend of 40 degrees or more seen within 5 camera heights: min_speed...
+  slow_turn_from: 15     # ...less than 15 degrees: a straight
+  slow_turn_look: 5.0
+  slow_turn_wall_look: 8.0   # ...the edge lines show the bend first
+  bend_commit: 45        # a bend of 45 degrees seen ahead: never steer the other way into it
+  slow_by_wheel: true    # and slower as the wheel turns
   wheel_limit: 50
-  min_speed: 1.0         # 11.5% - the slowest the car drives steadily
-  max_speed: 1.6         # 14% on straights
+  min_speed: 1.0         # 11.5%
+  max_speed: 1.4         # about 13% on straights: a full lap first, faster later
+  decel_rate: 0.25
+  # first drive (Pure Pursuit on the middle):
+  # base: pink / steering: pursuit / lookahead_base: 4.0 / lookahead_time: 0.0 / max_speed: 1.6
 perception:
   corridor_only: true
