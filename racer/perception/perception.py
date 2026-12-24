@@ -87,6 +87,11 @@ class Perception:
         # outer line, the island between two roads) has no dashes. 87% of a manual drive's frames had
         # two dashes or more. Only where there is no such chain: the walls' middle
         self.dash_first = bool(p.get("dash_first", False))
+        self.edge_follow = bool(p.get("edge_follow", False))       # without dashes: one edge line, half a road off
+        self.edge_half = float(p.get("edge_half", 1.8))               # half a road (camera heights)
+        self.last_mid = None                                          # the middle last seen from the dashes
+        self.mid_age = 0.0
+        self.dash_memory = float(p.get("dash_memory", 0.0))          # s: the dashed line remembered when out of view
         self.dash_near_x = float(p.get("dash_near_x", 1.4))   # the chain's first dash: this far to the side at most...
         self.dash_near_y = float(p.get("dash_near_y", 3.5))   # ...and this far ahead at most (camera heights)
         self.marker_dashes = bool(p.get("marker_dashes", False))      # dashes from a known board's marker
@@ -491,6 +496,24 @@ class Perception:
                         view.center = smooth_curve(pts) if len(pts) >= 3 else pts
                         view.source, view.confidence = "dashes", 0.95
                         view.dashes = near_chain
+            if self.dash_first and view.source == "dashes" and view.center is not None:
+                self.last_mid = np.asarray(view.center, float)[:, :2]       # where the middle was (for the side)
+                self.mid_age = 0.0
+            elif self.dash_first and self.dash_memory > 0 and self.last_mid is not None \
+                    and self.mid_age + (dt or 0.08) <= self.dash_memory and cmotion is not None:
+                # the dashes just went out of view (a bend, a moment of blur): the dashed line as last
+                # seen, moved with the car, for a short while - not the walls' middle at once
+                self.last_mid = move_points(self.last_mid, cmotion[0], cmotion[1], self.memory.rear_axle)
+                self.mid_age += dt or 0.08
+                ahead = self.last_mid[self.last_mid[:, 1] > 0.3]
+                if len(ahead) >= 3:
+                    view.center, view.source, view.confidence = ahead, "dash memory", 0.7
+            elif self.edge_follow:
+                # no dashes: follow ONE edge line, half a road from it (24 Dec.: the walls' middle made a
+                # hook in the left S-bend and the car turned full right for 5 s, across the inner line)
+                mid = self._edge_follow(curves, is_floor, cmotion)
+                if mid is not None:
+                    view.center, view.source, view.confidence = mid, "edge", 0.7
 
         if seen is not None and len(seen) >= 2:
             self.prior = seen
@@ -502,6 +525,57 @@ class Perception:
             view.visible_length = float(np.hypot(first[0], first[1]) + seg)
         view.road_width = self.road_width
         return view
+
+    def _edge_follow(self, curves, is_floor, motion):
+        """The road's middle from one edge line: the nearest line beside the car, moved half a road to
+        the road's side. The side: floor seen just beyond the line means the outer line (the road is on
+        the other side); otherwise the side the dashes' middle was last seen on (moved with the car)."""
+        if self.last_mid is not None and motion is not None:
+            self.last_mid = move_points(self.last_mid, motion[0], motion[1], self.memory.rear_axle)
+        best = None
+        for c in curves or []:
+            c = np.asarray(c, float)[:, :2]
+            if len(c) < 4:
+                continue
+            if np.hypot(*c[-1]) < np.hypot(*c[0]):
+                c = c[::-1]
+            seg = np.linalg.norm(np.diff(c, axis=0), axis=1)
+            if seg.sum() < 1.0 or c[0, 1] > 3.0:
+                continue
+            x0 = _x_at(c, max(c[0, 1], 1.5))
+            if x0 is None:
+                x0 = c[0, 0]
+            if best is None or abs(x0) < abs(best[1]):
+                best = (c, x0)
+        if best is None:
+            return None
+        c, x0 = best
+        t = np.gradient(c, axis=0)
+        t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-6)
+        n = np.stack([t[:, 1], -t[:, 0]], axis=1)          # to the right of the line's direction
+        side = 0
+        if is_floor is not None:
+            votes = []
+            for sgn in (1, -1):
+                q = c + sgn * 0.5 * n
+                col, row = self.bev.to_px(q[:, 0], q[:, 1])
+                ok = (row >= 0) & (row < is_floor.shape[0]) & (col >= 0) & (col < is_floor.shape[1])
+                if ok.sum() < 3:
+                    votes.append(0.0)
+                    continue
+                votes.append(float(np.mean(is_floor[row[ok].astype(int), col[ok].astype(int)])))
+            if max(votes) > 0.5 and min(votes) < 0.2:
+                side = -1 if votes[0] > votes[1] else 1        # floor on the right: the road is to the left
+        if side == 0 and self.last_mid is not None and len(self.last_mid) >= 2:
+            m = self.last_mid[(self.last_mid[:, 1] > 0.5) & (self.last_mid[:, 1] < 4.0)]
+            if len(m):
+                d = np.min(np.linalg.norm(c[:, None, :] - m[None, :, :], axis=2), axis=0)
+                k = int(np.argmin(np.abs(d - self.edge_half)))
+                j = int(np.argmin(np.linalg.norm(c - m[k], axis=1)))
+                side = 1 if np.dot(m[k] - c[j], n[j]) > 0 else -1
+        if side == 0:
+            return None
+        return c + side * self.edge_half * n
 
     def _update_width(self, w: float):
         if self.road_width is None:

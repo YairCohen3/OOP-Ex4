@@ -23,7 +23,8 @@ from racer.perception import Perception                              # noqa: E40
 
 run = Path(sys.argv[1])
 board = sys.argv[2] if len(sys.argv) > 2 else "pink_dashes"
-out_path = sys.argv[3] if len(sys.argv) > 3 else None
+out_path = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] != "-" else None
+DUMP = tuple(float(v) for v in sys.argv[4].split(",")) if len(sys.argv) > 4 else None
 with contextlib.redirect_stdout(io.StringIO()):
     cfg = apply_board(load_config(None), board)
 rows = list(csv.DictReader(open(run / "commands.csv")))
@@ -57,6 +58,8 @@ for i, r in enumerate(rows):
         base.speed_history[-1] = hs
     if hs <= 0:
         continue
+    if DUMP and DUMP[0] <= t <= DUMP[1] and i % 4 == 0:
+        print(f'    {t:.1f} driver {cmd.wheel:.0f} sent {hw:.0f} middle {view.source} {cmd.limit}')
     src[view.source] += 1
     wheels.append(cmd.wheel)
     human.append(hw)

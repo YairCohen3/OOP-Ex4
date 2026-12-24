@@ -1560,7 +1560,7 @@ class Controller:
                 v_target, cmd.limit = min(v_target, p.min_speed), "memory"
             if self.u_exit_t > 0:
                 v_target = min(v_target, p.min_speed)             # easing out of a sharp turn: slowly
-            if p.slow_off_dashes and getattr(view, "source", "") != "dashes" and v_target > p.min_speed:
+            if p.slow_off_dashes and getattr(view, "source", "") not in ("dashes", "dash memory") and v_target > p.min_speed:
                 v_target, cmd.limit = p.min_speed, "no dashes"    # the walls' middle: not sure of the road
             if p.slow_turn_deg > 0:
                 # a bend seen ahead: slow down as soon as it is seen, before it (19 Dec. 18:50, Yair: the car
@@ -1710,7 +1710,7 @@ class Controller:
         if p.turn_hold and cmd.limit not in ("recovering", "lost"):
             hard = abs(self.wheel - 50.0) >= p.hold_from
             c = view.center if view is not None else None
-            weak = view is None or getattr(view, "source", "") != "dashes" or c is None or len(c) < 2 or \
+            weak = view is None or getattr(view, "source", "") not in ("dashes", "dash memory") or c is None or len(c) < 2 or \
                 (getattr(view, "visible_length", 0.0) or 0.0) < p.hold_seen or \
                 float(np.hypot(*c[0])) > p.hold_near       # a line that starts far off is another part of the board
             way = 1.0 if self.wheel > 50 else -1.0
