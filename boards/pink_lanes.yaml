@@ -30,6 +30,9 @@ control:
   lock_end_deg: 45       # 23:31 (Yair): power while the wheel is locked, dropping towards the turn's end - held full lock
                          # and under 45 degrees of the bend left ahead (90: nearly the whole U - the camera sees only part
                          # of it): no boost, 10% (coasting) until it ends
+  pred_lock_drag: 0      # (tried 0.5, 24 Dec. 23:50: the full-left out of the top U stayed, and the U-turns held full lock
+                         # longer - off until shown to help)
+                         # at full lock (the car went half as fast: the U took 13 s) and turned the car too far
   lock_exit_coast: 1.0   # 22:56 (Yair): out of the U-turns the car came fast (straightening, the drag is gone) and went
   lock_exit_pct: 10      # wide in the next bend: when the held full lock ends, 1 s at 10% throttle (coasting)
   lock_boost_held: true  # 22:33: only in a recognized sharp bend (the U-turns' held full lock): in the left bend after

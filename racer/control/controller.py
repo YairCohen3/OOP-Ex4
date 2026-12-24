@@ -288,6 +288,7 @@ class ControlParams:
     mpc_track_w: float = 1.0        # ...and the weight of that
     mpc_center: float = 1.0         # MPC: weight of keeping to the line inside the lane (D64)
     mpc_n: int = 11                 # MPC: steering choices per step (D61: finer steps, less twitching)
+    pred_lock_drag: float = 0.0     # the delay's replay: speed shrinks by this share at full lock (in proportion below)
     lock_exit_coast: float = 0.0    # > 0: when a sharp bend's held full lock ends, the throttle at most lock_exit_pct
     lock_exit_pct: float = 10.0     # ...for this long (s): straightening, the car speeds up by itself (the full lock's drag
                                     # is gone, Yair) and went wide in the next bend (24 Dec. 22:56)
@@ -975,7 +976,9 @@ class Controller:
         for w in list(self.wheel_history)[-n:]:
             frac = (w - 50.0) / 50.0
             k = frac * self.kmax["right" if frac >= 0 else "left"]
-            d = v * dt
+            # the wheel turned brakes the car (Yair, 24 Dec.): at full lock it goes about half as fast - without
+            # this the replay turned the car too far, and coming out of a U-turn the road looked to the left
+            d = v * dt * (1.0 - self.p.pred_lock_drag * abs(frac))
             pts = move_points(pts, d, d * k, self.p.rear_axle)
         return pts
 
