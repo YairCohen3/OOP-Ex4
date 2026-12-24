@@ -30,8 +30,10 @@ perception:
   corridor_only: true
   marker_dashes: true    # dashes from the marker on the board, smeared ones split (as the race style)
   dash_first: true
-  edge_follow: false     # 24 Dec. replay: the side was guessed wrong without floor in view (80% -> 72%)
+  edge_follow: true      # no dashes: the OUTER line (floor seen beyond it) followed half a road off (24 Dec. 19:50: the walls' middle hooked right beside the outer line, full lock for 5 s into the island)
+  edge_side_memory: false   # the side only from the floor (from the last dashes it was guessed wrong)
   dash_memory: 1.0       # the dashed line remembered for 1 s when it goes out of view
   edge_half: 1.8
   dash_near_x: 2.0       # half a road is about 1.8: a car anywhere on the road has its dashes this near (24 Dec. replay: 1.4 missed them in a left bend)
   dash_near_y: 3.5
+  dash_floor_gap: 1.0    # a dash is half a road (1.8) from the board's edge: marks nearer the floor are not dashes

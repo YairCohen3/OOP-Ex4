@@ -89,10 +89,12 @@ class Perception:
         self.dash_first = bool(p.get("dash_first", False))
         self.edge_follow = bool(p.get("edge_follow", False))       # without dashes: one edge line, half a road off
         self.edge_half = float(p.get("edge_half", 1.8))               # half a road (camera heights)
+        self.edge_side_memory = bool(p.get("edge_side_memory", False))  # the side also from the last dashes (guessed wrong)
         self.last_mid = None                                          # the middle last seen from the dashes
         self.mid_age = 0.0
         self.dash_memory = float(p.get("dash_memory", 0.0))          # s: the dashed line remembered when out of view
         self.dash_near_x = float(p.get("dash_near_x", 1.4))   # the chain's first dash: this far to the side at most...
+        self.dash_floor_gap = float(p.get("dash_floor_gap", 0.0))  # a dash at least this far from the floor (camera heights)
         self.dash_near_y = float(p.get("dash_near_y", 3.5))   # ...and this far ahead at most (camera heights)
         self.marker_dashes = bool(p.get("marker_dashes", False))      # dashes from a known board's marker
         self.dash_sides = bool(p.get("dash_sides", False))           # which edge a line is, by the dashes     # no corridor: no road (no dash line)
@@ -468,6 +470,18 @@ class Perception:
                 # (17 December 2026) the dashes' line was the outer edge line seen across the road at
                 # a corner, and the car turned full left after it, off the board
                 view.center, view.source, view.confidence = None, "none", 0.0
+            if self.dash_first and dashes and self.dash_floor_gap > 0 and is_floor is not None and is_floor.any():
+                # a dash lies half a road from the board's edge: a mark next to the floor (the outer line's
+                # bits, the number written in the board's corner) is not one (24 Dec.: one 1.8 to the left,
+                # by the edge, turned the car left in a right-hand corner and sent it at the edge)
+                gap = cv2.distanceTransform((~is_floor.astype(bool)).astype(np.uint8), cv2.DIST_L2, 5)
+                def far_from_floor(b):
+                    col, row = self.bev.to_px(b.cx, b.cy)
+                    r_, c_ = int(round(float(row))), int(round(float(col)))
+                    if not (0 <= r_ < gap.shape[0] and 0 <= c_ < gap.shape[1]):
+                        return True
+                    return gap[r_, c_] >= self.dash_floor_gap * self.bev.px_per_unit
+                dashes = [b for b in dashes if far_from_floor(b)]
             if self.dash_first and dashes:
                 # its own chain, started only from a dash right by the car (the longest chain may be
                 # another road's, farther off)
@@ -508,7 +522,7 @@ class Perception:
                 ahead = self.last_mid[self.last_mid[:, 1] > 0.3]
                 if len(ahead) >= 3:
                     view.center, view.source, view.confidence = ahead, "dash memory", 0.7
-            elif self.edge_follow:
+            if self.edge_follow and view.source not in ("dashes", "dash memory"):
                 # no dashes: follow ONE edge line, half a road from it (24 Dec.: the walls' middle made a
                 # hook in the left S-bend and the car turned full right for 5 s, across the inner line)
                 mid = self._edge_follow(curves, is_floor, cmotion)
@@ -566,7 +580,7 @@ class Perception:
                 votes.append(float(np.mean(is_floor[row[ok].astype(int), col[ok].astype(int)])))
             if max(votes) > 0.5 and min(votes) < 0.2:
                 side = -1 if votes[0] > votes[1] else 1        # floor on the right: the road is to the left
-        if side == 0 and self.last_mid is not None and len(self.last_mid) >= 2:
+        if side == 0 and self.edge_side_memory and self.last_mid is not None and len(self.last_mid) >= 2:
             m = self.last_mid[(self.last_mid[:, 1] > 0.5) & (self.last_mid[:, 1] < 4.0)]
             if len(m):
                 d = np.min(np.linalg.norm(c[:, None, :] - m[None, :, :], axis=2), axis=0)
