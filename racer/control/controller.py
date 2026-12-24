@@ -288,6 +288,7 @@ class ControlParams:
     mpc_track_w: float = 1.0        # ...and the weight of that
     mpc_center: float = 1.0         # MPC: weight of keeping to the line inside the lane (D64)
     mpc_n: int = 11                 # MPC: steering choices per step (D61: finer steps, less twitching)
+    steer_median: int = 0           # > 1: the wheel goal is the median of the last this many (one-frame spikes out)
     lock_boost_side: str = "both"   # "right"/"left": the extra throttle only turning that way - the board's U-turns
                                     # (clockwise: right; the car's tight circle, where full lock all but stops it)
     lock_boost: float = 0.0         # Speed % added at full lock (from 30% of the wheel on), against drag
@@ -497,6 +498,7 @@ class Controller:
         self.race_sh = None               # ...and the share of the car's turn it needs along it
         self.outer_side = 0               # the wall followed by the "outer" planner (D71)
         self.speed = 0.0                  # Speed % sent
+        self._wheel_goals = deque(maxlen=9)
         self.v_ramp = None                # the target speed last used (accel_rate)
         self.v_est = 0.0                  # the car's speed, from what was sent (D70, active braking)
         self.integral = 0.0 if self.p.feedforward else self.p.start_output
@@ -1843,6 +1845,10 @@ class Controller:
         # first real drives (D59): one fixed throttle while driving, and a cap on the steering
         if p.fixed_speed_pct > 0 and speed_goal > 0 and self.escape is None:
             speed_goal = p.fixed_speed_pct
+        if p.steer_median > 1:
+            # one-frame spikes out: the median of the last few wheel goals (25 Dec., Yair: no sudden jerks)
+            self._wheel_goals.append(float(wheel_goal))
+            wheel_goal = float(np.median(list(self._wheel_goals)[-p.steer_median:]))
         wheel_goal = float(np.clip(wheel_goal, 50.0 - p.wheel_limit, 50.0 + p.wheel_limit))
         if self.u_exit_t > 0 and p.u_exit_wheel > 0 and not self.u_dir:
             wheel_goal = float(np.clip(wheel_goal, 50.0 - p.u_exit_wheel, 50.0 + p.u_exit_wheel))

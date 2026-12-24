@@ -30,11 +30,16 @@ control:
   # lock and 11.5% the car crawls there (full lock brakes it) - the first U-turn has room for a wider turn, the
   # second, by the board's edge, has not:
   lock_boost: 1.5        # 1.5% more throttle from 80% wheel to full lock...
+  steer_median: 3        # 25 Dec. 01:01 (two full laps; Yair: no jerks of the wheel): median of the last 3 wheel goals
   lock_boost_side: right # ...turning right only (the U-turns; the left bend after the first one went wide with it)
   wheel_limit: 50
   min_speed: 1.0         # 11.5%
   max_speed: 1.3         # about 12.5%: a full lap first
 perception:
+  lane_dash_side: 2.0    # 25 Dec. 01:01: the dashed line starts at most 2 to the side (half a road)...
+  lane_dash_follow: 1.0  # ...and within 1 of the middle a moment ago - with the near dash missing for a frame it started at
+                         # far dashes 2 to the side and the wheel jumped (21 of 50 jumps). Replay: jerkiness 1.5 -> 0.8 with
+                         # the median, manual lap unchanged (92%, 0.80)
   lane_switch: 0         # 24 Dec. 22:12: the old jump check (D59) stopped the car twice for no reason - it watches the
                          # old middle line, which this driver does not use (the race style turned it off on 18 Dec.)
   corridor_only: true

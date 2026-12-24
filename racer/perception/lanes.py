@@ -68,11 +68,11 @@ def _even(c, step=0.2):
     return np.stack([np.interp(t, s, c[:, 0]), np.interp(t, s, c[:, 1])], axis=1)
 
 
-def _chain(P):
-    """Dashes in order along the line: from the one nearest the car, each time the nearest not yet taken."""
+def _chain(P, start=None):
+    """Dashes in order along the line: from the one nearest the car (or `start`), each time the nearest not yet taken."""
     P = np.asarray(P, float)
     left = list(range(len(P)))
-    k = int(np.argmin(np.hypot(P[:, 0], P[:, 1])))
+    k = int(np.argmin(np.hypot(P[:, 0], P[:, 1]))) if start is None else int(start)
     out = [k]
     left.remove(k)
     while left:
@@ -114,6 +114,10 @@ class Lanes:
         self.min_len = float(p.get("lane_min_len", 0.8))      # an edge line seen at least this long
         self.across = float(p.get("lane_across", 1.0))        # ends this close in distance: a line across the view
         self.floor_probe = float(p.get("lane_floor_probe", 0.5))
+        self.smooth_dashes = bool(p.get("lane_smooth_dashes", False))
+        self.dash_side = float(p.get("lane_dash_side", 99.0))        # the dashed line may start at most this far to the side
+        self.dash_follow = float(p.get("lane_dash_follow", 99.0))    # ...and this near the middle of a moment ago
+        self.prev_mid = None
         self.left = None                                      # the edges a moment ago (moved with the car)
         self.right = None
         self.age = [99, 99]
@@ -173,6 +177,8 @@ class Lanes:
                 old = move_points(old, motion[0], motion[1], 0.0)
                 setattr(self, name, old if np.any(old[:, 1] > 0) else None)
             self.age[k] += 1
+        if self.prev_mid is not None and motion is not None:
+            self.prev_mid = move_points(self.prev_mid, motion[0], motion[1], 0.0)
         D = np.array([[d.cx, d.cy] for d in dashes], float) if dashes else np.zeros((0, 2))
         D_in = D[np.hypot(D[:, 0], D[:, 1]) <= self.reach] if len(D) else D
         cands = []
@@ -259,8 +265,29 @@ class Lanes:
             center = 0.5 * (a + b[np.argmin(d, axis=1)])
             source = "lanes: both edges"
         elif len(kept_idx) >= 2:
-            center = _chain(D_in[kept_idx])
+            P_ = D_in[kept_idx]
+            # where the dashed line starts: by the middle of a moment ago (moved with the car), and not off to the
+            # side beyond half a road (25 Dec. 01:01: with the near dash missing for a frame, the line started at a
+            # far dash 2 to the side - another stretch of the line, or the next road's - and the wheel jumped)
+            ok_ = np.abs(P_[:, 0]) <= self.dash_side
+            if self.prev_mid is not None and len(self.prev_mid) >= 2:
+                dprev_ = np.min(np.linalg.norm(P_[:, None, :] - self.prev_mid[None, :, :], axis=2), axis=1)
+                ok_ &= dprev_ < self.dash_follow
+            if ok_.any():
+                cand_ = np.nonzero(ok_)[0]
+                start_ = cand_[int(np.argmin(np.hypot(P_[cand_, 0], P_[cand_, 1])))]
+                center = _chain(P_, start_)
+            else:
+                center = None
+            if center is not None and self.smooth_dashes and len(center) >= 3:
+                # a smooth line through the dashes, not a broken one: a dash coming into view or leaving it bent
+                # the broken line and jerked the wheel (25 Dec. 01:01: 21 of 50 jumps with the dashes alone)
+                from .centerline import smooth_curve
+                center = smooth_curve(center)
             source = "lanes: dashes"
+            if center is None and mids:          # no dashes that fit: one edge, not a jump to other dashes
+                center = mids[0]
+                source = "lanes: left edge" if L is not None else "lanes: right edge"
         elif mids:
             center = mids[0]
             source = "lanes: left edge" if L is not None else "lanes: right edge"
@@ -286,6 +313,7 @@ class Lanes:
             center = center[ok]
             if len(center) < 2:
                 center, source = None, "lanes: none"
+        self.prev_mid = None if center is None else np.asarray(center, float)
         if L is not None:
             self.left, self.age[0] = L["c"], 0
         elif self.age[0] > 5:
