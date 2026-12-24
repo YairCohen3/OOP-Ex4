@@ -253,7 +253,8 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
 
     car_cfg = cfg.get("car", {})
     own_source = source is None
-    src = source or RtspSource(car_cfg.get("video_url", "rtsp://172.16.11.1/live/ch00_1"))
+    src = source or RtspSource(car_cfg.get("video_url", "rtsp://172.16.11.1/live/ch00_1"),
+                               options=car_cfg.get("rtsp_options", RtspSource.LOW_DELAY) or None)
     link = link or CarLink(car_cfg, dry_run=dry_run)
     link.start()
     cam = load_profile(cfg.get("camera_profile", "auto"), *src.size)

@@ -48,10 +48,31 @@ class RtspSource:
     frames is what speed is measured over).
     """
 
-    def __init__(self, url: str, open_timeout: float = 10.0):
+    # 24 Dec. 2026: measured on a manual drive, the picture showed a turn of the wheel 0.95 s later
+    # (the car itself reacts in about 0.2 s): FFmpeg's own buffering. Low-delay reading, as for
+    # live video: no input buffer, no reordering queue, no waiting to analyse the stream
+    LOW_DELAY = "fflags;nobuffer|flags;low_delay|max_delay;0|reorder_queue_size;0|probesize;32768|analyzeduration;0"
+
+    def __init__(self, url: str, open_timeout: float = 10.0, options: str | None = LOW_DELAY):
+        import os
         import threading
         self.url = url
-        self.cap = cv2.VideoCapture(url)
+        self.cap = None
+        if options:
+            old = os.environ.get("OPENCV_FFMPEG_CAPTURE_OPTIONS")
+            os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = options
+            try:
+                self.cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
+            finally:
+                if old is None:
+                    os.environ.pop("OPENCV_FFMPEG_CAPTURE_OPTIONS", None)
+                else:
+                    os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = old
+            if not self.cap.isOpened():
+                print("The low-delay video options did not open the stream: trying without them.")
+                self.cap = None
+        if self.cap is None:
+            self.cap = cv2.VideoCapture(url)
         if not self.cap.isOpened():
             raise ConnectionError(f"Cannot open the car's video stream: {url}")
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # always the newest frame
