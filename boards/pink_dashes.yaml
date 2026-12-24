@@ -30,5 +30,5 @@ perception:
   corridor_only: true
   marker_dashes: true    # dashes from the marker on the board, smeared ones split (as the race style)
   dash_first: true
-  dash_near_x: 1.4
+  dash_near_x: 2.0       # half a road is about 1.8: a car anywhere on the road has its dashes this near (24 Dec. replay: 1.4 missed them in a left bend)
   dash_near_y: 3.5

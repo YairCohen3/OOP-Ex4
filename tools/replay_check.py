@@ -36,6 +36,7 @@ base = getattr(ctl, "base", ctl)
 vw = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*"mp4v"), 15, (960, 540)) if out_path else None
 
 src, agree, strong, wheels, human = Counter(), 0, 0, [], []
+times, srcs = [], []
 prev_t = None
 for i, r in enumerate(rows):
     ok, frame = cap.read()
@@ -59,6 +60,8 @@ for i, r in enumerate(rows):
     src[view.source] += 1
     wheels.append(cmd.wheel)
     human.append(hw)
+    times.append(t)
+    srcs.append(view.source)
     if abs(hw - 50) >= 30:
         strong += 1
         agree += int(np.sign(cmd.wheel - 50) == np.sign(hw - 50) and abs(cmd.wheel - 50) >= 10)
@@ -83,3 +86,23 @@ if strong:
     print(f"  where the person steered hard: the driver steered the same way {100 * agree / strong:.0f}% ({strong} frames)")
 if len(w) > 10:
     print(f"  wheel correlation with the person: {np.corrcoef(w, h_)[0, 1]:.2f}")
+
+if len(w) > 10:
+    T = np.array(times)
+    # timing: the person also sees the picture late, and presses keys after seeing
+    best = max(((np.corrcoef(w[: len(w) - k], h_[k:])[0, 1], k) for k in range(0, 15)), key=lambda a: a[0])
+    print(f"  best match when the person is {best[1]} frames later: correlation {best[0]:.2f}")
+    # where they steer opposite ways (both clearly): stretches to look at
+    opp = (np.sign(w - 50) * np.sign(h_ - 50) < 0) & (np.abs(w - 50) >= 20) & (np.abs(h_ - 50) >= 30)
+    spans, i = [], 0
+    while i < len(opp):
+        if opp[i]:
+            j = i
+            while j + 1 < len(opp) and (opp[j + 1] or (j + 2 < len(opp) and opp[j + 2])):
+                j += 1
+            if T[j] - T[i] >= 0.4:
+                spans.append((T[i], T[j], Counter(srcs[i:j + 1]).most_common(1)[0][0]))
+            i = j + 1
+        else:
+            i += 1
+    print("  steering opposite ways (s, middle from): " + ", ".join(f"{a:.1f}-{b:.1f} {s}" for a, b, s in spans))
