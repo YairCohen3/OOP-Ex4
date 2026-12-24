@@ -82,6 +82,13 @@ class Perception:
         self.edge_extend = bool(p.get("edge_extend", False))         # D64
         self.use_corridor = bool(p.get("use_corridor", False))       # D67: the road between its edge lines
         self.corridor_only = bool(p.get("corridor_only", False))
+        # 24 Dec.: the dashed middle line first. A chain of dashes that starts next to the car is the
+        # road's middle - the walls swap lines and make fake lanes; a fake lane (the strip beyond the
+        # outer line, the island between two roads) has no dashes. 87% of a manual drive's frames had
+        # two dashes or more. Only where there is no such chain: the walls' middle
+        self.dash_first = bool(p.get("dash_first", False))
+        self.dash_near_x = float(p.get("dash_near_x", 1.4))   # the chain's first dash: this far to the side at most...
+        self.dash_near_y = float(p.get("dash_near_y", 3.5))   # ...and this far ahead at most (camera heights)
         self.marker_dashes = bool(p.get("marker_dashes", False))      # dashes from a known board's marker
         self.dash_sides = bool(p.get("dash_sides", False))           # which edge a line is, by the dashes     # no corridor: no road (no dash line)
         self.corridor_threshold = float(p.get("corridor_threshold", 10.0))
@@ -456,6 +463,34 @@ class Perception:
                 # (17 December 2026) the dashes' line was the outer edge line seen across the road at
                 # a corner, and the car turned full left after it, off the board
                 view.center, view.source, view.confidence = None, "none", 0.0
+            if self.dash_first and dashes:
+                # its own chain, started only from a dash right by the car (the longest chain may be
+                # another road's, farther off)
+                near_chain = validate_chain(chain_dashes(dashes, prior=self.prior, period_hint=self.period,
+                                                         max_turn_deg=self.max_turn_deg,
+                                                         max_start_dist=self.dash_near_y))
+                if len(near_chain) < 2:
+                    # one dash is enough to know where the middle is and which way it runs (the low
+                    # camera often sees only one or two near dashes: 24 Dec., a manual drive)
+                    cand = [d for d in dashes if abs(d.cx) <= self.dash_near_x and d.cy <= self.dash_near_y]
+                    if cand:
+                        d0 = min(cand, key=lambda d: np.hypot(d.cx, d.cy))
+                        u = np.array([np.sin(d0.angle), np.cos(d0.angle)])
+                        if u[1] < 0:
+                            u = -u
+                        if u[1] > 0.3:              # running roughly ahead, not across the road
+                            p0 = np.array([d0.cx, d0.cy])
+                            seg = np.array([p0 + k * u for k in np.arange(-0.5, 2.51, 0.25)])
+                            view.center, view.source, view.confidence = seg, "dashes", 0.8
+                            view.dashes = [d0]
+                elif len(near_chain) >= 2:
+                    pts = np.array([[d.cx, d.cy] for d in near_chain], float)
+                    if np.hypot(*pts[-1]) < np.hypot(*pts[0]):
+                        pts = pts[::-1]
+                    if abs(pts[0, 0]) <= self.dash_near_x and pts[0, 1] <= self.dash_near_y:
+                        view.center = smooth_curve(pts) if len(pts) >= 3 else pts
+                        view.source, view.confidence = "dashes", 0.95
+                        view.dashes = near_chain
 
         if seen is not None and len(seen) >= 2:
             self.prior = seen

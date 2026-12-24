@@ -1,0 +1,34 @@
+# Board "pink": follow the DASHED MIDDLE LINE (24 Dec. 2026). The walls (edge lines) swap, break off and
+# make fake lanes; the dashes were found in 87% of a manual drive's frames, they are the road's middle,
+# and no fake lane has them. So: a chain of dashes starting next to the car is the road's middle;
+# only without one the walls' middle - and then slowly. The car's picture comes 0.95 s after a turn of
+# the wheel (measured on two manual drives; one camera stream only): the steering aims from where the
+# car will be by then. Nothing else: no race line, no moving out, no wheel lock, no backing up.
+# Direction: clockwise
+base: pink
+control:
+  steering: pursuit      # aim at a point on the road's middle...
+  lookahead_base: 2.0    # ...this far ahead (camera heights)
+  lookahead_time: 0.0
+  latency: 0.9           # ...seen from where the car will be when the command acts (0.95 s measured)
+  use_planner: false
+  lap_map: false
+  corner_setup: false
+  u_lock: false
+  line_escape: false
+  fear_speed: false
+  slow_off_dashes: true  # no dashes (walls only): min_speed
+  slow_turn_deg: 40      # a bend of 40 degrees or more seen within 5 camera heights: min_speed
+  slow_turn_from: 15
+  slow_turn_look: 5.0
+  slow_turn_wall_look: 8.0
+  slow_by_wheel: true
+  wheel_limit: 50
+  min_speed: 1.0         # 11.5%
+  max_speed: 1.3         # about 12.5%: a full lap first
+perception:
+  corridor_only: true
+  marker_dashes: true    # dashes from the marker on the board, smeared ones split (as the race style)
+  dash_first: true
+  dash_near_x: 1.4
+  dash_near_y: 3.5

@@ -312,6 +312,7 @@ class ControlParams:
     hold_near: float = 2.5          # ...and the line must start this near the car (camera heights)
     latch_frames: int = 4           # frames in a row the dashes must ask for the other way
     latch_margin: float = 5.0       # Wheel % past straight that counts as the other way
+    slow_off_dashes: bool = False   # 24 Dec.: min_speed whenever the road's middle is not the dashed line itself
     memory_crawl: bool = True       # crawl (min_speed) while only a remembered line is known (D40)
     crawl_below: float = 1.0        # ...and only while its confidence is below this (1: always; D49)
     feedforward: bool = True        # Speed % from a learned model of the motor, the regulator only trims (D41)
@@ -1559,6 +1560,8 @@ class Controller:
                 v_target, cmd.limit = min(v_target, p.min_speed), "memory"
             if self.u_exit_t > 0:
                 v_target = min(v_target, p.min_speed)             # easing out of a sharp turn: slowly
+            if p.slow_off_dashes and getattr(view, "source", "") != "dashes" and v_target > p.min_speed:
+                v_target, cmd.limit = p.min_speed, "no dashes"    # the walls' middle: not sure of the road
             if p.slow_turn_deg > 0:
                 # a bend seen ahead: slow down as soon as it is seen, before it (19 Dec. 18:50, Yair: the car
                 # did not slow before the 90-degree corner and ran into its outer line). By how much the
