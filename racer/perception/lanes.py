@@ -60,6 +60,10 @@ class Lanes:
     def __init__(self, p: dict, bev):
         self.bev = bev
         self.reach = float(p.get("lane_reach", 4.0))          # rule 3: camera heights ahead at most
+        # which lines are the edges, and which is which, is decided only from what is this near (the picture
+        # is sure there); a chosen edge is then followed up to `reach` - the same line, no new ones - so the
+        # car has the road ahead of where it will be when a command acts (0.95 s late: Yair, 24 Dec. 20:24)
+        self.pick = float(p.get("lane_pick", self.reach))
         self.half = float(p.get("lane_half", 1.8))            # half a road, until measured
         self.min_len = float(p.get("lane_min_len", 0.8))      # an edge line seen at least this long
         self.floor_probe = float(p.get("lane_floor_probe", 0.5))
@@ -105,8 +109,13 @@ class Lanes:
         D_in = D[np.hypot(D[:, 0], D[:, 1]) <= self.reach] if len(D) else D
         cands = []
         for c0 in curves or []:
-            c = _prep(c0, self.reach)
-            if c is None or len(c) * 0.1 < self.min_len:
+            full = _prep(c0, self.reach)
+            if full is None or np.hypot(*full[0]) > self.pick:
+                continue
+            near_ = np.hypot(full[:, 0], full[:, 1]) <= self.pick
+            first_out = int(np.argmax(~near_)) if (~near_).any() else len(full)
+            c = full[:max(first_out, 2)]
+            if len(c) * 0.1 < self.min_len:
                 continue
             t, n = _frame(c)
             score = 0.0
@@ -126,7 +135,8 @@ class Lanes:
             ml, mr = self._match(c, self.left), self._match(c, self.right)
             if min(ml, mr) < 0.5:
                 score += 3.0 if ml < mr else -3.0
-            cands.append({"c": c, "t": t, "n": n, "score": score, "dist": float(car_d[0])})
+            tf, nf = _frame(full)
+            cands.append({"c": full, "t": tf, "n": nf, "score": score, "dist": float(car_d[0])})
         lefts = sorted([x for x in cands if x["score"] > 0], key=lambda x: x["dist"])
         rights = sorted([x for x in cands if x["score"] < 0], key=lambda x: x["dist"])
         L = lefts[0] if lefts else None

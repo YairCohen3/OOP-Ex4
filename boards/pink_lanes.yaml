@@ -34,7 +34,8 @@ perception:
   marker_dashes: true    # dashes from the marker on the board, smeared ones split (as the race style)
   dash_first: false
   lane_rules: true
-  lane_reach: 4.0       # rule 3: camera heights ahead
+  lane_reach: 6.0       # rule 3: the chosen edges followed this far ahead (the 0.95 s delay is about 1.3 ahead, plus the 2.0 aim)
+  lane_pick: 4.0        # ...which lines are the edges, and which is left or right: decided within this
   lane_half: 1.8
   edge_follow: false      # no dashes: the OUTER line (floor seen beyond it) followed half a road off (24 Dec. 19:50: the walls' middle hooked right beside the outer line, full lock for 5 s into the island)
   edge_side_memory: false   # the side only from the floor (from the last dashes it was guessed wrong)
