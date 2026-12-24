@@ -1,0 +1,24 @@
+# Board "pink", the SIMPLE driver (24 Dec. 2026, three days before the deadline). The race style's extras
+# (race line, moving out before sharp turns, wheel lock in U-turns, crossing the edge lines) each fixed
+# one case and broke another: on 23 Dec. the car moved out before the first right bend, over the outer
+# line (1 cm from the board's edge) and drove in the strip beyond. A classmate's car on the same board
+# laps in 19 s, steady, in the middle of the road. So: the road's middle, followed by Pure Pursuit, at a
+# steady speed, slower only as the wheel turns. Everything else stays in the code, off here.
+# Direction: clockwise
+base: pink
+control:
+  steering: pursuit      # aim at a point on the road's middle this far ahead
+  lookahead_base: 2.5
+  lookahead_time: 0.0
+  use_planner: false     # the middle itself, no race line
+  lap_map: false
+  corner_setup: false    # no moving out before a turn
+  u_lock: false          # no wheel lock in U-turns
+  line_escape: false     # no three-point turns
+  fear_speed: false      # no crawling near a line: the speed goes with the wheel only
+  slow_by_wheel: true    # straight: max_speed; full lock: min_speed
+  wheel_limit: 50
+  min_speed: 1.0         # 11.5% - the slowest the car drives steadily
+  max_speed: 1.6         # 14% on straights
+perception:
+  corridor_only: true
