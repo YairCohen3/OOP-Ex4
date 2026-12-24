@@ -319,6 +319,10 @@ class ControlParams:
     steer_median: int = 0           # > 1: the wheel goal is the median of the last this many (one-frame spikes out)
     lock_bend_deg: float = 0.0      # > 0: a bend of this many degrees within lock_look, and the wheel already at least
     lock_share: float = 0.5         # ...this share of full lock its way: full lock (a U-turn's middle is tighter than the
+    lock_hold: float = 0.0          # > 0: once at full lock in a sharp bend, held until the bend ahead (same way) is
+    lock_release_s: float = 0.8     # ...for this long in a row
+    lock_release: float = 40.0      # ...less than this (degrees), at most lock_hold seconds (24 Dec. 21:54: full lock for
+                                    # one frame, then 70-90% round the U-turn's tip, and the car drifted out)
     lock_look: float = 5.0          # car's own circle: anything less and the car drifts out - 24 Dec. 21:01)
     slow_off_dashes: bool = False   # 24 Dec.: min_speed whenever the road's middle is not the dashed line itself
     memory_crawl: bool = True       # crawl (min_speed) while only a remembered line is known (D40)
@@ -530,6 +534,7 @@ class Controller:
         self.outer_side = 0               # the wall followed by the "outer" planner (D71)
         self.speed = 0.0                  # Speed % sent
         self._wheel_goals = deque(maxlen=9)
+        self.lock_dir, self.lock_t, self.lock_over, self.lock_against = 0, 0.0, 0.0, 0.0
         self.v_ramp = None                # the target speed last used (accel_rate)
         self.v_est = 0.0                  # the car's speed, from what was sent (D70, active braking)
         self.integral = 0.0 if self.p.feedforward else self.p.start_output
@@ -1885,8 +1890,28 @@ class Controller:
             wheel_goal = float(np.median(list(self._wheel_goals)[-p.steer_median:]))
         if p.lock_bend_deg > 0 and has_line and view is not None and view.center is not None:
             deg_, sgn_ = _bend_deg(view.center, p.lock_look)
-            if deg_ >= p.lock_bend_deg and sgn_ != 0 and (wheel_goal - 50.0) / 50.0 * sgn_ >= p.lock_share:
-                wheel_goal = 50.0 + 50.0 * sgn_
+            if self.lock_dir and p.lock_hold > 0:
+                self.lock_t += dt
+                over_ = deg_ < p.lock_release or sgn_ == -self.lock_dir
+                self.lock_over = self.lock_over + dt if over_ else 0.0
+                # the steering itself (without the lock) clearly the other way: a wrong lock - let go soon
+                # (24 Dec. replay: one frame's bend read left, full left held 3 s while the road went right)
+                against_ = (wheel_goal - 50.0) / 50.0 * self.lock_dir <= -p.lock_share
+                self.lock_against = self.lock_against + dt if against_ else 0.0
+                if self.lock_over >= p.lock_release_s or self.lock_against >= 0.3 or self.lock_t > p.lock_hold:
+                    self.lock_dir = 0          # the bend is over for a while (one frame says little: the middle flickers)
+            if deg_ >= p.lock_bend_deg and sgn_ != 0 and (wheel_goal - 50.0) / 50.0 * sgn_ >= p.lock_share and not self.lock_dir:
+                self.lock_dir, self.lock_t, self.lock_over, self.lock_against = sgn_, 0.0, 0.0, 0.0
+            if self.lock_dir:
+                wheel_goal = 50.0 + 50.0 * self.lock_dir
+                cmd.limit = "sharp bend: full lock"
+        elif self.lock_dir and p.lock_hold > 0:
+            # the line lost for a moment inside the bend: the bend has not ended - stay at full lock
+            self.lock_t += dt
+            if self.lock_t > p.lock_hold or not has_line and self.lost_time > 1.0:
+                self.lock_dir = 0
+            else:
+                wheel_goal = 50.0 + 50.0 * self.lock_dir
                 cmd.limit = "sharp bend: full lock"
         wheel_goal = float(np.clip(wheel_goal, 50.0 - p.wheel_limit, 50.0 + p.wheel_limit))
         if self.u_exit_t > 0 and p.u_exit_wheel > 0 and not self.u_dir:
