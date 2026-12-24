@@ -8,7 +8,7 @@
 base: pink
 control:
   steering: pursuit      # aim at a point on the road's middle this far ahead
-  lookahead_base: 2.5
+  lookahead_base: 4.0    # simulator 24 Dec.: 4.0 drove 46 s before its first exit, 2.5 left the board after 21 s
   lookahead_time: 0.0
   use_planner: false     # the middle itself, no race line
   lap_map: false
