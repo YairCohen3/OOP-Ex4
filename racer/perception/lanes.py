@@ -96,6 +96,22 @@ class Lanes:
         d = np.min(np.linalg.norm(c[:, None, :] - old[None, :, :], axis=2), axis=1)
         return float(np.median(d))
 
+    def _keep_direction(self, c):
+        best = None
+        for old in (self.left, self.right):
+            if old is None or len(old) < 2:
+                continue
+            d = np.linalg.norm(c[:, None, :] - old[None, :, :], axis=2)
+            m = float(np.median(np.min(d, axis=1)))
+            if m < 0.5 and (best is None or m < best[0]):
+                best = (m, old, np.argmin(d, axis=1))
+        if best is None:
+            return c
+        _, old, j = best
+        tc, _ = _frame(c)
+        to, _ = _frame(old)
+        return c[::-1].copy() if float(np.mean(np.sum(tc * to[j], axis=1))) < 0 else c
+
     def update(self, curves, dashes, is_floor, motion):
         """curves: the solid lines found (floor coordinates); dashes: dash blobs (cx, cy).
         Returns dict: left, right, center, dashes (the ones kept), source."""
@@ -112,30 +128,38 @@ class Lanes:
             full = _prep(c0, self.reach)
             if full is None or np.hypot(*full[0]) > self.pick:
                 continue
+            # a line the same as an edge of a moment ago keeps that edge's direction: a line across the
+            # view (the outer line round a U-turn's tip) has both ends about as near, its "near end" jumps
+            # from side to side, and with it left and right (24 Dec. 20:36: the outer line became R, the
+            # middle was drawn beyond it, in the last U-turn)
+            full = self._keep_direction(full)
             near_ = np.hypot(full[:, 0], full[:, 1]) <= self.pick
-            first_out = int(np.argmax(~near_)) if (~near_).any() else len(full)
-            c = full[:max(first_out, 2)]
+            if near_.sum() < 2:
+                continue
+            c = full[near_]
             if len(c) * 0.1 < self.min_len:
                 continue
             t, n = _frame(c)
             score = 0.0
             # the car is on the road: the road is on the car's side of an edge line
             car_side, car_d = _side(c, t, np.zeros((1, 2)))
-            score += 1.0 * car_side[0]                 # car to the right of the line: it is the LEFT edge
+            score += 2.0 * car_side[0]                 # car to the right of the line: it is the LEFT edge (the surest cue
+                                                        # while the car is on the road; 24 Dec. 20:36: one stray dash and the
+                                                        # memory outweighed it, the outer line became R in the last U-turn)
             # the dashes beside it, half a road off, are on the road's side
             if len(D_in):
                 sd, dd = _side(c, t, D_in)
                 near = (dd > 0.6) & (dd < 2.8)
                 if near.any():
-                    score += float(np.clip(1.5 * np.sum(sd[near]), -3.0, 3.0))
+                    score += float(np.clip(1.0 * np.sum(sd[near]), -2.0, 2.0))
             # floor beyond it: the road is on the other side
-            fs = self._floor_side(c, n, is_floor)
-            score += -2.0 * fs                          # floor on its right: the road is on its left - the RIGHT edge
+            tf, nf = _frame(full)
+            fs = self._floor_side(full, nf, is_floor)      # along the whole line: its near part may not reach the border
+            score += -2.5 * fs                          # floor on its right: the road is on its left - the RIGHT edge
             # which edge it was a moment ago
             ml, mr = self._match(c, self.left), self._match(c, self.right)
             if min(ml, mr) < 0.5:
-                score += 3.0 if ml < mr else -3.0
-            tf, nf = _frame(full)
+                score += 1.5 if ml < mr else -1.5
             cands.append({"c": full, "t": tf, "n": nf, "score": score, "dist": float(car_d[0])})
         lefts = sorted([x for x in cands if x["score"] > 0], key=lambda x: x["dist"])
         rights = sorted([x for x in cands if x["score"] < 0], key=lambda x: x["dist"])

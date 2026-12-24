@@ -474,7 +474,8 @@ class Perception:
                 # (17 December 2026) the dashes' line was the outer edge line seen across the road at
                 # a corner, and the car turned full left after it, off the board
                 view.center, view.source, view.confidence = None, "none", 0.0
-            if self.dash_first and dashes and self.dash_floor_gap > 0 and is_floor is not None and is_floor.any():
+            if (self.dash_first or self.lanes is not None) and dashes and self.dash_floor_gap > 0 \
+                    and is_floor is not None and is_floor.any():
                 # a dash lies half a road from the board's edge: a mark next to the floor (the outer line's
                 # bits, the number written in the board's corner) is not one (24 Dec.: one 1.8 to the left,
                 # by the edge, turned the car left in a right-hand corner and sent it at the edge)
