@@ -31,4 +31,6 @@ control:
   # first drive (Pure Pursuit on the middle):
   # base: pink / steering: pursuit / lookahead_base: 4.0 / lookahead_time: 0.0 / max_speed: 1.6
 perception:
+  lane_switch: 0         # 24 Dec. 22:12: the old jump check (D59) stopped the car twice for no reason - it watches the
+                         # old middle line, which this driver does not use (the race style turned it off on 18 Dec.)
   corridor_only: true

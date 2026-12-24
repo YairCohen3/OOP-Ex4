@@ -27,6 +27,8 @@ control:
   min_speed: 1.0         # 11.5%
   max_speed: 1.3         # about 12.5%: a full lap first
 perception:
+  lane_switch: 0         # 24 Dec. 22:12: the old jump check (D59) stopped the car twice for no reason - it watches the
+                         # old middle line, which this driver does not use (the race style turned it off on 18 Dec.)
   corridor_only: true
   marker_dashes: true    # dashes from the marker on the board, smeared ones split (as the race style)
   dash_first: true
