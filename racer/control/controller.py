@@ -288,6 +288,9 @@ class ControlParams:
     mpc_track_w: float = 1.0        # ...and the weight of that
     mpc_center: float = 1.0         # MPC: weight of keeping to the line inside the lane (D64)
     mpc_n: int = 11                 # MPC: steering choices per step (D61: finer steps, less twitching)
+    lock_exit_coast: float = 0.0    # > 0: when a sharp bend's held full lock ends, the throttle at most lock_exit_pct
+    lock_exit_pct: float = 10.0     # ...for this long (s): straightening, the car speeds up by itself (the full lock's drag
+                                    # is gone, Yair) and went wide in the next bend (24 Dec. 22:56)
     lock_boost_held: bool = False   # True: the extra throttle only while a sharp bend's full lock is held (24 Dec. 22:33:
                                     # at a left full lock after the U-turn it made the car fast and wide, onto the next road)
     lock_boost: float = 0.0         # Speed % added at full lock (from 30% of the wheel on), against drag
@@ -537,6 +540,7 @@ class Controller:
         self.speed = 0.0                  # Speed % sent
         self._wheel_goals = deque(maxlen=9)
         self.lock_dir, self.lock_t, self.lock_over, self.lock_against = 0, 0.0, 0.0, 0.0
+        self.lock_exit_t = 0.0
         self.v_ramp = None                # the target speed last used (accel_rate)
         self.v_est = 0.0                  # the car's speed, from what was sent (D70, active braking)
         self.integral = 0.0 if self.p.feedforward else self.p.start_output
@@ -1890,6 +1894,7 @@ class Controller:
         if p.steer_median > 1:
             self._wheel_goals.append(float(wheel_goal))
             wheel_goal = float(np.median(list(self._wheel_goals)[-p.steer_median:]))
+        lock_before_ = self.lock_dir
         if p.lock_bend_deg > 0 and has_line and view is not None and view.center is not None:
             deg_, sgn_ = _bend_deg(view.center, p.lock_look)
             if self.lock_dir and p.lock_hold > 0:
@@ -1915,6 +1920,13 @@ class Controller:
             else:
                 wheel_goal = 50.0 + 50.0 * self.lock_dir
                 cmd.limit = "sharp bend: full lock"
+        if lock_before_ and not self.lock_dir and p.lock_exit_coast > 0:
+            self.lock_exit_t = p.lock_exit_coast
+        if self.lock_exit_t > 0:
+            self.lock_exit_t -= dt
+            if speed_goal > 0 and self.escape is None:
+                speed_goal = min(speed_goal, p.lock_exit_pct)
+                cmd.limit = "out of the bend: coasting"
         wheel_goal = float(np.clip(wheel_goal, 50.0 - p.wheel_limit, 50.0 + p.wheel_limit))
         if self.u_exit_t > 0 and p.u_exit_wheel > 0 and not self.u_dir:
             wheel_goal = float(np.clip(wheel_goal, 50.0 - p.u_exit_wheel, 50.0 + p.u_exit_wheel))

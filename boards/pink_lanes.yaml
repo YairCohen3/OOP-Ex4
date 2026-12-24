@@ -27,6 +27,8 @@ control:
   slow_turn_wall_look: 8.0
   slow_by_wheel: true
   lock_boost: 2.0
+  lock_exit_coast: 1.0   # 22:56 (Yair): out of the U-turns the car came fast (straightening, the drag is gone) and went
+  lock_exit_pct: 10      # wide in the next bend: when the held full lock ends, 1 s at 10% throttle (coasting)
   lock_boost_held: true  # 22:33: only in a recognized sharp bend (the U-turns' held full lock): in the left bend after
                          # the U-turn (the car's left circle is 15 cm, the right one 10) it made the car fast and wide       # 24 Dec. 22:20: at full lock and 11.5% the car all but stopped in the second U-turn (20 s
                          # crawling, then it slid out to the edge) - full lock brakes the car (Yair): 2% more
