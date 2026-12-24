@@ -288,6 +288,8 @@ class ControlParams:
     mpc_track_w: float = 1.0        # ...and the weight of that
     mpc_center: float = 1.0         # MPC: weight of keeping to the line inside the lane (D64)
     mpc_n: int = 11                 # MPC: steering choices per step (D61: finer steps, less twitching)
+    lock_boost_held: bool = False   # True: the extra throttle only while a sharp bend's full lock is held (24 Dec. 22:33:
+                                    # at a left full lock after the U-turn it made the car fast and wide, onto the next road)
     lock_boost: float = 0.0         # Speed % added at full lock (from 30% of the wheel on), against drag
     wheel_deadband: float = 0.0     # Wheel % changes smaller than this are not made (0 = off)
     wheel_tau: float = 0.0          # s: smooth the steering goal (D61: 0 = off)
@@ -1928,7 +1930,7 @@ class Controller:
             if speed_goal > 0 and self.escape is None and not self.u_dir:
                 speed_goal = min(speed_goal, p.bend_coast_pct)   # rolling, throttle low: slowing for the bend
                 cmd.limit = "bend ahead: coasting"
-        if p.lock_boost > 0 and speed_goal > 0 and self.escape is None:
+        if p.lock_boost > 0 and speed_goal > 0 and self.escape is None and (not p.lock_boost_held or self.lock_dir):
             # more throttle with the wheels near full lock (18 Dec.): at 11-12% and full lock the car
             # all but stalled in a U-turn - loud, crawling - and the lines slipped out of view
             share = float(np.clip((abs(self.wheel - 50.0) - 30.0) / 20.0, 0.0, 1.0))

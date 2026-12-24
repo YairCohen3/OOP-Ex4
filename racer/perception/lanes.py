@@ -112,6 +112,7 @@ class Lanes:
         self.pick = float(p.get("lane_pick", self.reach))
         self.half = float(p.get("lane_half", 1.8))            # half a road, until measured
         self.min_len = float(p.get("lane_min_len", 0.8))      # an edge line seen at least this long
+        self.across = float(p.get("lane_across", 1.0))        # ends this close in distance: a line across the view
         self.floor_probe = float(p.get("lane_floor_probe", 0.5))
         self.left = None                                      # the edges a moment ago (moved with the car)
         self.right = None
@@ -143,6 +144,11 @@ class Lanes:
         return float(np.median(d))
 
     def _keep_direction(self, c):
+        # only for a line with both ends about as near (across the view): one that runs away from the car is
+        # read from its near end, whatever came before (24 Dec. 22:30: after a U-turn the remembered right
+        # edge, moved by a wrong estimate of the motion, landed on the left line - it became R, full left 6 s)
+        if abs(np.hypot(*c[0]) - np.hypot(*c[-1])) > self.across:
+            return c
         best = None
         for old in (self.left, self.right):
             if old is None or len(old) < 2:
