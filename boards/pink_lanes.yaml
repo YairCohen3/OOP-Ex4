@@ -26,6 +26,13 @@ control:
   slow_turn_look: 5.0
   slow_turn_wall_look: 8.0
   slow_by_wheel: true
+  # 24 Dec. 21:01 (Yair: failed again in the second U-turn - the wheel fell from full lock to 60%, then 8%;
+  # and too much jerking of the wheel - it will throw the car off at speed):
+  lock_bend_deg: 100     # a bend of 100 degrees or more ahead and the wheel at least half way its way: full lock
+  lock_share: 0.5        # (a U-turn's middle, radius 2.9, is tighter than the car's own circle, 3.1)
+  # bend_commit: 45      # (24 Dec. replay: tangled with the old steering, it held the wheel straight in the U-turns - off)
+  center_eps: 0.3        # on a straight, within 0.3 of the middle is on it: no correction
+  steer_median: 3        # the wheel goal: median of the last 3 (one-frame spikes out)
   wheel_limit: 50
   min_speed: 1.0         # 11.5%
   max_speed: 1.3         # about 12.5%: a full lap first

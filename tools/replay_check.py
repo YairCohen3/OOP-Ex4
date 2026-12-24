@@ -89,6 +89,7 @@ if strong:
     print(f"  where the person steered hard: the driver steered the same way {100 * agree / strong:.0f}% ({strong} frames)")
 if len(w) > 10:
     print(f"  wheel correlation with the person: {np.corrcoef(w, h_)[0, 1]:.2f}")
+    print(f"  wheel jerkiness (mean change per frame, %): driver {np.mean(np.abs(np.diff(w))):.1f}")
 
 if len(w) > 10:
     T = np.array(times)

@@ -39,6 +39,52 @@ def _prep(c, reach):
     return np.stack([np.interp(t, s, c[:, 0]), np.interp(t, s, c[:, 1])], axis=1)
 
 
+def _smooth(c, k=7):
+    """A moving average along the line (k points, 0.1 apart): the tracer's small wiggles, multiplied by
+    half a road when the line is moved sideways, made a jagged middle (24 Dec.: bends of 2000 degrees)."""
+    if len(c) < k:
+        return c
+    pad = k // 2
+    e = np.vstack([np.repeat(c[:1], pad, 0), c, np.repeat(c[-1:], pad, 0)])
+    w = np.ones(k) / k
+    return np.stack([np.convolve(e[:, 0], w, "valid"), np.convolve(e[:, 1], w, "valid")], axis=1)
+
+
+def _even(c, step=0.2):
+    """Evenly spaced along the line, points closer than 0.05 dropped first: a tight curl moved half a road
+    inward folds over itself into a knot of near-identical points (24 Dec.: bends of 1000 degrees)."""
+    c = np.asarray(c, float)
+    if len(c) < 2:
+        return c
+    keep = [0]
+    for i in range(1, len(c)):
+        if np.linalg.norm(c[i] - c[keep[-1]]) >= 0.05:
+            keep.append(i)
+    c = c[keep]
+    if len(c) < 2:
+        return c
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))])
+    t = np.arange(0.0, s[-1] + 1e-9, step)
+    return np.stack([np.interp(t, s, c[:, 0]), np.interp(t, s, c[:, 1])], axis=1)
+
+
+def _chain(P):
+    """Dashes in order along the line: from the one nearest the car, each time the nearest not yet taken."""
+    P = np.asarray(P, float)
+    left = list(range(len(P)))
+    k = int(np.argmin(np.hypot(P[:, 0], P[:, 1])))
+    out = [k]
+    left.remove(k)
+    while left:
+        d = [np.linalg.norm(P[j] - P[out[-1]]) for j in left]
+        j = left[int(np.argmin(d))]
+        if min(d) > 2.5:
+            break
+        out.append(j)
+        left.remove(j)
+    return P[out]
+
+
 def _frame(c):
     """Unit direction (near -> far) and right-hand normal at each point."""
     t = np.gradient(c, axis=0)
@@ -128,6 +174,7 @@ class Lanes:
             full = _prep(c0, self.reach)
             if full is None or np.hypot(*full[0]) > self.pick:
                 continue
+            full = _smooth(full)
             # a line the same as an edge of a moment ago keeps that edge's direction: a line across the
             # view (the outer line round a U-turn's tip) has both ends about as near, its "near end" jumps
             # from side to side, and with it left and right (24 Dec. 20:36: the outer line became R, the
@@ -199,14 +246,23 @@ class Lanes:
             center = 0.5 * (a + b[np.argmin(d, axis=1)])
             source = "lanes: both edges"
         elif len(kept_idx) >= 2:
-            P = D_in[kept_idx]
-            center = P[np.argsort(np.hypot(P[:, 0], P[:, 1]))]
+            center = _chain(D_in[kept_idx])
             source = "lanes: dashes"
         elif mids:
             center = mids[0]
             source = "lanes: left edge" if L is not None else "lanes: right edge"
         elif len(kept_idx) == 1:
             center = None
+        if center is not None and len(center) >= 2:
+            center = _even(center)
+        if center is not None and len(center) >= 2:
+            # the middle starts at its point nearest the car and runs on the way the road goes: the part
+            # behind is dropped (a line kept in its direction may start beside or behind the car - 24 Dec.:
+            # round a U-turn's tip the middle began behind on the left, and the car was steered left)
+            j0 = int(np.argmin(np.hypot(center[:, 0], center[:, 1])))
+            center = center[j0:]
+            if len(center) < 2:
+                center = None
         if center is not None:
             # rule 4: nothing left of the left edge or right of the right edge (and within reach)
             ok = np.hypot(center[:, 0], center[:, 1]) <= self.reach

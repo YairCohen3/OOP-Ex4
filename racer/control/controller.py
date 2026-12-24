@@ -312,6 +312,14 @@ class ControlParams:
     hold_near: float = 2.5          # ...and the line must start this near the car (camera heights)
     latch_frames: int = 4           # frames in a row the dashes must ask for the other way
     latch_margin: float = 5.0       # Wheel % past straight that counts as the other way
+    center_eps: float = 0.0         # > 0: on a straight, this far (camera heights) from the middle counts as on it -
+                                    # no correction (24 Dec. 21:01, Yair: every small jerk of the wheel will throw
+                                    # the car off at speed)
+    center_eps_bend: float = 15.0   # ..."a straight": the middle turns less than this (degrees) within 3 ahead
+    steer_median: int = 0           # > 1: the wheel goal is the median of the last this many (one-frame spikes out)
+    lock_bend_deg: float = 0.0      # > 0: a bend of this many degrees within lock_look, and the wheel already at least
+    lock_share: float = 0.5         # ...this share of full lock its way: full lock (a U-turn's middle is tighter than the
+    lock_look: float = 5.0          # car's own circle: anything less and the car drifts out - 24 Dec. 21:01)
     slow_off_dashes: bool = False   # 24 Dec.: min_speed whenever the road's middle is not the dashed line itself
     memory_crawl: bool = True       # crawl (min_speed) while only a remembered line is known (D40)
     crawl_below: float = 1.0        # ...and only while its confidence is below this (1: always; D49)
@@ -474,6 +482,32 @@ def _grid_clearance(q: np.ndarray, BX: np.ndarray, BY: np.ndarray, res: float) -
     return out + beyond
 
 
+
+def _bend_deg(curve, look):
+    """How much a line turns (degrees, most from its start) within `look` along it, and which way
+    (+1 right, -1 left, 0 none)."""
+    if curve is None or len(curve) < 3:
+        return 0.0, 0
+    m_ = np.asarray(curve, float)[:, :2]
+    m_ = m_[m_[:, 1] > 0.3]
+    if len(m_) < 3:
+        return 0.0, 0
+    keep_ = [0]                                  # points closer than 0.1 make random directions: dropped
+    for i_ in range(1, len(m_)):
+        if np.linalg.norm(m_[i_] - m_[keep_[-1]]) >= 0.1:
+            keep_.append(i_)
+    m_ = m_[keep_]
+    if len(m_) < 3:
+        return 0.0, 0
+    arc_ = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(m_, axis=0), axis=1))])
+    m_ = m_[arc_ <= look]
+    if len(m_) < 3:
+        return 0.0, 0
+    h_ = np.unwrap(np.arctan2(np.diff(m_[:, 0]), np.diff(m_[:, 1])))
+    d_ = np.degrees(h_ - h_[0])
+    k_ = int(np.argmax(np.abs(d_)))
+    return float(abs(d_[k_])), int(np.sign(d_[k_]))
+
 class Controller:
     def __init__(self, params: ControlParams | None = None):
         self.p = params or ControlParams()
@@ -495,6 +529,7 @@ class Controller:
         self.race_sh = None               # ...and the share of the car's turn it needs along it
         self.outer_side = 0               # the wall followed by the "outer" planner (D71)
         self.speed = 0.0                  # Speed % sent
+        self._wheel_goals = deque(maxlen=9)
         self.v_ramp = None                # the target speed last used (accel_rate)
         self.v_est = 0.0                  # the car's speed, from what was sent (D70, active braking)
         self.integral = 0.0 if self.p.feedforward else self.p.start_output
@@ -1197,6 +1232,10 @@ class Controller:
             path = self._predict(path, v_meas, dt)
             L = p.lookahead_base + p.lookahead_time * (v_meas or 0.0)
             target = point_at_distance(path, L)
+            if p.center_eps > 0 and target is not None and _bend_deg(path, 3.0)[0] < p.center_eps_bend:
+                # the epsilon around the middle (Yair, 24 Dec.): near enough to it on a straight is on it
+                tx_ = float(target[0])
+                target = (float(np.sign(tx_) * max(abs(tx_) - p.center_eps, 0.0)), float(target[1]))
             kappa = None
             if p.steering == "plan":
                 # follow the plan itself (D71): the plan starts where the car is, as it is heading, so
@@ -1841,6 +1880,14 @@ class Controller:
         # first real drives (D59): one fixed throttle while driving, and a cap on the steering
         if p.fixed_speed_pct > 0 and speed_goal > 0 and self.escape is None:
             speed_goal = p.fixed_speed_pct
+        if p.steer_median > 1:
+            self._wheel_goals.append(float(wheel_goal))
+            wheel_goal = float(np.median(list(self._wheel_goals)[-p.steer_median:]))
+        if p.lock_bend_deg > 0 and has_line and view is not None and view.center is not None:
+            deg_, sgn_ = _bend_deg(view.center, p.lock_look)
+            if deg_ >= p.lock_bend_deg and sgn_ != 0 and (wheel_goal - 50.0) / 50.0 * sgn_ >= p.lock_share:
+                wheel_goal = 50.0 + 50.0 * sgn_
+                cmd.limit = "sharp bend: full lock"
         wheel_goal = float(np.clip(wheel_goal, 50.0 - p.wheel_limit, 50.0 + p.wheel_limit))
         if self.u_exit_t > 0 and p.u_exit_wheel > 0 and not self.u_dir:
             wheel_goal = float(np.clip(wheel_goal, 50.0 - p.u_exit_wheel, 50.0 + p.u_exit_wheel))
