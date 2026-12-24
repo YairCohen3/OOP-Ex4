@@ -204,6 +204,12 @@ def make_app(cfg: dict, board: str | None = None, dry_run: bool = False, video: 
             hub.push_key(k)
         return jsonify({"ok": True})
 
+    @app.post("/api/pad")
+    def pad():
+        b = request.get_json(force=True, silent=True) or {}
+        hub.set_pad(b.get("gas"), b.get("brake"), b.get("steer", 0))
+        return jsonify({"ok": True})
+
     @app.post("/api/heartbeat")
     def heartbeat():
         hub.beat()

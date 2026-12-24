@@ -82,10 +82,32 @@ $("btn-folder").onclick = async () => {
   if (!r.ok) addEvent("error", "Couldn't open the folder: " + (r.error || ""));
 };
 
-const MANUAL = new Set(["w", "a", "s", "d", "x", "c"]);
+const MANUAL = new Set(["x", "c"]);
+// Game-style manual driving (24 Dec.): keys HELD. W / Up: gas; S / Down: brake, then backward;
+// A D / Left Right: steer. Let go: gas off, wheel back to straight. Sent 10 times a second; the
+// car lets go by itself when nothing has come for half a second.
+const PAD = { w: "gas", arrowup: "gas", s: "brake", arrowdown: "brake", a: "left", arrowleft: "left", d: "right", arrowright: "right" };
+const held = new Set();
+const manualOn = () => connected && picked("mode") === "manual";
+function sendPad() {
+  if (!manualOn()) return;
+  post("/api/pad", { gas: held.has("gas"), brake: held.has("brake"),
+                     steer: (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0) });
+}
+setInterval(sendPad, 100);
+document.addEventListener("keyup", (e) => {
+  const p = PAD[e.key.toLowerCase()];
+  if (p) { held.delete(p); sendPad(); }
+});
+window.addEventListener("blur", () => { held.clear(); sendPad(); });
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
+  if (PAD[k] && manualOn()) {
+    e.preventDefault();
+    if (!held.has(PAD[k])) { held.add(PAD[k]); sendPad(); }
+    return;
+  }
   if (k === " ") {                         // Space always stops, wherever the focus is
     e.preventDefault();
     if (connected) key("space");
@@ -113,7 +135,7 @@ function guide(s) {
   switch (s.state) {
     case "connecting": return ["Connecting to the car…", "This takes a few seconds."];
     case "stopped": return [`Place the car on the ${b.name.toLowerCase()}, facing ${b.direction}.`,
-      `Then press Go. ${s.mode === "manual" ? "Drive with W A S D." : "It drives by itself; Space stops it."}`];
+      (s.mode === "manual" ? "Hold W to drive (no need for Go), A and D to steer, S to brake." : "Then press Go. It drives by itself; Space stops it.")];
     case "error": return ["Something went wrong.", s.error || "See the list below."];
     case "driving": return null;
     default: return ["Choose a board below and press Connect.", "The car won't move until you press Go."];

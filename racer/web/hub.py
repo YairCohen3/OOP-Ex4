@@ -19,6 +19,7 @@ class Hub:
         self.frame_id = 0
         self.telemetry: dict = {"state": "idle"}
         self.keys = deque()
+        self.pad = {"gas": False, "brake": False, "steer": 0.0, "t": 0.0}   # game-style manual keys held
         self.events = deque(maxlen=200)
         self.jpeg_width = jpeg_width
         self.jpeg_quality = jpeg_quality
@@ -34,6 +35,20 @@ class Hub:
         """The next key pressed in the browser (a key code), or 255 when none."""
         with self.lock:
             return self.keys.popleft() if self.keys else 255
+
+    def pad_state(self):
+        """The manual keys held in the browser: (gas, brake, steer -1..1). Nothing held when the page
+        has not said for 0.5 s (a lost network must not leave the gas on)."""
+        with self.lock:
+            p = dict(self.pad)
+        if time.monotonic() - p["t"] > 0.5:
+            return False, False, 0.0
+        return p["gas"], p["brake"], p["steer"]
+
+    def set_pad(self, gas, brake, steer):
+        with self.lock:
+            self.pad = {"gas": bool(gas), "brake": bool(brake), "steer": max(-1.0, min(1.0, float(steer or 0))),
+                        "t": time.monotonic()}
 
     def stale(self) -> bool:
         """No heartbeat from the driver's page for a while (the page or the network is gone)."""

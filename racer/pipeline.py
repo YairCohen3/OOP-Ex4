@@ -269,6 +269,9 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
     rec = Recorder(cfg.get("recordings_folder", "runs"), src.fps, name=f"car_{mode}") if record else None
     timeout = float(car_cfg.get("video_timeout", 0.5))
     manual_wheel, manual_speed = 50.0, 0.0
+    from .manual_pad import ManualPad
+    pad = ManualPad(car_cfg) if (mode == "manual" and ui is not None and hasattr(ui, "pad_state")) else None
+    pad_t = time.monotonic()
     step_wheel, step_speed = float(car_cfg.get("manual_wheel_step", 10)), float(car_cfg.get("manual_speed_step", 5))
     # safety (D58): a cap on the throttle whatever the program asks, and a stop when the line has
     # not been seen for a while (not in manual mode)
@@ -373,7 +376,17 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                 driving, t_go = False, None              # the driver's page is gone: stop (web app)
                 print("STOPPED: the web page stopped answering.")
                 ui.event("stop", "the web page stopped answering")
-            if mode == "manual":
+            if mode == "manual" and pad is not None:
+                # game-style keys held in the web page (24 Dec.): gas starts the drive by itself
+                gas, brk, st = ui.pad_state()
+                now_ = time.monotonic()
+                if (gas or brk) and not driving:
+                    ui.event("go")
+                    driving = True
+                pw, ps = pad.update(gas, brk, st, now_ - pad_t)
+                pad_t = now_
+                wheel, speed = pw, ps if driving else 0.0
+            elif mode == "manual":
                 wheel, speed = manual_wheel, manual_speed if driving else 0.0
             elif driving:
                 wheel, speed = cmd.wheel, cmd.speed
