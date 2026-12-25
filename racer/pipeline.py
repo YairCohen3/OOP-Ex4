@@ -261,10 +261,12 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
             src = UdpSource(str(car_cfg.get("ip", "172.16.11.1")), int(car_cfg.get("video_cmd_port", 23459)),
                             int(car_cfg.get("video_udp_port", 1234)))
             print(f"Video: the car's UDP stream ({src.codec}, {src.size[0]}x{src.size[1]})")
-            lat_ = (cfg.get("control") or {}).get("latency_udp")
-            if lat_ is not None:
-                cfg.setdefault("control", {})["latency"] = float(lat_)
-                print(f"Delay the steering allows for (UDP video): {float(lat_):.2f} s")
+            # control settings named "..._udp" replace their own with the UDP video (tuned for its short delay)
+            ctl_ = cfg.setdefault("control", {})
+            for k_, v_ in list(ctl_.items()):
+                if k_.endswith("_udp"):
+                    ctl_[k_[:-4]] = v_
+                    print(f"UDP video: {k_[:-4]} = {v_}")
         except Exception as e:                                  # PyAV missing, no answer, ...
             print(f"UDP video did not work ({e}): using RTSP")
             src = None
