@@ -128,6 +128,8 @@ class ControlParams:
     unknown_factor: float = 1.0     # profile: speed past the end of the seen line, x the tightest-turn speed
     # steering (Pure Pursuit)
     lookahead_base: float = 2.0     # L when stopped (camera heights)
+    lookahead_cross_min: float = 0.0  # > 0: the middle across the car's way - L shrinks to this (camera heights)
+    lookahead_cross_deg: float = 40.0 # ...from this angle between the car and the middle (all of it at 20 more)
     lookahead_time: float = 0.35    # extra L per (camera height per second) of speed: seconds
     wheel_rate: float = 400.0       # max change of Wheel %, per second
     latency: float = 0.18           # seconds from a frame being taken to its command acting (video delay)
@@ -1201,6 +1203,16 @@ class Controller:
             cmd.path = path
             path = self._predict(path, v_meas, dt)
             L = p.lookahead_base + p.lookahead_time * (v_meas or 0.0)
+            if p.lookahead_cross_min > 0 and len(curve) >= 2 and \
+                    str(getattr(view, "source", "")).endswith(" edge"):     # the middle from one edge only
+                # the road's middle running across the car's way (pointed at the edge, out of a U-turn): aim near.
+                # A far point on a middle that turns off to the side only asks a part of the wheel, and the car
+                # rode along the edge (25 Dec. 13:29, Yair: out of the first U-turn, on the left edge for 4 s)
+                c0_ = np.asarray(curve, float)
+                k_ = min(len(c0_) - 1, 5)
+                ang_ = abs(np.degrees(np.arctan2(c0_[k_, 0] - c0_[0, 0], c0_[k_, 1] - c0_[0, 1])))
+                share_ = float(np.clip((ang_ - p.lookahead_cross_deg) / 20.0, 0.0, 1.0))
+                L = L - (L - min(L, p.lookahead_cross_min)) * share_
             target = point_at_distance(path, L)
             kappa = None
             if p.steering == "plan":

@@ -17,6 +17,7 @@ control:
                          # unit of speed - 3.0 at 11.5%, 3.5 at full speed. Replay: manual lap 93% -> 95%, correlation 0.80 ->
                          # 0.85, jerkiness 1.0 -> 0.8, and round the second U-turn the wheel at 82-100 instead of 70-89
   latency: 0.9           # ...seen from where the car will be when the command acts (0.95 s measured)
+  lookahead_cross_min: 1.5 # 25 Dec. 13:29: the middle from one edge running across the car (out of a U-turn, pointed at the edge): aim 1.5 ahead - full lock held, back to the road sooner
   use_planner: false
   lap_map: false
   corner_setup: false
