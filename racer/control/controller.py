@@ -137,6 +137,7 @@ class ControlParams:
     bend_wide: float = 0.0           # ...and aim this far toward its outside meanwhile (camera heights)
     bend_hold_near: float = 0.8      # ...no further than its start, until it is this near (camera heights)
     lookahead_time: float = 0.35    # extra L per (camera height per second) of speed: seconds
+    steer_tol: float = 0.0          # > 0: no correction while the aim point is this near straight ahead (camera heights)
     steer_kd: float = 0.0           # > 0: damping, Wheel % per (degree/s) the aim point moves across the view
     steer_kd_max: float = 15.0      # ...at most this many Wheel %
     fast_gain: float = 1.0          # < 1: at max_speed the wheel's first fast_band % off centre counts this much
@@ -1574,6 +1575,14 @@ class Controller:
                     kappa = max(kappa, 0.0) if turn_dir > 0 else min(kappa, 0.0)
             if kappa is None:
                 # Pure Pursuit, measured from the rear axle: the curvature that reaches the target
+                if p.steer_tol > 0 and target is not None:
+                    # a tolerance (25 Dec. 16:50, Yair): the aim point this near straight ahead (across) is
+                    # taken as straight ahead - no correction for a small offset from the dashed line; beyond it
+                    # the correction comes back gradually (x1.5) and is whole again at 3x the tolerance
+                    x_ = float(target[0])
+                    a_ = abs(x_)
+                    if a_ < 3.0 * p.steer_tol:
+                        target = np.array([np.sign(x_) * max(a_ - p.steer_tol, 0.0) * 1.5, float(target[1])])
                 kappa = steer_pursuit(path, v_meas, p, target)
             elif p.pursuit_floor and not (p.u_lock and (self.u_lock_phase in ("prepare", "turn") or self.u_exit_t > 0)):
                 # turn in early (D64): the MPC looks less than a second ahead and keeps straight
