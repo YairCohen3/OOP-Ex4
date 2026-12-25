@@ -19,7 +19,8 @@ control:
   # with the car's UDP video, settings named ..._udp replace their own (25 Dec.):
   latency_udp: 0.3       # 14:24 run measured (tools/measure_latency.py): 0.30 s from command to picture, was 0.95 with RTSP
   lookahead_base_udp: 2.0 # 14:24, U2: aiming 3 ahead cut the U-turn's inside - on the inner edge the car could not turn round; 2.0 turns in later, wider
-  min_speed_udp: 1.15     # 14:37 speed step (UDP lap ~55 s, smooth): bends at about 12.1% (11.5% with RTSP)
+  min_speed_udp: 1.25     # 15:19 (lap ~35 s, 1.7 laps a minute): bends at about 12.4% (U-turns at full lock about 14.9%)
+  # min_speed_udp: 1.15   # 14:37: 12.1%
   slow_turn_look_udp: 4.0 # ...and slow for a bend seen within 4 camera heights, not 5: the picture is 0.3 s late, not 0.95
   lock_boost_udp: 2.5     # 14:43: the U-turns - in the simulator (tuned to this car: 53.6 s a lap, 52 real) 3.0 had one U-turn exit less and a lap 1 s faster; a step to 2.5
   latency: 0.9           # ...seen from where the car will be when the command acts (0.95 s measured)
