@@ -24,7 +24,8 @@ control:
   # min_speed_udp: 1.25   # 15:19: 12.4%
   # min_speed_udp: 1.15   # 14:37: 12.1%
   slow_turn_look_udp: 4.0 # ...and slow for a bend seen within 4 camera heights, not 5: the picture is 0.3 s late, not 0.95
-  lock_boost_udp: 2.5     # 14:43: the U-turns - in the simulator (tuned to this car: 53.6 s a lap, 52 real) 3.0 had one U-turn exit less and a lap 1 s faster; a step to 2.5
+  lock_boost_udp: 3.5     # 18:18 (~18.5 s a lap): more throttle at full lock right - the U-turns (simulator with the band: lap 25.7 -> 25.4 s, same lane exits)
+  # lock_boost_udp: 2.5   # 14:43
   max_speed_udp: 1.85     # 15:56 straights: about 15.9% (was 14.3%)...
   accel_rate_udp: 0.5     # ...reached sooner (was 0.15 h/s²: on these short straights the car hardly got above the bends' speed)
   slow_decel_udp: 3.0     # ...and slowing for a bend seen in time: looks further at speed (delay + braking distance)
