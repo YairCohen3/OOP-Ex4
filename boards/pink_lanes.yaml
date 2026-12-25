@@ -72,12 +72,6 @@ control:
   # second, by the board's edge, has not:
   lock_boost: 1.5        # 1.5% more throttle from 80% wheel to full lock...
   # steer_median: 5      # 26 Dec. 00:16: off the board after 14 s, zigzag back (the median's lag: ~2 frames later)
-  # 26 Dec. 00:45, Yair: WIDE ENTRY into a bend tighter than the car can turn (the U-turns: the car's circle is wider
-  # than the U-turn's middle - at bends' speed 1.73 it went off the outer edge at 00:36). Before such a bend: aim no
-  # further than its start (keep straight, turn late) and 0.4 camera heights toward its outside - the turn begins
-  # from the outside and ends inside the road. Only while the wheel is within 35% of straight (not once turning).
-  bend_hold_share: 0.8   # a bend sharper than 0.8 of the car's tightest turn
-  bend_wide: 0.4         # ...aim this far toward its outside until it is near
   steer_median: 3        # 25 Dec. 01:01 (two full laps; Yair: no jerks of the wheel): median of the last 3 wheel goals
   lock_boost_other: 2.0  # 15:37: in the second lap that left bend still crawled (8 s near full lock left, the first lap 5 s): 2%
   # lock_boost_other: 1.0  # 15:24
