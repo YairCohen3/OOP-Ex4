@@ -127,6 +127,21 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
             if ip is not None and len(ip):
                 x, y = ip[0]
                 _text(out, tag, (int(x) + 6, int(y) - 6), 0.9 * scale, (0, 0, 255), max(1, int(2 * scale)))
+        safe_ = float(getattr(view, "edge_safe", 0.0) or 0.0)
+        if safe_ > 0:
+            # the safety margin inside each edge, in blue (25 Dec. 22:33, Yair)
+            for wall, side in ((getattr(view, "left_wall", None), 1.0), (getattr(view, "right_wall", None), -1.0)):
+                if wall is None or len(wall) < 3:
+                    continue
+                wl = np.asarray(wall, float)
+                t = np.gradient(wl, axis=0)
+                t = t / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-9)
+                inner = wl + side * safe_ * np.stack([t[:, 1], -t[:, 0]], axis=1)
+                inner = inner[inner[:, 1] > 0.3]
+                ip = _to_image(cam, inner, out.shape) if len(inner) >= 2 else None
+                ip = ip[np.isfinite(ip).all(axis=1)] if ip is not None else None
+                if ip is not None and len(ip) >= 2:
+                    cv2.polylines(out, [ip.astype(np.int32)], False, (255, 0, 0), max(1, thick), cv2.LINE_AA)
         if view.center is not None and len(view.center) >= 2:
             c = view.center[view.center[:, 1] > 0.3] if (view.center[:, 1] > 0.3).sum() >= 2 else view.center
             ip = _to_image(cam, c, out.shape)
