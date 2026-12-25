@@ -19,8 +19,6 @@ control:
   # with the car's UDP video, settings named ..._udp replace their own (25 Dec.):
   latency_udp: 0.3       # 14:24 run measured (tools/measure_latency.py): 0.30 s from command to picture, was 0.95 with RTSP
   lookahead_base_udp: 2.0 # 14:24, U2: aiming 3 ahead cut the U-turn's inside - on the inner edge the car could not turn round; 2.0 turns in later, wider
-  lookahead_time_udp: 1.5 # 16:10 (3 laps in the minute, ~20 s): the straights' zigzag grew (wheel change 3.3%/frame, 1.5-2.1 before) - aim further
-                          # at speed: in the simulator 1.5 had less zigzag and a faster lap (2.0 more so, one more lane exit)
   min_speed_udp: 1.35     # 15:31 (2 laps in the minute, ~30 s a lap): bends at about 12.9% (U-turns at full lock about 15.4%)
   # min_speed_udp: 1.25   # 15:19: 12.4%
   # min_speed_udp: 1.15   # 14:37: 12.1%
@@ -29,6 +27,8 @@ control:
   max_speed_udp: 1.85     # 15:56 straights: about 15.9% (was 14.3%)...
   accel_rate_udp: 0.5     # ...reached sooner (was 0.15 h/s²: on these short straights the car hardly got above the bends' speed)
   slow_decel_udp: 3.0     # ...and slowing for a bend seen in time: looks further at speed (delay + braking distance)
+  wheel_rate_fast_udp: 100 # 16:28, Yair: faster = gentler corrections - the wheel moves at most 100%/s at the straights' top speed
+                           # (300 at the bends' speed, between by speed). Simulator: a little less zigzag, one lane exit fewer
   floor_gas_udp: 2.5       # 15:24, Yair: the floor along the second U-turn (full lock, crawling) stopped the car: turn hard away
                             # with throttle (min_speed + 2.5%, as at full lock), not a crawl...
   floor_stop_any_udp: 0.8   # ...and stop only for floor right in front (0.3), or 0.8 of the way along the turn (it stopped at 0.71)

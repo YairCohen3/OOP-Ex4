@@ -137,6 +137,9 @@ class ControlParams:
     bend_wide: float = 0.0           # ...and aim this far toward its outside meanwhile (camera heights)
     bend_hold_near: float = 0.8      # ...no further than its start, until it is this near (camera heights)
     lookahead_time: float = 0.35    # extra L per (camera height per second) of speed: seconds
+    fast_gain: float = 1.0          # < 1: at max_speed the wheel's first fast_band % off centre counts this much
+    fast_band: float = 20.0         # ...(a straight's corrections; between the bends' speed and max_speed by speed)
+    wheel_rate_fast: float = 0.0     # > 0: the wheel's rate at max_speed (Wheel %/s): faster, gentler (between: by speed)
     wheel_rate: float = 400.0       # max change of Wheel %, per second
     latency: float = 0.18           # seconds from a frame being taken to its command acting (video delay)
     steer_learn: float = 0.03       # how fast the steering limits follow what the car really does
@@ -507,6 +510,7 @@ class Controller:
         self.hold_dir, self.hold_t, self.hold_wheel = 0.0, 0.0, 50.0   # turn hold (D64)
         self.floor_frames = 0
         self.border_frames = 0
+        self._v_now = None
         self.brake_left, self._was_stopped = 0.0, False
         self.escape = None                # the reverse maneuver in progress (D56)
         self.floor_stopped = False        # a floor stop, held until G (D59)
@@ -1135,6 +1139,7 @@ class Controller:
             # gives (D61; with v_meas wrong the plan looked too short and missed the turn ahead)
             v_meas = max(self._v_of(self.speed), 0.3)
         cmd.speed_measured = v_meas
+        self._v_now = v_meas
         has_line = view is not None and view.center is not None and len(view.center) >= 2 \
             and view.confidence >= p.min_confidence
         free_lines = p.steering == "free" and view is not None and (
@@ -1944,6 +1949,16 @@ class Controller:
             # one-frame spikes out: the median of the last few wheel goals (25 Dec., Yair: no sudden jerks)
             self._wheel_goals.append(float(wheel_goal))
             wheel_goal = float(np.median(list(self._wheel_goals)[-p.steer_median:]))
+        if p.fast_gain < 1.0 and self._v_now is not None and p.max_speed > p.min_speed and self.escape is None:
+            # faster = gentler corrections (25 Dec. 16:28, Yair): the first `fast_band` % of the wheel off centre - a
+            # straight's corrections - count for only fast_gain at top speed (in full at the bends' speed); a turn's
+            # wheel beyond that band is kept, shifted, so a bend still gets its full lock
+            f_ = float(np.clip((self._v_now - p.min_speed) / (p.max_speed - p.min_speed), 0.0, 1.0))
+            g_ = 1.0 - (1.0 - p.fast_gain) * f_
+            d_ = wheel_goal - 50.0
+            a_ = abs(d_)
+            wheel_goal = 50.0 + np.sign(d_) * (min(a_, p.fast_band) * g_ + max(a_ - p.fast_band, 0.0) *
+                                               (50.0 - p.fast_band * g_) / max(50.0 - p.fast_band, 1e-6))
         wheel_goal = float(np.clip(wheel_goal, 50.0 - p.wheel_limit, 50.0 + p.wheel_limit))
         if self.u_exit_t > 0 and p.u_exit_wheel > 0 and not self.u_dir:
             wheel_goal = float(np.clip(wheel_goal, 50.0 - p.u_exit_wheel, 50.0 + p.u_exit_wheel))
@@ -2002,7 +2017,13 @@ class Controller:
         elif p.wheel_tau > 0:
             a = min(1.0, dt / p.wheel_tau)
             wheel_goal = self.wheel + a * (wheel_goal - self.wheel)
-        self.wheel += float(np.clip(wheel_goal - self.wheel, -p.wheel_rate * dt, p.wheel_rate * dt))
+        rate_ = p.wheel_rate
+        if p.wheel_rate_fast > 0 and self._v_now is not None and p.max_speed > p.min_speed:
+            # faster = gentler corrections (25 Dec. 16:28, Yair): the wheel moves slower the faster the car goes,
+            # from wheel_rate at the bends' speed to wheel_rate_fast at the straights' top speed
+            f_ = float(np.clip((self._v_now - p.min_speed) / (p.max_speed - p.min_speed), 0.0, 1.0))
+            rate_ = p.wheel_rate + (p.wheel_rate_fast - p.wheel_rate) * f_
+        self.wheel += float(np.clip(wheel_goal - self.wheel, -rate_ * dt, rate_ * dt))
         self.speed += float(np.clip(speed_goal - self.speed, -p.decel * dt, p.accel * dt))
         if self.escape is not None and self.escape.get("line") and enabled:
             self.speed = float(speed_goal)          # D73: a three-point turn's moves are not ramped
