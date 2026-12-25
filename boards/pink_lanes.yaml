@@ -17,7 +17,7 @@ control:
                          # unit of speed - 3.0 at 11.5%, 3.5 at full speed. Replay: manual lap 93% -> 95%, correlation 0.80 ->
                          # 0.85, jerkiness 1.0 -> 0.8, and round the second U-turn the wheel at 82-100 instead of 70-89
   # with the car's UDP video, settings named ..._udp replace their own (25 Dec.):
-  latency_udp: 0.25      # the video about 0.2 s late (a classmate's measure), not 0.95
+  latency_udp: 0.3       # 14:24 run measured (tools/measure_latency.py): 0.30 s from command to picture, was 0.95 with RTSP
   lookahead_base_udp: 2.0 # 14:24, U2: aiming 3 ahead cut the U-turn's inside - on the inner edge the car could not turn round; 2.0 turns in later, wider
   latency: 0.9           # ...seen from where the car will be when the command acts (0.95 s measured)
   lookahead_cross_min: 1.5 # 25 Dec. 13:29: the middle from one edge running across the car (out of a U-turn, pointed at the edge): aim 1.5 ahead - full lock held, back to the road sooner
