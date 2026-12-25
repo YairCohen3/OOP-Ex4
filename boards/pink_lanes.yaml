@@ -69,9 +69,8 @@ control:
   # lock and 11.5% the car crawls there (full lock brakes it) - the first U-turn has room for a wider turn, the
   # second, by the board's edge, has not:
   lock_boost: 1.5        # 1.5% more throttle from 80% wheel to full lock...
-  steer_median: 5        # 26 Dec. 00:15 (Yair: gentler corrections): median of the last 5 (at ~22 decisions a second
-                         # 0.23 s, as 3 was at 13 a second); in the simulator 26% fewer wheel reversals, nearer the middle
-  # steer_median: 3      # 25 Dec. 01:01 (two full laps; Yair: no jerks of the wheel): median of the last 3 wheel goals
+  # steer_median: 5      # 26 Dec. 00:16: off the board after 14 s, zigzag back (the median's lag: ~2 frames later)
+  steer_median: 3        # 25 Dec. 01:01 (two full laps; Yair: no jerks of the wheel): median of the last 3 wheel goals
   lock_boost_other: 2.0  # 15:37: in the second lap that left bend still crawled (8 s near full lock left, the first lap 5 s): 2%
   # lock_boost_other: 1.0  # 15:24
   lock_boost_other_from: 10  # 15:48: the extra throttle turning left from 10% off centre (full at 30), not 30 (full at 50):
