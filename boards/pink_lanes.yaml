@@ -24,7 +24,8 @@ control:
   # with the car's UDP video, settings named ..._udp replace their own (25 Dec.):
   latency_udp: 0.3       # 14:24 run measured (tools/measure_latency.py): 0.30 s from command to picture, was 0.95 with RTSP
   lookahead_base_udp: 2.0 # 14:24, U2: aiming 3 ahead cut the U-turn's inside - on the inner edge the car could not turn round; 2.0 turns in later, wider
-  min_speed_udp: 1.67     # 00:00: x1.04 again (23:52 at 1.61/1.92: laps 14.0-14.4 s, ~4.2 a minute) - bends about 14.4%
+  min_speed_udp: 1.73     # 26 Dec. 00:35: bends only, +3.5% (band 0.9 run: 13.5-14.1 s laps, the time is in the U-turns: bend+turning 61%)
+  # min_speed_udp: 1.67   # 00:00: x1.04 again (23:52 at 1.61/1.92: laps 14.0-14.4 s, ~4.2 a minute) - bends about 14.4%
   # min_speed_udp: 1.61   # 23:55: x1.04 with the faster processing (21 decisions a second, was 17) - bends about 14.1%
   # min_speed_udp: 1.55   # 20:28 (band 0.45: ~17.8 s laps, 3.35 a minute; goal 4 = 15 s): bends at about 13.8%
   # min_speed_udp: 1.45   # 18:09: 13.3%
