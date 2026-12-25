@@ -11,8 +11,8 @@ car:                        # the real car: connected exactly as in the course's
   ip: 172.16.11.1
   control_port: 23458         # UDP: 16-byte drive packets
   video_url: rtsp://172.16.11.1/live/ch00_1
-  video: udp                  # 25 Dec.: "udp" = the car's own UDP stream (about 0.2 s late, RTSP 0.95 s; needs
-                              # "pip install av"); RTSP by itself if it fails. "rtsp" = RTSP only
+  video: udp                  # 25 Dec.: "udp" = the car's own UDP stream only (about 0.2 s late, RTSP 0.95 s; needs
+                              # "pip install av"): no video, no drive. "udp_or_rtsp": RTSP if UDP fails. "rtsp" = RTSP only
   video_cmd_port: 23459       # UDP video: asked for at this port of the car...
   video_udp_port: 1234        # ...and sent to this port here
   manual_gas_pct: 12.5      # 24 Dec.: manual driving, gas held (the car moves from about 11.5%; with the picture

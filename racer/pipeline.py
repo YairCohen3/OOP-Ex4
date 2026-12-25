@@ -254,7 +254,8 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
     car_cfg = cfg.get("car", {})
     own_source = source is None
     src = source
-    if src is None and str(car_cfg.get("video", "rtsp")).lower() == "udp":
+    video_ = str(car_cfg.get("video", "rtsp")).lower()
+    if src is None and video_ in ("udp", "udp_or_rtsp"):
         # the car's own UDP stream: about 0.2 s behind where RTSP is 0.95 s (25 Dec.); RTSP if it fails
         try:
             from .sources.udp import UdpSource
@@ -278,6 +279,10 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                     ctl_[k_[:-4]] = v_
                     print(f"UDP video: {k_[:-4]} = {v_}")
         except Exception as e:                                  # PyAV missing, no answer, ...
+            if video_ == "udp":
+                # 25 Dec. 18:24, Yair: UDP only - no quiet fall back to RTSP and its slower settings
+                raise ConnectionError(f"No video from the car over UDP ({e}). Is the computer on the car's WiFi? "
+                                      f"Connect to it, then press Connect again.") from e
             print(f"UDP video did not work ({e}): using RTSP - the RTSP settings (slower, 0.95 s late)")
             if ui is not None:
                 try:
