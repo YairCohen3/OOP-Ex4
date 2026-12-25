@@ -296,6 +296,10 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
     link = link or CarLink(car_cfg, dry_run=dry_run)
     link.start()
     cam = load_profile(cfg.get("camera_profile", "auto"), *src.size)
+    if car_cfg.get("bev_px_per_unit"):
+        # a coarser top view (25 Dec.): 20 pixels a camera height, not 30 - the picture's processing about 35% faster
+        # (more decisions a second); on recorded drives the steering came out the same (correlation 0.995)
+        cam.bev.px_per_unit = float(car_cfg["bev_px_per_unit"])
     perception = Perception(cam, cfg.get("perception"))
     controller = make_controller(cfg.get("control"))
     drive = None
@@ -305,7 +309,8 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
         duration = drive.duration if duration is None else min(duration, drive.duration)
     show = cfg.get("show_window", True) if show is None else show
     debug = cfg.get("debug_overlay", False)
-    rec = Recorder(cfg.get("recordings_folder", "runs"), src.fps, name=f"car_{mode}") if record else None
+    rec = Recorder(cfg.get("recordings_folder", "runs"), src.fps, name=f"car_{mode}",
+                   overlay_scale=float(cfg.get("overlay_video_scale", 1.0))) if record else None
     timeout = float(car_cfg.get("video_timeout", 0.5))
     manual_wheel, manual_speed = 50.0, 0.0
     from .manual_pad import ManualPad
@@ -460,6 +465,7 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                         "walls": len(getattr(view, "walls", []) or []),
                         "fps": round((len(fps_t) - 1) / (fps_t[-1] - fps_t[0]), 1) if len(fps_t) > 2 else 0.0,
                         "lost_frames": getattr(src, "lost", 0), "duration": duration,
+                        "proc_ms": round(1000.0 * times[-1], 1) if times else None,   # perception + control
                         "folder": str(rec.folder) if rec else None})
                 key = 255
                 if show:

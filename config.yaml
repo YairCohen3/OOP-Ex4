@@ -4,6 +4,7 @@
 
 camera_profile: auto        # "auto" = the profile in profiles/ that matches the video size
 recordings_folder: runs     # each run gets its own folder here (FR-6)
+overlay_video_scale: 0.5    # 25 Dec.: overlay.mp4 at half size (the two full-size videos took ~14 ms of CPU a frame)
 show_window: true           # show the overlay while running
 debug_overlay: false        # true: also show the bird's-eye view, rays to the dashes and status text
 

@@ -9,6 +9,11 @@
 # car will be by then. Nothing else: no race line, no moving out, no wheel lock, no backing up.
 # Direction: clockwise
 base: pink
+car:
+  # 25 Dec. 2026: the top view at 20 px a camera height (the profile's 30): the picture's processing ~35% faster
+  # (20.5 -> ~13 ms a frame: more decisions a second), the same steering on a recorded drive (correlation 0.995).
+  # Remove this line to go back to the profile's 30.
+  bev_px_per_unit: 20
 control:
   steering: pursuit      # aim at a point on the road's middle...
   lookahead_base: 3.0     # 25 Dec. 12:41: aim further ahead - before the first bend, at 2.0 a needless sharp steer left (31%), at 3.0 40% and the turn right begins sooner

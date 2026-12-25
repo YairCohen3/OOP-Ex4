@@ -11,11 +11,14 @@ import cv2
 
 
 class Recorder:
-    def __init__(self, out_dir: str | Path, fps: float, name: str = "run"):
+    def __init__(self, out_dir: str | Path, fps: float, name: str = "run", overlay_scale: float = 1.0):
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.folder = Path(out_dir) / f"{stamp}_{name}"
         self.folder.mkdir(parents=True, exist_ok=True)
         self.fps = fps if fps and fps > 0 else 25.0
+        # the overlay video at a smaller size (25 Dec.: encoding the two full-size videos took ~14 ms of CPU a
+        # frame, beside the driving; the overlay is only for watching, the original stays full size for replays)
+        self.overlay_scale = float(overlay_scale) if overlay_scale else 1.0
         self._orig = None
         self._over = None
         self._csv_file = open(self.folder / "commands.csv", "w", newline="", encoding="utf-8")
@@ -53,6 +56,9 @@ class Recorder:
             if item is None:
                 break
             original, overlay = item
+            if self.overlay_scale != 1.0:
+                overlay = cv2.resize(overlay, None, fx=self.overlay_scale, fy=self.overlay_scale,
+                                     interpolation=cv2.INTER_AREA)
             if self._orig is None:
                 self._orig = self._writer("original.mp4", original)
                 self._over = self._writer("overlay.mp4", overlay)
