@@ -29,7 +29,7 @@ control:
   accel_rate_udp: 0.5     # ...reached sooner (was 0.15 h/s²: on these short straights the car hardly got above the bends' speed)
   slow_decel_udp: 6.0     # 18:47, Yair: slow for bends later (braking at 6 h/s², 3 before). 18:32 with it: into the first corner at 16.2%,
                           # wide, off the board - maybe the battery; tried again charged
-  band_half_udp: 0.3      # 17:12, Yair: a thick yellow line - within 0.3 of its middle the car only lines up with it, no correction for
+  band_half_udp: 0.45     # 19:11 (charged: ~17.5 s laps, but zigzag back: wheel change 3.1%/frame on straights, 2.1 at 18:16) - wider band. Was 0.3:
                           # where in it. Simulator: wheel change on straights 2.53 -> 1.84 %/frame, lane exits 5 -> 3, lap 26.2 -> 25.7 s
   floor_gas_udp: 2.5       # 15:24, Yair: the floor along the second U-turn (full lock, crawling) stopped the car: turn hard away
                             # with throttle (min_speed + 2.5%, as at full lock), not a crawl...
