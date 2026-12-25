@@ -129,7 +129,8 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
                 _text(out, tag, (int(x) + 6, int(y) - 6), 0.9 * scale, (0, 0, 255), max(1, int(2 * scale)))
         safe_ = float(getattr(view, "edge_safe", 0.0) or 0.0)
         if safe_ > 0:
-            # the safety margin inside each edge, in blue (25 Dec. 22:33, Yair)
+            # the safety margin: a narrow hatched blue strip just inside each edge, where the car's side does not go
+            # (25 Dec. 22:37, Yair's drawing)
             for wall, side in ((getattr(view, "left_wall", None), 1.0), (getattr(view, "right_wall", None), -1.0)):
                 if wall is None or len(wall) < 3:
                     continue
@@ -137,11 +138,22 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
                 t = np.gradient(wl, axis=0)
                 t = t / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-9)
                 inner = wl + side * safe_ * np.stack([t[:, 1], -t[:, 0]], axis=1)
-                inner = inner[inner[:, 1] > 0.3]
-                ip = _to_image(cam, inner, out.shape) if len(inner) >= 2 else None
-                ip = ip[np.isfinite(ip).all(axis=1)] if ip is not None else None
-                if ip is not None and len(ip) >= 2:
-                    cv2.polylines(out, [ip.astype(np.int32)], False, (255, 0, 0), max(1, thick), cv2.LINE_AA)
+                keep = (wl[:, 1] > 0.3) & (inner[:, 1] > 0.3)
+                if keep.sum() < 2:
+                    continue
+                a_ = _to_image(cam, wl[keep], out.shape)
+                b_ = _to_image(cam, inner[keep], out.shape)
+                if a_ is None or b_ is None:
+                    continue
+                ok_ = np.isfinite(a_).all(axis=1) & np.isfinite(b_).all(axis=1)
+                a_, b_ = a_[ok_], b_[ok_]
+                if len(a_) < 2:
+                    continue
+                BLUE = (255, 60, 40)
+                cv2.polylines(out, [b_.astype(np.int32)], False, BLUE, max(1, thick), cv2.LINE_AA)
+                step = max(1, len(a_) // 12)
+                for k in range(0, len(a_), step):                    # the hatching across the strip
+                    cv2.line(out, tuple(a_[k].astype(int)), tuple(b_[k].astype(int)), BLUE, max(1, thick - 1), cv2.LINE_AA)
         if view.center is not None and len(view.center) >= 2:
             c = view.center[view.center[:, 1] > 0.3] if (view.center[:, 1] > 0.3).sum() >= 2 else view.center
             ip = _to_image(cam, c, out.shape)

@@ -137,7 +137,7 @@ class ControlParams:
     bend_wide: float = 0.0           # ...and aim this far toward its outside meanwhile (camera heights)
     bend_hold_near: float = 0.8      # ...no further than its start, until it is this near (camera heights)
     lookahead_time: float = 0.35    # extra L per (camera height per second) of speed: seconds
-    edge_safe: float = 0.0          # > 0: the band never takes the car's line nearer than this to an edge (camera heights)
+    edge_safe: float = 0.0          # > 0: the band never takes the car's side nearer than this to an edge (camera heights)
     band_half_fast: float = 0.0     # > 0: the band's half width at max_speed (band_half at min_speed, between by speed)
     band_half: float = 0.0          # > 0: the road's middle as a band this wide each side: within it, only line up with it
     steer_tol_deg: float = 0.0      # > 0: the tolerance only where the road's middle turns less than this (degrees)
@@ -1262,8 +1262,9 @@ class Controller:
                             xl_ = at_car_(getattr(view, "left_wall", None))
                             xr_ = at_car_(getattr(view, "right_wall", None))
                             half_ = p.default_lane_width / 2.0
-                            lo_ = xl_ + p.edge_safe if xl_ is not None else x0_ - (half_ - p.edge_safe)
-                            hi_ = xr_ - p.edge_safe if xr_ is not None else x0_ + (half_ - p.edge_safe)
+                            m_ = p.car_half_width + p.edge_safe              # the car's side keeps edge_safe off the edge
+                            lo_ = xl_ + m_ if xl_ is not None else x0_ - (half_ - m_)
+                            hi_ = xr_ - m_ if xr_ is not None else x0_ + (half_ - m_)
                             new_ = x0_ - shift_
                             new_ = float(np.clip(new_, lo_, hi_)) if lo_ <= hi_ else 0.5 * (lo_ + hi_)
                             shift_ = x0_ - new_
