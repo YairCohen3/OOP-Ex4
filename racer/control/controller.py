@@ -137,6 +137,8 @@ class ControlParams:
     bend_wide: float = 0.0           # ...and aim this far toward its outside meanwhile (camera heights)
     bend_hold_near: float = 0.8      # ...no further than its start, until it is this near (camera heights)
     lookahead_time: float = 0.35    # extra L per (camera height per second) of speed: seconds
+    steer_kd: float = 0.0           # > 0: damping, Wheel % per (degree/s) the aim point moves across the view
+    steer_kd_max: float = 15.0      # ...at most this many Wheel %
     fast_gain: float = 1.0          # < 1: at max_speed the wheel's first fast_band % off centre counts this much
     fast_band: float = 20.0         # ...(a straight's corrections; between the bends' speed and max_speed by speed)
     wheel_rate_fast: float = 0.0     # > 0: the wheel's rate at max_speed (Wheel %/s): faster, gentler (between: by speed)
@@ -511,6 +513,8 @@ class Controller:
         self.floor_frames = 0
         self.border_frames = 0
         self._v_now = None
+        self._e_prev = None
+        self._de = 0.0
         self.brake_left, self._was_stopped = 0.0, False
         self.escape = None                # the reverse maneuver in progress (D56)
         self.floor_stopped = False        # a floor stop, held until G (D59)
@@ -1602,6 +1606,17 @@ class Controller:
                                 kappa = bdir * max(abs(kb) if kb * bdir > 0 else 0.0, 0.0)
                                 cmd.limit = "bend: its way"
             wheel_goal = self._wheel_for(kappa)
+            if p.steer_kd > 0 and target is not None:
+                # damping (a PD controller's D): how fast the aim point moves across the view. Turning towards the
+                # way it moves, early, takes out the swing the delay makes (25 Dec. 16:39: the straights' zigzag)
+                e_ = float(np.degrees(np.arctan2(target[0], max(target[1], 1e-3))))
+                if self._e_prev is not None and dt > 0:
+                    de_ = (e_ - self._e_prev) / dt
+                    self._de = 0.6 * self._de + 0.4 * de_
+                    wheel_goal += float(np.clip(p.steer_kd * self._de, -p.steer_kd_max, p.steer_kd_max))
+                self._e_prev = e_
+            else:
+                self._e_prev = None
 
             # speed from the center line itself, not the planned path: the path is planned on what
             # is in view, and a turn often turns out longer than it looked - so slow down for the
