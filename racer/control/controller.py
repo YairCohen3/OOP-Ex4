@@ -137,6 +137,7 @@ class ControlParams:
     bend_wide: float = 0.0           # ...and aim this far toward its outside meanwhile (camera heights)
     bend_hold_near: float = 0.8      # ...no further than its start, until it is this near (camera heights)
     lookahead_time: float = 0.35    # extra L per (camera height per second) of speed: seconds
+    band_half: float = 0.0          # > 0: the road's middle as a band this wide each side: within it, only line up with it
     steer_tol_deg: float = 0.0      # > 0: the tolerance only where the road's middle turns less than this (degrees)
     steer_tol: float = 0.0          # > 0: no correction while the aim point is this near straight ahead (camera heights)
     steer_kd: float = 0.0           # > 0: damping, Wheel % per (degree/s) the aim point moves across the view
@@ -1227,7 +1228,20 @@ class Controller:
                                                   side=p.setup_side)
                 path = np.vstack([[0.0, 0.0], shifted])
             else:
-                path = np.vstack([[0.0, 0.0], curve])
+                c_band = np.asarray(curve, float)
+                if p.band_half > 0 and len(c_band) >= 2:
+                    # a thick yellow line (25 Dec. 17:12, Yair): the car need not be on its middle, only within it and
+                    # lined up with it - so the line is moved over to the car by up to band_half (across), and the
+                    # car is steered to run along it; no correction for where in the band it is, only for its heading
+                    # and for any part of the offset beyond the band
+                    x1_, y1_ = c_band[0, 0], c_band[0, 1]
+                    j_ = min(len(c_band) - 1, 3)
+                    dy_ = c_band[j_, 1] - y1_
+                    if dy_ > 0.1:
+                        x0_ = x1_ - (c_band[j_, 0] - x1_) / dy_ * y1_     # the line carried back to beside the car
+                        c_band = c_band.copy()
+                        c_band[:, 0] -= float(np.clip(x0_, -p.band_half, p.band_half))
+                path = np.vstack([[0.0, 0.0], c_band])
             cmd.path = path
             path = self._predict(path, v_meas, dt)
             L = p.lookahead_base + p.lookahead_time * (v_meas or 0.0)
