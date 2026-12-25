@@ -26,7 +26,8 @@ control:
   # min_speed_udp: 1.15   # 14:37: 12.1%
   slow_turn_look_udp: 4.0 # ...and slow for a bend seen within 4 camera heights, not 5: the picture is 0.3 s late, not 0.95
   lock_boost_udp: 2.5     # 14:43 (18:25: 3.5 - the U-turns no shorter, 1.7 s at full lock either way; the lap ~19 s, not faster, more zigzag)
-  max_speed_udp: 1.85     # 15:56 straights: about 15.9% (was 14.3%)...
+  max_speed_udp: 2.0      # 20:42 (band by speed: ~16 s laps, zigzag down): straights at about 16.7%
+  # max_speed_udp: 1.85   # 15:56: 15.9%
   accel_rate_udp: 0.5     # ...reached sooner (was 0.15 h/s²: on these short straights the car hardly got above the bends' speed)
   slow_decel_udp: 6.0     # 18:47, Yair: slow for bends later (braking at 6 h/s², 3 before). 18:32 with it: into the first corner at 16.2%,
                           # wide, off the board - maybe the battery; tried again charged
