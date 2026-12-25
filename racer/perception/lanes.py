@@ -68,17 +68,26 @@ def _even(c, step=0.2):
     return np.stack([np.interp(t, s, c[:, 0]), np.interp(t, s, c[:, 1])], axis=1)
 
 
-def _chain(P, start=None):
-    """Dashes in order along the line: from the one nearest the car (or `start`), each time the nearest not yet taken."""
+def _chain(P, start=None, max_turn=0.0):
+    """Dashes in order along the line: from the one nearest the car (or `start`), each time the nearest not yet taken.
+    max_turn > 0 (degrees): the next dash may not turn the line more than this (a dashed line bends smoothly)."""
     P = np.asarray(P, float)
     left = list(range(len(P)))
     k = int(np.argmin(np.hypot(P[:, 0], P[:, 1]))) if start is None else int(start)
     out = [k]
     left.remove(k)
     while left:
-        d = [np.linalg.norm(P[j] - P[out[-1]]) for j in left]
+        d = np.array([np.linalg.norm(P[j] - P[out[-1]]) for j in left])
+        if max_turn > 0 and len(out) >= 2:
+            # 25 Dec. 13:16, Yair: the yellow line went on to a dash back off to the side - another stretch
+            u_ = P[out[-1]] - P[out[-2]]
+            v_ = np.array([P[j] - P[out[-1]] for j in left])
+            cos_ = (v_ @ u_) / np.maximum(np.linalg.norm(v_, axis=1) * np.linalg.norm(u_), 1e-9)
+            d = np.where(cos_ >= np.cos(np.radians(max_turn)), d, np.inf)
+        if not np.isfinite(d).any():
+            break
         j = left[int(np.argmin(d))]
-        if min(d) > 2.5:
+        if d.min() > 2.5:
             break
         out.append(j)
         left.remove(j)
@@ -117,6 +126,7 @@ class Lanes:
         self.smooth_dashes = bool(p.get("lane_smooth_dashes", False))
         self.dash_side = float(p.get("lane_dash_side", 99.0))        # the dashed line may start at most this far to the side
         self.dash_follow = float(p.get("lane_dash_follow", 99.0))    # ...and this near the middle of a moment ago
+        self.dash_turn = float(p.get("lane_dash_turn", 0.0))          # the dashed line turns at most this much from dash to dash
         self.dashes_first = bool(p.get("lane_dashes_first", False))  # the dashed line leads, the edges only without it
         self.dash_min_len = float(p.get("lane_dash_min_len", 1.0))   # ...when at least this long
         self.prev_mid = None
@@ -182,7 +192,7 @@ class Lanes:
             return None
         cand_ = np.nonzero(ok_)[0]
         start_ = cand_[int(np.argmin(np.hypot(P_[cand_, 0], P_[cand_, 1])))]
-        return _chain(P_, start_)
+        return _chain(P_, start_, self.dash_turn)
 
     def update(self, curves, dashes, is_floor, motion):
         """curves: the solid lines found (floor coordinates); dashes: dash blobs (cx, cy).
