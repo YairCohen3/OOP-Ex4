@@ -137,6 +137,9 @@ class ControlParams:
     bend_wide: float = 0.0           # ...and aim this far toward its outside meanwhile (camera heights)
     bend_hold_near: float = 0.8      # ...no further than its start, until it is this near (camera heights)
     lookahead_time: float = 0.35    # extra L per (camera height per second) of speed: seconds
+    turn_memory: bool = False       # remember the turns' order; slow before a hard turn known to be next
+    mem_speed: float = 1.3          # ...to this (camera heights/s)
+    mem_hard_s: float = 1.4         # ...a turn this long (s) at the wheel is a hard one (a U-turn)
     edge_safe: float = 0.0          # > 0: the band never takes the car's side nearer than this to an edge (camera heights)
     band_half_fast: float = 0.0     # > 0: the band's half width at max_speed (band_half at min_speed, between by speed)
     band_half: float = 0.0          # > 0: the road's middle as a band this wide each side: within it, only line up with it
@@ -518,6 +521,7 @@ class Controller:
         self.floor_frames = 0
         self.border_frames = 0
         self._v_now = None
+        self._mem = None
         self._e_prev = None
         self._de = 0.0
         self.brake_left, self._was_stopped = 0.0, False
@@ -2062,6 +2066,17 @@ class Controller:
             from_ = p.lock_boost_from if side_ok_ else p.lock_boost_other_from
             share = float(np.clip((abs(self.wheel - 50.0) - from_) / 20.0, 0.0, 1.0))
             speed_goal += boost_ * share
+        if p.turn_memory:
+            # turn memory (25 Dec. 23:24, Yair): the order of the turns, learned from the wheel; a hard turn (a
+            # U-turn) known to be next - slow for it before it comes into view (after the extra above, not under it)
+            if self._mem is None:
+                from .turn_memory import TurnMemory
+                self._mem = TurnMemory(hard_s=p.mem_hard_s)
+            self._mem.update(self.wheel, dt)
+            if self._mem.hard_next and speed_goal > 0 and self.escape is None:
+                cap_ = self._feedforward(p.mem_speed, v_meas)
+                if speed_goal > cap_:
+                    speed_goal, cmd.limit = cap_, "memory: U-turn next"
         if self.u_dir and not has_line and enabled and p.u_lock and self.u_lock_phase == "turn":
             # the sharp turn's lock holds with the lines out of sight too (19 Dec.: round the U-turn
             # the lines left the picture and the "searching" steering let go of the wheel)
