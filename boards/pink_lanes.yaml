@@ -49,7 +49,8 @@ control:
   # second, by the board's edge, has not:
   lock_boost: 1.5        # 1.5% more throttle from 80% wheel to full lock...
   steer_median: 3        # 25 Dec. 01:01 (two full laps; Yair: no jerks of the wheel): median of the last 3 wheel goals
-  lock_boost_other: 1.0  # 15:24: the left bend after the first U-turn, near full lock left, crawled at 12.6% - 1% more there (2.5 to the right)
+  lock_boost_other: 2.0  # 15:37: in the second lap that left bend still crawled (8 s near full lock left, the first lap 5 s): 2%
+  # lock_boost_other: 1.0  # 15:24
   lock_boost_side: right # ...turning right only (the U-turns; the left bend after the first one went wide with it)
   wheel_limit: 50
   min_speed: 1.0         # 11.5% (25 Dec. 13:00: back from 1.1 - at 1.1 the first bend, at full lock 13.4%, went wide to the border twice)
