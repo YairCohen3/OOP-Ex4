@@ -19,11 +19,7 @@ control:
   # with the car's UDP video, settings named ..._udp replace their own (25 Dec.):
   latency_udp: 0.3       # 14:24 run measured (tools/measure_latency.py): 0.30 s from command to picture, was 0.95 with RTSP
   lookahead_base_udp: 2.0 # 14:24, U2: aiming 3 ahead cut the U-turn's inside - on the inner edge the car could not turn round; 2.0 turns in later, wider
-  # constant speed (22:11, the idea from the classmate's video: ~9.6 s laps at an even pace): one speed everywhere,
-  # no slowing for bends or by the wheel - only the full-lock extra, which keeps the car from stalling at full lock
-  min_speed_udp: 1.7      # about 14.6% everywhere...
-  slow_turn_deg_udp: 0    # ...no slowing for bends ahead...
-  slow_by_wheel_udp: false # ...nor by the wheel
+  min_speed_udp: 1.72     # 22:16, Yair: all speeds up together (x1.04, the bends-to-straights ratio kept) - bends about 14.6%
   # min_speed_udp: 1.65   # 21:37: bends at about 14.3% - the time is in the bends (the straights gave nothing)
   # min_speed_udp: 1.55   # 20:28 (band 0.45: ~17.8 s laps, 3.35 a minute; goal 4 = 15 s): bends at about 13.8%
   # min_speed_udp: 1.45   # 18:09: 13.3%
@@ -31,11 +27,10 @@ control:
   # min_speed_udp: 1.25   # 15:19: 12.4%
   # min_speed_udp: 1.15   # 14:37: 12.1%
   slow_turn_look_udp: 4.0 # ...and slow for a bend seen within 4 camera heights, not 5: the picture is 0.3 s late, not 0.95
-  lock_boost_udp: 1.6     # constant speed: full lock right at about 16.2% (as in the records)
-  # lock_boost_udp: 2.0     # 21:42: with the bends at 14.3%, full lock right at 16.3% as in the 20:33-20:39 records (2.5 gave 16.8-17.3%:
+  lock_boost_udp: 2.0     # 21:42: with the bends at 14.3%, full lock right at 16.3% as in the 20:33-20:39 records (2.5 gave 16.8-17.3%:
                           # the fourth lap's second U-turn went wide). 14:43 (18:25: 3.5 - the U-turns no shorter, 1.7 s at full lock either way; the lap ~19 s, not faster, more zigzag)
-  max_speed_udp: 1.7      # constant speed: the same as min_speed
-  # max_speed_udp: 2.0    # 22:08, Yair: faster straights again (16.7%) - 22:09: ~15.25 s laps, as before, no stop
+  max_speed_udp: 2.08     # 22:16: x1.04 with the bends - straights about 17.1%
+  # max_speed_udp: 2.0    # 22:08, Yair: faster straights again (16.7%)
   # max_speed_udp: 1.85   # 15:56: 15.9% (21:33: 2.0 = 16.7% - laps no faster, ~16 s, a little more zigzag: the straights are too short)
   accel_rate_udp: 0.5     # ...reached sooner (was 0.15 h/s²: on these short straights the car hardly got above the bends' speed)
   slow_decel_udp: 6.0     # 18:47, Yair: slow for bends later (braking at 6 h/s², 3 before). 18:32 with it: into the first corner at 16.2%,
