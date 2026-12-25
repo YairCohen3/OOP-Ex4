@@ -28,7 +28,8 @@ control:
   slow_turn_look_udp: 4.0 # ...and slow for a bend seen within 4 camera heights, not 5: the picture is 0.3 s late, not 0.95
   lock_boost_udp: 2.0     # 21:42: with the bends at 14.3%, full lock right at 16.3% as in the 20:33-20:39 records (2.5 gave 16.8-17.3%:
                           # the fourth lap's second U-turn went wide). 14:43 (18:25: 3.5 - the U-turns no shorter, 1.7 s at full lock either way; the lap ~19 s, not faster, more zigzag)
-  max_speed_udp: 1.85     # 15:56: 15.9% (21:33: 2.0 = 16.7% - laps no faster, ~16 s, a little more zigzag: the straights are too short)
+  max_speed_udp: 2.0      # 22:08, Yair: faster straights again (16.7%)
+  # max_speed_udp: 1.85   # 15:56: 15.9% (21:33: 2.0 = 16.7% - laps no faster, ~16 s, a little more zigzag: the straights are too short)
   accel_rate_udp: 0.5     # ...reached sooner (was 0.15 h/s²: on these short straights the car hardly got above the bends' speed)
   slow_decel_udp: 6.0     # 18:47, Yair: slow for bends later (braking at 6 h/s², 3 before). 18:32 with it: into the first corner at 16.2%,
                           # wide, off the board - maybe the battery; tried again charged
@@ -64,7 +65,9 @@ control:
   # second, by the board's edge, has not:
   lock_boost: 1.5        # 1.5% more throttle from 80% wheel to full lock...
   steer_median: 3        # 25 Dec. 01:01 (two full laps; Yair: no jerks of the wheel): median of the last 3 wheel goals
-  lock_boost_other: 2.0  # 15:37: in the second lap that left bend still crawled (8 s near full lock left, the first lap 5 s): 2%
+  lock_boost_other: 1.0  # 22:08: less extra throttle turning left - out of the left bends into the second U-turn calmer (2.0 before:
+                         # 17.3% in the left bends, the second U-turn's entry went off the board twice)
+  # lock_boost_other: 2.0  # 15:37: in the second lap that left bend still crawled (8 s near full lock left, the first lap 5 s): 2%
   # lock_boost_other: 1.0  # 15:24
   lock_boost_other_from: 10  # 15:48: the extra throttle turning left from 10% off centre (full at 30), not 30 (full at 50):
                              # in the second lap the left bends after the first U-turn were taken at wheel 10-44 - none of it, a crawl
