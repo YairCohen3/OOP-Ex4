@@ -130,6 +130,8 @@ class ControlParams:
     lookahead_base: float = 2.0     # L when stopped (camera heights)
     lookahead_cross_min: float = 0.0  # > 0: the middle across the car's way - L shrinks to this (camera heights)
     lookahead_cross_deg: float = 40.0 # ...from this angle between the car and the middle (all of it at 20 more)
+    lookahead_off_min: float = 0.0   # > 0: the car far beside the middle - L shrinks to this (camera heights)
+    lookahead_off_from: float = 0.6  # ...from this far beside it (all of it at 0.8 more)
     lookahead_time: float = 0.35    # extra L per (camera height per second) of speed: seconds
     wheel_rate: float = 400.0       # max change of Wheel %, per second
     latency: float = 0.18           # seconds from a frame being taken to its command acting (video delay)
@@ -1213,6 +1215,16 @@ class Controller:
                 ang_ = abs(np.degrees(np.arctan2(c0_[k_, 0] - c0_[0, 0], c0_[k_, 1] - c0_[0, 1])))
                 share_ = float(np.clip((ang_ - p.lookahead_cross_deg) / 20.0, 0.0, 1.0))
                 L = L - (L - min(L, p.lookahead_cross_min)) * share_
+            if p.lookahead_off_min > 0 and len(curve) >= 2:
+                # far beside the middle, aim nearer: a far point (and the turn already on its way, the 0.95 s
+                # delay) asks only a gentle turn, and the car rode along the edge, 2 to the side of the middle,
+                # for 3 s out of the first U-turn (25 Dec. 13:46, Yair: a compromise - sharp only when far off)
+                c0_ = np.asarray(curve, float)
+                # all of it to one side: a middle that comes back across (into a bend the other way) is not "far
+                # off" (13:10 run, the left bend: near dashes 1.9 right, the far ones 0.8 - the turn was left)
+                off_ = float(np.min(np.abs(c0_[:, 0]))) if (np.all(c0_[:, 0] > 0) or np.all(c0_[:, 0] < 0)) else 0.0
+                share_ = float(np.clip((off_ - p.lookahead_off_from) / 0.8, 0.0, 1.0))
+                L = L - (L - min(L, p.lookahead_off_min)) * share_
             target = point_at_distance(path, L)
             kappa = None
             if p.steering == "plan":
