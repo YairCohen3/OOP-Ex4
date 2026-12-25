@@ -26,7 +26,8 @@ control:
   # min_speed_udp: 1.25   # 15:19: 12.4%
   # min_speed_udp: 1.15   # 14:37: 12.1%
   slow_turn_look_udp: 4.0 # ...and slow for a bend seen within 4 camera heights, not 5: the picture is 0.3 s late, not 0.95
-  lock_boost_udp: 2.5     # 14:43 (18:25: 3.5 - the U-turns no shorter, 1.7 s at full lock either way; the lap ~19 s, not faster, more zigzag)
+  lock_boost_udp: 2.0     # 21:42: with the bends at 14.3%, full lock right at 16.3% as in the 20:33-20:39 records (2.5 gave 16.8-17.3%:
+                          # the fourth lap's second U-turn went wide). 14:43 (18:25: 3.5 - the U-turns no shorter, 1.7 s at full lock either way; the lap ~19 s, not faster, more zigzag)
   max_speed_udp: 1.85     # 15:56: 15.9% (21:33: 2.0 = 16.7% - laps no faster, ~16 s, a little more zigzag: the straights are too short)
   accel_rate_udp: 0.5     # ...reached sooner (was 0.15 h/s²: on these short straights the car hardly got above the bends' speed)
   slow_decel_udp: 6.0     # 18:47, Yair: slow for bends later (braking at 6 h/s², 3 before). 18:32 with it: into the first corner at 16.2%,
@@ -35,8 +36,9 @@ control:
   band_half_fast_udp: 0.75 # 20:36, Yair: the band's width to match the speed - 0.45 at the bends' speed, 0.75 at the straights' top speed
                            # (20:33: ~16.3 s laps, 3.7 a minute; the fast stretches' zigzag 1.3 -> 2.5 %/frame)
                           # where in it. Simulator: wheel change on straights 2.53 -> 1.84 %/frame, lane exits 5 -> 3, lap 26.2 -> 25.7 s
-  floor_gas_udp: 2.5       # 15:24, Yair: the floor along the second U-turn (full lock, crawling) stopped the car: turn hard away
-                            # with throttle (min_speed + 2.5%, as at full lock), not a crawl...
+  floor_gas_udp: 2.5       # 15:24, Yair: the floor along the second U-turn (full lock, crawling) stopped the car: turn hard away (21:42:
+                            # with throttle (min_speed + 2.5%, as at full lock), not a crawl... (21:42: no longer with the full-lock
+                            # extra on top - 19.3% in all, the U-turn went wide to the border)
   floor_stop_udp: 0.5       # 16:50, Yair: less sensitive - stopped in the second U-turn with floor 0.35 in front (stop at 0.3), turning back
   floor_frames_udp: 3       # ...and only if it stays 3 frames (2)
   floor_stop_any_udp: 0.8   # ...and stop only for floor right in front (0.3), or 0.8 of the way along the turn (it stopped at 0.71)

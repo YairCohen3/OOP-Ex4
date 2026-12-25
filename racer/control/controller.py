@@ -2029,7 +2029,9 @@ class Controller:
                 cmd.limit = "bend ahead: coasting"
         side_ok_ = p.lock_boost_side == "both" or (self.wheel > 50.0) == (p.lock_boost_side == "right")
         boost_ = p.lock_boost if side_ok_ else p.lock_boost_other
-        if boost_ > 0 and speed_goal > 0 and self.escape is None:
+        if boost_ > 0 and speed_goal > 0 and self.escape is None and not str(cmd.limit).startswith("floor"):
+            # (not on top of the floor's hard turn, which sets its own throttle: 21:42, both together came to 19.3%
+            # turning away from the floor in the second U-turn, and the car went on to the border)
             # more throttle with the wheels near full lock (18 Dec.): at 11-12% and full lock the car
             # all but stalled in a U-turn - loud, crawling - and the lines slipped out of view
             from_ = p.lock_boost_from if side_ok_ else p.lock_boost_other_from
