@@ -253,8 +253,24 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
 
     car_cfg = cfg.get("car", {})
     own_source = source is None
-    src = source or RtspSource(car_cfg.get("video_url", "rtsp://172.16.11.1/live/ch00_1"),
-                               options=car_cfg.get("rtsp_options", RtspSource.LOW_DELAY) or None)
+    src = source
+    if src is None and str(car_cfg.get("video", "rtsp")).lower() == "udp":
+        # the car's own UDP stream: about 0.2 s behind where RTSP is 0.95 s (25 Dec.); RTSP if it fails
+        try:
+            from .sources.udp import UdpSource
+            src = UdpSource(str(car_cfg.get("ip", "172.16.11.1")), int(car_cfg.get("video_cmd_port", 23459)),
+                            int(car_cfg.get("video_udp_port", 1234)))
+            print(f"Video: the car's UDP stream ({src.codec}, {src.size[0]}x{src.size[1]})")
+            lat_ = (cfg.get("control") or {}).get("latency_udp")
+            if lat_ is not None:
+                cfg.setdefault("control", {})["latency"] = float(lat_)
+                print(f"Delay the steering allows for (UDP video): {float(lat_):.2f} s")
+        except Exception as e:                                  # PyAV missing, no answer, ...
+            print(f"UDP video did not work ({e}): using RTSP")
+            src = None
+    if src is None:
+        src = RtspSource(car_cfg.get("video_url", "rtsp://172.16.11.1/live/ch00_1"),
+                         options=car_cfg.get("rtsp_options", RtspSource.LOW_DELAY) or None)
     link = link or CarLink(car_cfg, dry_run=dry_run)
     link.start()
     cam = load_profile(cfg.get("camera_profile", "auto"), *src.size)

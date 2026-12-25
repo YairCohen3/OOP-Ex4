@@ -16,6 +16,7 @@ control:
   lookahead_time: 1.0    # 25 Dec. 11:38 (Yair: no needless steering on straights): the aim point 1 camera height farther per
                          # unit of speed - 3.0 at 11.5%, 3.5 at full speed. Replay: manual lap 93% -> 95%, correlation 0.80 ->
                          # 0.85, jerkiness 1.0 -> 0.8, and round the second U-turn the wheel at 82-100 instead of 70-89
+  latency_udp: 0.25      # 25 Dec.: with the car's UDP video (about 0.2 s, a classmate's measure) - replaces latency
   latency: 0.9           # ...seen from where the car will be when the command acts (0.95 s measured)
   lookahead_cross_min: 1.5 # 25 Dec. 13:29: the middle from one edge running across the car (out of a U-turn, pointed at the edge): aim 1.5 ahead - full lock held, back to the road sooner
   lookahead_off_min: 2.5  # 25 Dec. 13:46: the whole middle 0.6+ to one side (out of a U-turn, on the edge): aim nearer, down to 2.5 at 1.4 off - a firm, not a full, turn back
