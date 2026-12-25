@@ -27,6 +27,8 @@ out_path = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] != "-" else None
 DUMP = tuple(float(v) for v in sys.argv[4].split(",")) if len(sys.argv) > 4 else None
 with contextlib.redirect_stdout(io.StringIO()):
     cfg = apply_board(load_config(None), board)
+    for _k, _v in list(cfg.get("control", {}).items()):
+        if _k.endswith("_udp") and __import__("os").environ.get("UDP"): cfg["control"][_k[:-4]] = _v
 rows = list(csv.DictReader(open(run / "commands.csv")))
 cap = cv2.VideoCapture(str(run / "original.mp4"))
 W, H = int(cap.get(3)), int(cap.get(4))

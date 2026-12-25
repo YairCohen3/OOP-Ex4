@@ -178,6 +178,8 @@ class ControlParams:
     floor_trust_walls: bool = False # corridor: a car keeping off the walls is stopped only by floor right in front (D67)
     floor_steer: bool = True        # near the floor: turn away at full lock (off with the corridor, D67: its walls do that)
     floor_frames: int = 1           # frames in a row the floor must be seen at floor_stop before stopping (D64)
+    floor_stop_any: float = 0.0     # > 0: stop for floor right in front (floor_near) or this much along the turn
+    floor_gas: float = 0.0          # > 0: turning away from the floor, throttle this much above min_speed (%), not a crawl
     floor_stop: float = 0.6         # ...and at which to stop: driving off the board ends everything
     speed_open_loop: bool = False   # Speed % straight from the calibrated motor model, no regulator (D60)
     throttle_table: list = None     # [[Speed %, camera heights/s], ...] measured on the car (D61); None: ff model
@@ -282,6 +284,9 @@ class ControlParams:
     active_brake_pct: float = 40.0  # ...Speed % backward while braking
     brake_decel: float = 6.0        # ...how fast that slows the car (camera heights/s^2), for the speed estimate
     motor_tau: float = 0.8          # s: how fast the car's speed follows the throttle (car1: 0.8)
+    border_stop_hard: float = 0.0   # > 0: no turn keeps off the border within border_stop - turn hard away and stop
+                                    # only if it is within this (camera heights)
+    border_gas: float = 0.0         # ...the hard turn's throttle above min_speed (%)
     border_stop: float = 0.0        # stop when a known board's border is this near straight ahead (0: off; D69)
     border_hard: float = 0.25       # ...nearer the board's border than this is ruled out
     border_any_arc: bool = True     # stop only if no turn (current, full left, full right) keeps off the border (D70)
@@ -299,6 +304,8 @@ class ControlParams:
     steer_median: int = 0           # > 1: the wheel goal is the median of the last this many (one-frame spikes out)
     lock_boost_side: str = "both"   # "right"/"left": the extra throttle only turning that way - the board's U-turns
                                     # (clockwise: right; the car's tight circle, where full lock all but stops it)
+    lock_boost_other: float = 0.0   # ...and this much turning the other way (25 Dec. 15:24: the left bend after
+                                    # the first U-turn, near full lock left, all but stopped the car)
     lock_boost: float = 0.0         # Speed % added at full lock (from 30% of the wheel on), against drag
     wheel_deadband: float = 0.0     # Wheel % changes smaller than this are not made (0 = off)
     wheel_tau: float = 0.0          # s: smooth the steering goal (D61: 0 = off)
@@ -1826,8 +1833,8 @@ class Controller:
             # along the way the car is turning now (from where the command acts), not just straight ahead
             b = self._predict(np.asarray(border, float), v_meas, dt)
 
-            def hits(k):
-                sarc = np.arange(0.0, p.border_stop + 1e-9, 0.15)
+            def hits(k, reach=None):
+                sarc = np.arange(0.0, (reach or p.border_stop) + 1e-9, 0.15)
                 if abs(k) < 1e-4:
                     ax, ay, ah = np.zeros_like(sarc), sarc, np.zeros_like(sarc)
                 else:
@@ -1843,7 +1850,15 @@ class Controller:
                 # D70: stop only if the car cannot keep off the border any more - not if a harder turn,
                 # to either side, still keeps it on the board; then it turns that way at full lock
                 spare = [w for w in (0.0, 100.0) if hits(self._kappa_of(w)) < 3]
-                if spare:
+                if not spare and p.border_stop_hard > 0:
+                    # 25 Dec. 15:24, Yair: about to go off the board - turn hard away, with throttle (full lock
+                    # all but stops the car), and stop only if the border is still right there, this near
+                    k_l, k_r = hits(self._kappa_of(0.0)), hits(self._kappa_of(100.0))
+                    away = 100.0 if k_r <= k_l else 0.0
+                    if hits(self._kappa_of(away), p.border_stop_hard) < 3:
+                        near = 0
+                        wheel_goal, cmd.limit = away, "border: hard turn"
+                        speed_goal = max(speed_goal, self._feedforward(p.min_speed, v_meas)) + p.border_gas
                     near = 0
                     away = min(spare, key=lambda w: abs(w - self.wheel))
                     wheel_goal, cmd.limit = away, "border turn"
@@ -1885,6 +1900,10 @@ class Controller:
             # stop only when the floor stays there a few frames in a row (D64): a shadow or a glint on
             # the board shows up for a frame and stopped the car on a straight in the middle of the board
             stop_now = fl[0] >= p.floor_stop
+            if p.floor_stop_any > 0:
+                # 25 Dec. 15:24, Yair: in the second U-turn, at full lock, the floor along the turn stopped the car;
+                # turn hard away with throttle instead, and stop only for floor right in front, or nearly all floor
+                stop_now = getattr(view, "floor_near", 0.0) >= p.floor_stop or fl[0] >= p.floor_stop_any
             if p.floor_trust_walls and p.steering == "corridor" and cmd.clearance is not None \
                     and cmd.clearance >= p.fear_hard:
                 # the car is keeping inside the corridor's walls (D67): the floor beyond them is
@@ -1902,7 +1921,11 @@ class Controller:
                     self.escapes += 1
             else:
                 crawl = max(self.moving_pct or 0.0, self.ff_zero) if self.moving_pct else self.ff_zero + p.recovery_margin
-                speed_goal, cmd.limit = min(speed_goal, crawl), "floor"
+                if p.floor_gas > 0 and speed_goal > 0:
+                    # not a crawl: at full lock a crawl all but stops the car, still headed for the floor
+                    speed_goal, cmd.limit = self._feedforward(p.min_speed, v_meas) + p.floor_gas, "floor: hard turn"
+                else:
+                    speed_goal, cmd.limit = min(speed_goal, crawl), "floor"
 
         # first real drives (D59): one fixed throttle while driving, and a cap on the steering
         if p.fixed_speed_pct > 0 and speed_goal > 0 and self.escape is None:
@@ -1927,11 +1950,12 @@ class Controller:
                 speed_goal = min(speed_goal, p.bend_coast_pct)   # rolling, throttle low: slowing for the bend
                 cmd.limit = "bend ahead: coasting"
         side_ok_ = p.lock_boost_side == "both" or (self.wheel > 50.0) == (p.lock_boost_side == "right")
-        if p.lock_boost > 0 and speed_goal > 0 and self.escape is None and side_ok_:
+        boost_ = p.lock_boost if side_ok_ else p.lock_boost_other
+        if boost_ > 0 and speed_goal > 0 and self.escape is None:
             # more throttle with the wheels near full lock (18 Dec.): at 11-12% and full lock the car
             # all but stalled in a U-turn - loud, crawling - and the lines slipped out of view
             share = float(np.clip((abs(self.wheel - 50.0) - 30.0) / 20.0, 0.0, 1.0))
-            speed_goal += p.lock_boost * share
+            speed_goal += boost_ * share
         if self.u_dir and not has_line and enabled and p.u_lock and self.u_lock_phase == "turn":
             # the sharp turn's lock holds with the lines out of sight too (19 Dec.: round the U-turn
             # the lines left the picture and the "searching" steering let go of the wheel)
