@@ -37,7 +37,8 @@ control:
   steer_median: 3        # 25 Dec. 01:01 (two full laps; Yair: no jerks of the wheel): median of the last 3 wheel goals
   lock_boost_side: right # ...turning right only (the U-turns; the left bend after the first one went wide with it)
   wheel_limit: 50
-  min_speed: 1.0         # 11.5%
+  min_speed: 1.1         # 25 Dec. 12:36, speed step 3 (lap ~65 s, a classmate ~19 s): bends at about 11.9% (was 11.5%)
+  # min_speed: 1.0       # 11.5%
   accel_rate: 0.15       # 25 Dec. 11:20: between the left bend and the second U-turn the wheel was straight for a moment and the
                          # car sped to 13.2% at once, came into the U-turn fast and wide, and stopped at the board's edge. The
                          # speed now climbs 0.15/s: 11.5% to 13.7% in 3 s - full speed on long straights only
