@@ -137,6 +137,7 @@ class ControlParams:
     bend_wide: float = 0.0           # ...and aim this far toward its outside meanwhile (camera heights)
     bend_hold_near: float = 0.8      # ...no further than its start, until it is this near (camera heights)
     lookahead_time: float = 0.35    # extra L per (camera height per second) of speed: seconds
+    steer_tol_deg: float = 0.0      # > 0: the tolerance only where the road's middle turns less than this (degrees)
     steer_tol: float = 0.0          # > 0: no correction while the aim point is this near straight ahead (camera heights)
     steer_kd: float = 0.0           # > 0: damping, Wheel % per (degree/s) the aim point moves across the view
     steer_kd_max: float = 15.0      # ...at most this many Wheel %
@@ -1575,7 +1576,14 @@ class Controller:
                     kappa = max(kappa, 0.0) if turn_dir > 0 else min(kappa, 0.0)
             if kappa is None:
                 # Pure Pursuit, measured from the rear axle: the curvature that reaches the target
-                if p.steer_tol > 0 and target is not None:
+                straight_ = True
+                if p.steer_tol > 0 and p.steer_tol_deg > 0 and curve is not None and len(curve) >= 3:
+                    # on a straight only (17:00: in the bends it took off part of the turn - corners came a little later
+                    # and slower): the road's middle turning less than steer_tol_deg along what is seen
+                    c_ = np.asarray(curve, float)[:, :2]
+                    h_ = np.unwrap(np.arctan2(np.diff(c_[:, 0]), np.diff(c_[:, 1])))
+                    straight_ = float(np.degrees(np.ptp(h_))) < p.steer_tol_deg
+                if p.steer_tol > 0 and target is not None and straight_:
                     # a tolerance (25 Dec. 16:50, Yair): the aim point this near straight ahead (across) is
                     # taken as straight ahead - no correction for a small offset from the dashed line; beyond it
                     # the correction comes back gradually (x1.5) and is whole again at 3x the tolerance

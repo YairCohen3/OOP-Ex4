@@ -25,7 +25,8 @@ control:
   slow_turn_look_udp: 4.0 # ...and slow for a bend seen within 4 camera heights, not 5: the picture is 0.3 s late, not 0.95
   lock_boost_udp: 2.5     # 14:43: the U-turns - in the simulator (tuned to this car: 53.6 s a lap, 52 real) 3.0 had one U-turn exit less and a lap 1 s faster; a step to 2.5
   max_speed_udp: 1.85     # 15:56 straights: about 15.9% (16:10: 3 laps a minute; 1.7 at 16:47 had the zigzag too)
-  steer_tol_udp: 0.2      # 16:50, Yair: a tolerance - the aim point within 0.2 of straight ahead is no correction (back in full by 0.6).
+  steer_tol_udp: 0.25     # 17:00: the tolerance works (16:56: wheel side-to-side 31 -> 12 a minute, change 3.3 -> 2.7%/frame); wider:
+                          # simulator 0.25: 19 -> 13 a minute, same lap (0.3: a wide U-turn exit). Was 0.2 (16:50, Yair: a tolerance)
                           # Simulator: wheel side-to-side changes 26 -> 19 a minute, same lap and lane exits
   accel_rate_udp: 0.5     # ...reached sooner (was 0.15 h/s²: on these short straights the car hardly got above the bends' speed)
   slow_decel_udp: 3.0     # ...and slowing for a bend seen in time: looks further at speed (delay + braking distance)
