@@ -12,7 +12,9 @@ base: pink
 control:
   steering: pursuit      # aim at a point on the road's middle...
   lookahead_base: 2.0    # ...this far ahead (camera heights)
-  lookahead_time: 0.0
+  lookahead_time: 1.0    # 25 Dec. 11:38 (Yair: no needless steering on straights): the aim point 1 camera height farther per
+                         # unit of speed - 3.0 at 11.5%, 3.5 at full speed. Replay: manual lap 93% -> 95%, correlation 0.80 ->
+                         # 0.85, jerkiness 1.0 -> 0.8, and round the second U-turn the wheel at 82-100 instead of 70-89
   latency: 0.9           # ...seen from where the car will be when the command acts (0.95 s measured)
   use_planner: false
   lap_map: false
@@ -26,6 +28,8 @@ control:
   slow_turn_look: 5.0
   slow_turn_wall_look: 8.0
   slow_by_wheel: true
+  slow_wheel_free: 0.3   # 11:38: a straight's small corrections (up to 30% of the wheel's range) do not slow the car - on the
+                         # last drive the wobble kept it at 11.5% on straights; full speed only 5% of the time
   # 25 Dec. 00:06 (Yair): back to the 20:36 drive's settings (nearly a lap); only the second U-turn worked on. At full
   # lock and 11.5% the car crawls there (full lock brakes it) - the first U-turn has room for a wider turn, the
   # second, by the board's edge, has not:
@@ -37,7 +41,8 @@ control:
   accel_rate: 0.15       # 25 Dec. 11:20: between the left bend and the second U-turn the wheel was straight for a moment and the
                          # car sped to 13.2% at once, came into the U-turn fast and wide, and stopped at the board's edge. The
                          # speed now climbs 0.15/s: 11.5% to 13.7% in 3 s - full speed on long straights only
-  max_speed: 1.45        # 25 Dec. 01:31, speed step 1 (two smooth laps at 1.3): about 13.7% on straights; bends unchanged
+  max_speed: 1.55        # 11:38, speed step 2: about 14.2% on straights (reached gradually, see accel_rate)
+  # max_speed: 1.45        # 25 Dec. 01:31, speed step 1 (two smooth laps at 1.3): about 13.7% on straights; bends unchanged
   # max_speed: 1.3       # about 12.9%: the first full laps
 perception:
   lane_dash_side: 2.0    # 25 Dec. 01:01: the dashed line starts at most 2 to the side (half a road)...

@@ -294,6 +294,7 @@ class ControlParams:
     lock_boost: float = 0.0         # Speed % added at full lock (from 30% of the wheel on), against drag
     wheel_deadband: float = 0.0     # Wheel % changes smaller than this are not made (0 = off)
     wheel_tau: float = 0.0          # s: smooth the steering goal (D61: 0 = off)
+    slow_wheel_free: float = 0.0    # this share of the wheel's range off centre does not slow the car (a straight's corrections)
     slow_by_wheel: bool = False     # also slow down as the steering turns: in a turn, min_speed (D60)
     fixed_speed_pct: float = 0.0    # > 0: drive at this Speed % throughout, no speed regulator (D59: first real drives)
     wheel_limit: float = 50.0       # Wheel % never further than this from 50 (D59: 50 = full lock allowed)
@@ -1605,6 +1606,9 @@ class Controller:
             if p.slow_by_wheel:
                 # turning hard means being in a turn: slow; straightening out: speed up again (D60)
                 share = min(abs(self.wheel - 50.0) / max(p.wheel_limit, 1.0), 1.0)
+                if p.slow_wheel_free > 0:
+                    # small corrections on a straight are not a turn: no slowing for them (25 Dec., Yair)
+                    share = max(0.0, (share - p.slow_wheel_free) / (1.0 - p.slow_wheel_free))
                 v_wheel = p.max_speed - (p.max_speed - p.min_speed) * share
                 if v_wheel < v_target:
                     v_target, cmd.limit = v_wheel, "turning"
