@@ -35,7 +35,7 @@ import numpy as np
 
 from ..perception.memory import move_points
 from .methods import (SamplingMPC, corner_setup, speed_profile, steer_feedback, steer_pursuit,
-                      steer_stanley, resample)
+                      steer_stanley, resample, signed_curvature)
 from .planner import curvature, plan_outer, plan_path, plan_race, plan_wide
 
 
@@ -132,6 +132,10 @@ class ControlParams:
     lookahead_cross_deg: float = 40.0 # ...from this angle between the car and the middle (all of it at 20 more)
     lookahead_off_min: float = 0.0   # > 0: the car far beside the middle - L shrinks to this (camera heights)
     lookahead_off_from: float = 0.6  # ...from this far beside it (all of it at 0.8 more)
+    bend_hold_share: float = 0.0     # > 0: a bend sharper than this share of the car's tightest turn - aim
+    bend_hold_wheel: float = 35.0    # ...only while the wheel is within this of straight (% off centre)
+    bend_wide: float = 0.0           # ...and aim this far toward its outside meanwhile (camera heights)
+    bend_hold_near: float = 0.8      # ...no further than its start, until it is this near (camera heights)
     lookahead_time: float = 0.35    # extra L per (camera height per second) of speed: seconds
     wheel_rate: float = 400.0       # max change of Wheel %, per second
     latency: float = 0.18           # seconds from a frame being taken to its command acting (video delay)
@@ -1225,7 +1229,37 @@ class Controller:
                 off_ = float(np.min(np.abs(c0_[:, 0]))) if (np.all(c0_[:, 0] > 0) or np.all(c0_[:, 0] < 0)) else 0.0
                 share_ = float(np.clip((off_ - p.lookahead_off_from) / 0.8, 0.0, 1.0))
                 L = L - (L - min(L, p.lookahead_off_min)) * share_
+            if p.bend_hold_share > 0 and len(path) >= 4 and abs(self.wheel - 50.0) < p.bend_hold_wheel:
+                # (not once turning into it: then the bend is here, and the next part of it is no reason to let go)
+                # a bend tighter than the car can turn (a U-turn): aim no further than its start, so the
+                # car keeps on the road's middle up to it and only then turns - full lock from the middle.
+                # Aimed into it from afar, the car turned early, cut to the inside edge, and from there
+                # could not get round (25 Dec. 14:24, Yair; the simulator, 14:43: the U-turns' exits)
+                pp_ = resample(np.asarray(path, float), 0.2)
+                if len(pp_) >= 6:
+                    k_ = signed_curvature(pp_, window=3)
+                    kmax_ = np.where(k_ >= 0, self.kmax["right"], self.kmax["left"])
+                    tight_ = np.nonzero(np.abs(k_) > p.bend_hold_share * kmax_)[0]
+                    # the middle's own start bending already: in the bend (the line from the car to where the
+                    # middle starts, through the camera's blind zone, is straight whatever the road does)
+                    s_mid0_ = float(np.hypot(*np.asarray(path[1], float))) if len(path) > 1 else 0.0
+                    if len(tight_) and 0.2 * int(tight_[0]) <= s_mid0_ + 0.4:
+                        tight_ = tight_[:0]
+                    if len(tight_):
+                        s_bend = 0.2 * int(tight_[0])
+                        if s_bend > p.bend_hold_near:
+                            L = min(L, max(s_bend, p.bend_hold_near))
+                            hold_side_ = 1.0 if k_[tight_[0]] >= 0 else -1.0
             target = point_at_distance(path, L)
+            if p.bend_wide > 0 and locals().get("hold_side_") is not None:
+                # ...and from the outside of the road: a turn begun on the inside ends beyond the outer edge
+                # (the car's circle is wider than the U-turn's middle); begun on the outside, it ends inside
+                j_ = int(np.argmin(np.linalg.norm(np.asarray(path, float) - target, axis=1)))
+                j2_ = min(j_ + 1, len(path) - 1)
+                j1_ = max(j2_ - 1, 0)
+                t_ = np.asarray(path[j2_], float) - np.asarray(path[j1_], float)
+                t_ = t_ / max(float(np.hypot(*t_)), 1e-9)
+                target = np.asarray(target, float) - hold_side_ * p.bend_wide * np.array([t_[1], -t_[0]])
             kappa = None
             if p.steering == "plan":
                 # follow the plan itself (D71): the plan starts where the car is, as it is heading, so
