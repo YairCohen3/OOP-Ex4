@@ -221,6 +221,7 @@ class ControlParams:
     u_lock_turn_min: float = 0.0    # > 0: and never before it has turned the car this far (same count)
     slow_turn_deg: float = 0.0      # > 0: the road's middle turning this much (degrees) within slow_turn_look
     slow_turn_look: float = 3.0     # ...camera heights ahead: min_speed; less turn, proportionally faster
+    slow_decel: float = 0.0         # > 0: look further for bends at speed - the delay's way plus braking at this (h/s²)
     slow_turn_from: float = 0.0     # ...from this many degrees on (less: a straight road, full speed)
     bend_commit: float = 0.0        # > 0: a bend of this many degrees seen ahead: never steer the other way
     outside_return: bool = False    # out over an edge line: full lock back towards the road, slowly
@@ -1654,7 +1655,13 @@ class Controller:
                         return 0.0
                     h_ = np.unwrap(np.arctan2(np.diff(m_[:, 0]), np.diff(m_[:, 1])))
                     return float(np.degrees(np.max(np.abs(h_ - h_[0]))))
-                bend_ = bend_of(getattr(view, "center", None), p.slow_turn_look)
+                look_ = p.slow_turn_look
+                if p.slow_decel > 0 and v_meas:
+                    # far enough ahead to slow down in time (25 Dec. 15:56, Yair: faster on the straights, and slow
+                    # down before the turns by the time it takes): the way covered during the delay, and while
+                    # braking from this speed to the bends' speed
+                    look_ += v_meas * p.latency + max(0.0, v_meas ** 2 - p.min_speed ** 2) / (2.0 * p.slow_decel)
+                bend_ = bend_of(getattr(view, "center", None), look_)
                 if p.slow_turn_wall_look > 0:
                     fr_ = getattr(view, "wall_fresh", (False, False))
                     for w_, ok_ in ((getattr(view, "left_wall", None), fr_[0]), (getattr(view, "right_wall", None), fr_[1])):
