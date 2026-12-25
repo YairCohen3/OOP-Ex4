@@ -126,6 +126,7 @@ class Lanes:
         self.smooth_dashes = bool(p.get("lane_smooth_dashes", False))
         self.dash_side = float(p.get("lane_dash_side", 99.0))        # the dashed line may start at most this far to the side
         self.dash_follow = float(p.get("lane_dash_follow", 99.0))    # ...and this near the middle of a moment ago
+        self.no_floor_mid = bool(p.get("lane_no_floor_mid", False))   # rule 6: the middle never on the floor
         self.dash_turn = float(p.get("lane_dash_turn", 0.0))          # the dashed line turns at most this much from dash to dash
         self.dashes_first = bool(p.get("lane_dashes_first", False))  # the dashed line leads, the edges only without it
         self.dash_min_len = float(p.get("lane_dash_min_len", 1.0))   # ...when at least this long
@@ -137,6 +138,15 @@ class Lanes:
     def reset(self):
         self.left = self.right = None
         self.age = [99, 99]
+
+    def _floor_share(self, pts, is_floor):
+        """Share of these floor points that lie on the floor (off the board) in the picture."""
+        pts = np.asarray(pts, float)
+        col, row = self.bev.to_px(pts[:, 0], pts[:, 1])
+        ok = (row >= 0) & (row < is_floor.shape[0]) & (col >= 0) & (col < is_floor.shape[1])
+        if ok.sum() < 3:
+            return 0.0
+        return float(np.mean(is_floor[row[ok].astype(int), col[ok].astype(int)]))
 
     def _floor_side(self, c, n, is_floor):
         """+1: floor just beyond the line's right side, -1: its left side, 0: neither or both."""
@@ -314,6 +324,24 @@ class Lanes:
             source = "lanes: left edge" if L is not None else "lanes: right edge"
         elif len(kept_idx) == 1:
             center = None
+        if self.no_floor_mid and center is not None and len(center) >= 2 and is_floor is not None:
+            # rule 6: the road's middle is on the board, never on the floor (25 Dec. 18:35, Yair: off the board after a
+            # corner, the board's outer line was taken for R and the middle drawn on the floor beside it). A middle
+            # from one edge that falls on the floor was put on the wrong side: the edge is the other one
+            if self._floor_share(center, is_floor) > 0.5:
+                if source in ("lanes: left edge", "lanes: right edge"):
+                    e_ = L if L is not None else R
+                    flip_ = e_["c"] - self.half * e_["n"] if L is not None else e_["c"] + self.half * e_["n"]
+                    if self._floor_share(flip_, is_floor) < 0.5:
+                        center = flip_
+                        if L is not None:
+                            L, R, source = None, e_, "lanes: right edge"
+                        else:
+                            L, R, source = e_, None, "lanes: left edge"
+                    else:
+                        center, source = None, "lanes: none"
+                else:
+                    center, source = None, "lanes: none"
         if center is not None and len(center) >= 2:
             center = _even(center)
         if center is not None and len(center) >= 2:
