@@ -306,6 +306,9 @@ class ControlParams:
                                     # (clockwise: right; the car's tight circle, where full lock all but stops it)
     lock_boost_other: float = 0.0   # ...and this much turning the other way (25 Dec. 15:24: the left bend after
                                     # the first U-turn, near full lock left, all but stopped the car)
+    lock_boost_from: float = 30.0   # the extra throttle from this far off centre (Wheel %), all of it 20 further
+    lock_boost_other_from: float = 30.0  # ...the same, turning the other way (25 Dec. 15:48: the left bends after the
+                                    # first U-turn, taken at wheel 10-44 in the second lap, got none of it and crawled)
     lock_boost: float = 0.0         # Speed % added at full lock (from 30% of the wheel on), against drag
     wheel_deadband: float = 0.0     # Wheel % changes smaller than this are not made (0 = off)
     wheel_tau: float = 0.0          # s: smooth the steering goal (D61: 0 = off)
@@ -1954,7 +1957,8 @@ class Controller:
         if boost_ > 0 and speed_goal > 0 and self.escape is None:
             # more throttle with the wheels near full lock (18 Dec.): at 11-12% and full lock the car
             # all but stalled in a U-turn - loud, crawling - and the lines slipped out of view
-            share = float(np.clip((abs(self.wheel - 50.0) - 30.0) / 20.0, 0.0, 1.0))
+            from_ = p.lock_boost_from if side_ok_ else p.lock_boost_other_from
+            share = float(np.clip((abs(self.wheel - 50.0) - from_) / 20.0, 0.0, 1.0))
             speed_goal += boost_ * share
         if self.u_dir and not has_line and enabled and p.u_lock and self.u_lock_phase == "turn":
             # the sharp turn's lock holds with the lines out of sight too (19 Dec.: round the U-turn
