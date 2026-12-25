@@ -258,8 +258,18 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
         # the car's own UDP stream: about 0.2 s behind where RTSP is 0.95 s (25 Dec.); RTSP if it fails
         try:
             from .sources.udp import UdpSource
-            src = UdpSource(str(car_cfg.get("ip", "172.16.11.1")), int(car_cfg.get("video_cmd_port", 23459)),
-                            int(car_cfg.get("video_udp_port", 1234)))
+            err_ = None
+            for try_ in range(3):                               # 25 Dec. 18:20: once it did not start - try again
+                try:
+                    src = UdpSource(str(car_cfg.get("ip", "172.16.11.1")), int(car_cfg.get("video_cmd_port", 23459)),
+                                    int(car_cfg.get("video_udp_port", 1234)))
+                    break
+                except Exception as e_:
+                    err_ = e_
+                    print(f"UDP video, try {try_ + 1} of 3: {e_}")
+                    time.sleep(1.0)
+            if src is None:
+                raise err_
             print(f"Video: the car's UDP stream ({src.codec}, {src.size[0]}x{src.size[1]})")
             # control settings named "..._udp" replace their own with the UDP video (tuned for its short delay)
             ctl_ = cfg.setdefault("control", {})
@@ -268,7 +278,12 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                     ctl_[k_[:-4]] = v_
                     print(f"UDP video: {k_[:-4]} = {v_}")
         except Exception as e:                                  # PyAV missing, no answer, ...
-            print(f"UDP video did not work ({e}): using RTSP")
+            print(f"UDP video did not work ({e}): using RTSP - the RTSP settings (slower, 0.95 s late)")
+            if ui is not None:
+                try:
+                    ui.event("video", "UDP video did not start: RTSP, its slower settings")
+                except Exception:
+                    pass
             src = None
     if src is None:
         src = RtspSource(car_cfg.get("video_url", "rtsp://172.16.11.1/live/ch00_1"),
