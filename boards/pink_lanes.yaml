@@ -38,8 +38,8 @@ control:
   steer_median: 3        # 25 Dec. 01:01 (two full laps; Yair: no jerks of the wheel): median of the last 3 wheel goals
   lock_boost_side: right # ...turning right only (the U-turns; the left bend after the first one went wide with it)
   wheel_limit: 50
-  min_speed: 1.1         # 25 Dec. 12:36, speed step 3 (lap ~65 s, a classmate ~19 s): bends at about 11.9% (was 11.5%)
-  # min_speed: 1.0       # 11.5%
+  min_speed: 1.0         # 11.5% (25 Dec. 13:00: back from 1.1 - at 1.1 the first bend, at full lock 13.4%, went wide to the border twice)
+  # min_speed: 1.1       # 11.9%, 25 Dec. 12:36
   accel_rate: 0.15       # 25 Dec. 11:20: between the left bend and the second U-turn the wheel was straight for a moment and the
                          # car sped to 13.2% at once, came into the U-turn fast and wide, and stopped at the board's edge. The
                          # speed now climbs 0.15/s: 11.5% to 13.7% in 3 s - full speed on long straights only
@@ -60,6 +60,7 @@ perception:
   lane_reach: 6.0       # rule 3: the chosen edges followed this far ahead (the 0.95 s delay is about 1.3 ahead, plus the 2.0 aim)
   lane_pick: 4.0        # ...which lines are the edges, and which is left or right: decided within this
   lane_half: 1.8
+  lane_dashes_first: true # 25 Dec. 13:00, Yair: keep to the dashed line - it leads when seen (at least 1.0 long); the edges without it
   edge_follow: false      # no dashes: the OUTER line (floor seen beyond it) followed half a road off (24 Dec. 19:50: the walls' middle hooked right beside the outer line, full lock for 5 s into the island)
   edge_side_memory: false   # the side only from the floor (from the last dashes it was guessed wrong)
   dash_memory: 1.0       # the dashed line remembered for 1 s when it goes out of view

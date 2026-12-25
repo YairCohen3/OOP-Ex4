@@ -117,6 +117,8 @@ class Lanes:
         self.smooth_dashes = bool(p.get("lane_smooth_dashes", False))
         self.dash_side = float(p.get("lane_dash_side", 99.0))        # the dashed line may start at most this far to the side
         self.dash_follow = float(p.get("lane_dash_follow", 99.0))    # ...and this near the middle of a moment ago
+        self.dashes_first = bool(p.get("lane_dashes_first", False))  # the dashed line leads, the edges only without it
+        self.dash_min_len = float(p.get("lane_dash_min_len", 1.0))   # ...when at least this long
         self.prev_mid = None
         self.left = None                                      # the edges a moment ago (moved with the car)
         self.right = None
@@ -167,6 +169,20 @@ class Lanes:
         tc, _ = _frame(c)
         to, _ = _frame(old)
         return c[::-1].copy() if float(np.mean(np.sum(tc * to[j], axis=1))) < 0 else c
+
+    def _dash_line(self, P_):
+        """The dashed line through the dashes kept: it starts by the middle of a moment ago (moved with the car)
+        and not off to the side beyond half a road (25 Dec. 01:01: with the near dash missing for a frame, the
+        line started at a far dash 2 to the side - another stretch of the line, or the next road's)."""
+        ok_ = np.abs(P_[:, 0]) <= self.dash_side
+        if self.prev_mid is not None and len(self.prev_mid) >= 2:
+            dprev_ = np.min(np.linalg.norm(P_[:, None, :] - self.prev_mid[None, :, :], axis=2), axis=1)
+            ok_ &= dprev_ < self.dash_follow
+        if not ok_.any():
+            return None
+        cand_ = np.nonzero(ok_)[0]
+        start_ = cand_[int(np.argmin(np.hypot(P_[cand_, 0], P_[cand_, 1])))]
+        return _chain(P_, start_)
 
     def update(self, curves, dashes, is_floor, motion):
         """curves: the solid lines found (floor coordinates); dashes: dash blobs (cx, cy).
@@ -259,29 +275,24 @@ class Lanes:
             mids.append(L["c"] + self.half * L["n"])
         if R is not None:
             mids.append(R["c"] - self.half * R["n"])
-        if len(mids) == 2:
+        if self.dashes_first and len(kept_idx) >= 2:
+            # 25 Dec. 13:00, Yair: keep to the dashed line. Halfway between the edges came out 0.3-0.7 right of
+            # the dashes on the straight before the first bend; the car kept right of the dashed line, turned
+            # a little right, then - the dashes now seen on its left - steered sharply left just before the bend
+            dc_ = self._dash_line(D_in[kept_idx])
+            if dc_ is not None and len(dc_) >= 2 and \
+                    float(np.sum(np.hypot(*np.diff(dc_, axis=0).T))) >= self.dash_min_len:
+                center, source = dc_, "lanes: dashes"
+        if center is not None:
+            pass
+        elif len(mids) == 2:
             a, b = mids
             d = np.linalg.norm(a[:, None, :] - b[None, :, :], axis=2)
             center = 0.5 * (a + b[np.argmin(d, axis=1)])
             source = "lanes: both edges"
         elif len(kept_idx) >= 2:
-            P_ = D_in[kept_idx]
-            # where the dashed line starts: by the middle of a moment ago (moved with the car), and not off to the
-            # side beyond half a road (25 Dec. 01:01: with the near dash missing for a frame, the line started at a
-            # far dash 2 to the side - another stretch of the line, or the next road's - and the wheel jumped)
-            ok_ = np.abs(P_[:, 0]) <= self.dash_side
-            if self.prev_mid is not None and len(self.prev_mid) >= 2:
-                dprev_ = np.min(np.linalg.norm(P_[:, None, :] - self.prev_mid[None, :, :], axis=2), axis=1)
-                ok_ &= dprev_ < self.dash_follow
-            if ok_.any():
-                cand_ = np.nonzero(ok_)[0]
-                start_ = cand_[int(np.argmin(np.hypot(P_[cand_, 0], P_[cand_, 1])))]
-                center = _chain(P_, start_)
-            else:
-                center = None
+            center = self._dash_line(D_in[kept_idx])
             if center is not None and self.smooth_dashes and len(center) >= 3:
-                # a smooth line through the dashes, not a broken one: a dash coming into view or leaving it bent
-                # the broken line and jerked the wheel (25 Dec. 01:01: 21 of 50 jumps with the dashes alone)
                 from .centerline import smooth_curve
                 center = smooth_curve(center)
             source = "lanes: dashes"
