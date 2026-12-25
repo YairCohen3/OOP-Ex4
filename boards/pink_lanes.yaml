@@ -11,7 +11,8 @@
 base: pink
 control:
   steering: pursuit      # aim at a point on the road's middle...
-  lookahead_base: 2.0    # ...this far ahead (camera heights)
+  lookahead_base: 3.0     # 25 Dec. 12:41: aim further ahead - before the first bend, at 2.0 a needless sharp steer left (31%), at 3.0 40% and the turn right begins sooner
+  # lookahead_base: 2.0
   lookahead_time: 1.0    # 25 Dec. 11:38 (Yair: no needless steering on straights): the aim point 1 camera height farther per
                          # unit of speed - 3.0 at 11.5%, 3.5 at full speed. Replay: manual lap 93% -> 95%, correlation 0.80 ->
                          # 0.85, jerkiness 1.0 -> 0.8, and round the second U-turn the wheel at 82-100 instead of 70-89
