@@ -31,6 +31,8 @@ control:
                           # where in it. Simulator: wheel change on straights 2.53 -> 1.84 %/frame, lane exits 5 -> 3, lap 26.2 -> 25.7 s
   floor_gas_udp: 2.5       # 15:24, Yair: the floor along the second U-turn (full lock, crawling) stopped the car: turn hard away
                             # with throttle (min_speed + 2.5%, as at full lock), not a crawl...
+  floor_stop_udp: 0.5       # 16:50, Yair: less sensitive - stopped in the second U-turn with floor 0.35 in front (stop at 0.3), turning back
+  floor_frames_udp: 3       # ...and only if it stays 3 frames (2)
   floor_stop_any_udp: 0.8   # ...and stop only for floor right in front (0.3), or 0.8 of the way along the turn (it stopped at 0.71)
   latency: 0.9           # ...seen from where the car will be when the command acts (0.95 s measured)
   lookahead_cross_min: 1.5 # 25 Dec. 13:29: the middle from one edge running across the car (out of a U-turn, pointed at the edge): aim 1.5 ahead - full lock held, back to the road sooner
