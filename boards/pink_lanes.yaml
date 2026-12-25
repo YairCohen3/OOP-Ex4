@@ -19,15 +19,14 @@ control:
   # with the car's UDP video, settings named ..._udp replace their own (25 Dec.):
   latency_udp: 0.3       # 14:24 run measured (tools/measure_latency.py): 0.30 s from command to picture, was 0.95 with RTSP
   lookahead_base_udp: 2.0 # 14:24, U2: aiming 3 ahead cut the U-turn's inside - on the inner edge the car could not turn round; 2.0 turns in later, wider
-  min_speed_udp: 1.75     # 21:53: bends at about 14.8% (U-turns kept at 16.3%: lock boost 1.5)
-  # min_speed_udp: 1.65   # 21:37: bends at about 14.3% - the time is in the bends (the straights gave nothing)
+  min_speed_udp: 1.65     # 21:37: bends at about 14.3% - the time is in the bends (the straights gave nothing)
   # min_speed_udp: 1.55   # 20:28 (band 0.45: ~17.8 s laps, 3.35 a minute; goal 4 = 15 s): bends at about 13.8%
   # min_speed_udp: 1.45   # 18:09: 13.3%
   # min_speed_udp: 1.35   # 15:31: 12.9%
   # min_speed_udp: 1.25   # 15:19: 12.4%
   # min_speed_udp: 1.15   # 14:37: 12.1%
   slow_turn_look_udp: 4.0 # ...and slow for a bend seen within 4 camera heights, not 5: the picture is 0.3 s late, not 0.95
-  lock_boost_udp: 1.5     # 21:53: the bends at 14.8%, full lock right still at 16.3%. Was 2.0: 21:42: with the bends at 14.3%, full lock right at 16.3% as in the 20:33-20:39 records (2.5 gave 16.8-17.3%:
+  lock_boost_udp: 2.0     # 21:42: with the bends at 14.3%, full lock right at 16.3% as in the 20:33-20:39 records (2.5 gave 16.8-17.3%:
                           # the fourth lap's second U-turn went wide). 14:43 (18:25: 3.5 - the U-turns no shorter, 1.7 s at full lock either way; the lap ~19 s, not faster, more zigzag)
   max_speed_udp: 1.85     # 15:56: 15.9% (21:33: 2.0 = 16.7% - laps no faster, ~16 s, a little more zigzag: the straights are too short)
   accel_rate_udp: 0.5     # ...reached sooner (was 0.15 h/s²: on these short straights the car hardly got above the bends' speed)
