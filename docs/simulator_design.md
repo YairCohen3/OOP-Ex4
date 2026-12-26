@@ -15,6 +15,6 @@ board it sees and take its color from a top-down picture of the board.
 
 It runs in real time with a window, or as fast as possible for training and the benchmark.
 
-**How close is it?** The car's speed was fitted to top-down videos of our car, and the pink board was drawn from a photo.
+**How close is it?** The car's speed was fitted to top-down videos of our car, and the pink board was drawn from a top-down video of it.
 Still, the real car's video delay and motor were harder than in the simulator, so the final tuning was done on the
 real board ([training_and_benchmark.md](training_and_benchmark.md)).

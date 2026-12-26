@@ -11,7 +11,7 @@ Our main decisions, the problems we hit, and how we solved them.
 | D7 | Build our own simulator | no existing one looks like our boards ([review](simulation_review.md)) |
 | D8 | Classic computer vision + a controller, no neural network | simple, fast on a laptop, easy to tune |
 | D9 | Drive on the dashed middle line | the safest place on the road |
-| D11 | A web page as the user interface | nothing to install besides Python |
+| D11 | A web page as the user interface | no app to install, works in any browser |
 | D19 | Distances in camera heights | the same code works for any board size |
 | D30 | Training = automatic search of the controller settings | score: laps per minute, minus 100 per exit |
 | D37 | The real boards in the simulator, from photos, at true size | test on the real track before we have the car |
