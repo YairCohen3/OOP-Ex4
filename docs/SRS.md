@@ -45,12 +45,12 @@ The same perception and control run on all three sources. Only the source and wh
 **Constraints:** Python; no human in the loop during a run; forward only; simple to install and use (KISS); deadline 27 Dec 2026.
 **Assumptions:** the board is flat and has two edge lines and a dashed middle line in a color different from the board;
 the camera is fixed to the car; commands go as UDP packets as in the starting point; the car streams video over UDP
-(RTSP as a fallback); address and ports are set in `config.yaml`.
+only (if it fails, the program says so and does not drive); address and ports are set in `config.yaml`.
 
 ## 3. Functional requirements
 
 **FR-1 Video input**
-- FR-1.1 Read video from the car (UDP, RTSP as a fallback), the simulator, or a file.
+- FR-1.1 Read video from the car (its UDP stream), the simulator, or a file.
 - FR-1.2 All sources give frames to the rest of the program in the same way.
 - FR-1.3 The car's address and ports are in the settings file.
 
