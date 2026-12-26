@@ -25,8 +25,16 @@ The goal: as many laps as possible in one minute without leaving the track.
 1. Put the car on the board, on a straight, in the middle of the road, facing **clockwise** (seen from above).
 2. Turn the car on and connect the laptop to the **car's WiFi**.
 3. Double-click `run_web.cmd`. The page opens in the browser.
-4. Pick the board and the time, then **Connect to the car**.
-5. Drive:
+4. Choose the settings:
+
+| Setting | Options |
+|---|---|
+| **Board** | White board / Pink board |
+| **Time** | 1 min / No limit |
+| **Driving** | Self-driving / Manual |
+
+5. Click **Connect to the car**. The car's video shows up with the yellow line. Nothing moves yet.
+6. Drive:
 
 | Button | Key | What it does |
 |---|---|---|
