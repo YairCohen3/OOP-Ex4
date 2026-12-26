@@ -23,6 +23,17 @@ The goal: as many laps as possible in one minute without leaving the track.
 
 Each run is saved in `runs/` (the car's video, the video with the overlay, and a CSV of the commands).
 
+## Run in the simulator (no car needed)
+```
+py run.py sim
+```
+A window opens and the simulated car drives a random track for one minute. `Q` closes it.
+- `py run.py sim --track tracks/real_pink.yaml`: the real pink board
+- `py run.py sim --seed 5`: another random track
+- `py run.py sim --debug`: also shows the view from above
+
+At the end it prints the laps and exits, and saves the run in `runs/`.
+
 ## Files
 - [races/](races/): our best race, fully recorded
 - [docs/SRS.md](docs/SRS.md): requirements
