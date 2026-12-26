@@ -30,17 +30,33 @@ def track(video, step=3):
     frames = np.array(frames)
     background = np.median(frames[::10], axis=0).astype(np.uint8)
     size = max(frames.shape[1:])
-    pos = []
+    masks = []
     for g in frames:
         _, m = cv2.threshold(cv2.absdiff(g, background), 40, 255, cv2.THRESH_BINARY)
-        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        masks.append(cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)))
+    # what "moves" in many frames is not the car (a shaking phone, a person standing by): leave it out
+    still = (np.mean(np.array(masks) > 0, axis=0) > 0.25).astype(np.uint8)
+    still = cv2.dilate(still, np.ones((9, 9), np.uint8)) > 0
+    pos, last, lost = [], None, 0
+    for m in masks:
+        m[still] = 0
         n, _, stats, centers = cv2.connectedComponentsWithStats(m)
-        if n > 1:
-            k = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-            if stats[k, cv2.CC_STAT_AREA] > (size / 100) ** 2:
-                pos.append(centers[k])
+        best = None
+        for k in range(1, n):
+            if stats[k, cv2.CC_STAT_AREA] < (size / 100) ** 2:
                 continue
-        pos.append(None)
+            # the blob nearest to the car's last place, else the biggest
+            score = -np.linalg.norm(centers[k] - last) if last is not None else stats[k, cv2.CC_STAT_AREA]
+            if best is None or score > best[0]:
+                best = (score, centers[k])
+        if best is not None and (last is None or np.linalg.norm(best[1] - last) < size / 6):
+            last, lost = best[1], 0
+            pos.append(last)
+        else:
+            pos.append(None)
+            lost += 1
+            if lost > 10:        # lost for a while: look for it anywhere again
+                last = None
     return pos, np.array(times), size
 
 
@@ -55,7 +71,7 @@ def count_laps(pos, times, size):
     k = next((i for i in range(len(moving) - 10) if moving[i:i + 10].all()), 0)
     start_t, start = ts[k], pts[k]
     found = found[k:]
-    near, far = size / 20, size / 5
+    near, far = size / 12, size / 5
     laps, away = [start_t], False
     for t, p in found:
         d = np.linalg.norm(p - start)
