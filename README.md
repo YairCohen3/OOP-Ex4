@@ -1,95 +1,35 @@
 # The Amazing Race: a self-driving FPV RC car
 
 A small WiFi RC car with a camera on its roof drives around a track by itself.
-The laptop gets the car's video, finds the road, decides on steering and speed, and sends the commands back.
-No human touches the controls during a run. The goal: as many laps as possible in one minute without leaving the track.
+The laptop gets the car's video, finds the road, and sends steering and speed back to the car.
+The goal: as many laps as possible in one minute without leaving the track.
 
-**Result:** on the pink board the car does **about 4.3 laps per minute** (laps of 13.5-14 s), with no exits.
-The full race is in [races/](races/).
+**Result:** about 4.3 laps per minute on the pink board, with no exits.
 
-## How it works
-
-```
- car camera ──video (UDP, WiFi)──▶ laptop ──wheel + speed (UDP, WiFi)──▶ car
-                                     │
-                                     ├─ 1. find the road: edge lines + dashed middle line
-                                     ├─ 2. draw the middle line (yellow) and the commands on the video
-                                     ├─ 3. steer toward a point on the yellow line (pure pursuit)
-                                     ├─ 4. slow down before bends, speed up on straights
-                                     └─ 5. save everything: videos + CSV
-```
-
-- **Wheel:** 50% = straight, above 50% = right, below 50% = left.
-- **Speed:** 0-100%, forward only.
-- About 22 decisions per second. The car's video arrives about 0.3 s late, so the car steers
-  from where it *will be*, not from where the picture shows it.
-- The same driving code also drives a **simulator** we built, which looks like the real boards.
-
-## User guide
-
-### 1. Install (Windows, once)
+## Install (Windows, once)
 1. Install [Python 3.10 or newer](https://www.python.org/downloads/) and tick "Add Python to PATH".
-2. Download this repo (green **Code** button > **Download ZIP**) and unzip it, or `git clone` it.
+2. Download this repo (green **Code** button > **Download ZIP**) and unzip it.
 3. Open a terminal in the folder and run:
    ```
    py -m pip install -r requirements.txt
    ```
 
-### 2. Race with the real car
-1. Put the car on the board, on a straight, in the middle of the road, facing **clockwise** (seen from above).
-2. Turn the car on and connect the laptop to the **car's WiFi**. Keep the laptop on its charger.
-3. Double-click `run_web.cmd` (or run `py run.py web`). The page opens in the browser.
+## Run
+1. Put the car on the board, on a straight, in the middle of the road, facing clockwise (seen from above).
+2. Turn the car on and connect the laptop to the car's WiFi.
+3. Double-click `run_web.cmd`. The page opens in the browser.
 4. Pick the board (**White** or **Pink**) and the time (**1 min** or **No limit**), then **Connect to the car**.
-   The car's camera shows up with the yellow line. Nothing moves yet.
-5. **Go** (or `G`) starts driving. **Stop** (or `Space`) stops it. **Finish** (or `Q`) ends the run.
+5. **Go** starts driving, **Stop** stops it, **Finish** ends the run.
 
-The car stops by itself if the video stops, if the page stops answering, or if it sees the board's edge right in front.
+Each run is saved in `runs/` (the car's video, the video with the overlay, and a CSV of the commands).
 
-Every run is saved in `runs/<date>_<time>_car_auto/`:
-
-| File | What it is |
-|---|---|
-| `original.mp4` | the car's video |
-| `overlay.mp4` | the video with the yellow line, Wheel and Speed |
-| `commands.csv` | one row per video frame: `time, frame, wheel, speed` |
-| `events.jsonl`, `telemetry.jsonl` | what happened, and every frame's numbers |
-
-To count laps, film the board from above with a phone and run `py tools/count_laps.py topdown.mp4`.
-
-### 3. Without the car
-- **A recorded video:** `py run.py video races/2026-12-26_pink/original.mp4 --board pink_lanes`. It shows the overlay and saves a run folder like the one above.
-- **The simulator:** `py run.py sim` (a random track) or `py run.py sim --track tracks/real_pink.yaml` (the real pink board).
-- **The web page on a video:** `py run.py web --video races/2026-12-26_pink/original.mp4` (nothing is sent anywhere).
-
-### 4. Tests
-```
-py -m pytest -q
-```
-
-### Settings
-- `config.yaml`: all the general settings (car address, video, camera, simulator).
-- `boards/`: the settings for each board. The pink board races with `boards/pink_lanes.yaml`.
-
-## What's in the repo
-
-| Folder | What's inside |
-|---|---|
-| `racer/` | the code: video sources, perception, control, car link, overlay, recorder, simulator, web app |
-| `boards/` | settings per board |
-| `tools/` | training, benchmark, calibration, lap counting, replay checks |
-| `tests/` | automatic tests (pytest) |
-| `tracks/` | simulator tracks, including the real boards made from photos |
-| `profiles/` | camera profiles |
-| `trained/` | the trained controller values and our car's measured numbers |
-| `races/` | a full recorded race |
-| `docs/` | the documents below |
-
-## Documents
-
-- [docs/SRS.md](docs/SRS.md): the requirements
-- [docs/decisions.md](docs/decisions.md): the main decisions, the problems we hit and how we solved them
+## Files
+- [races/](races/): our best race, fully recorded
+- [docs/SRS.md](docs/SRS.md): requirements
+- [docs/decisions.md](docs/decisions.md): main decisions, problems and how we solved them
 - [docs/results.md](docs/results.md): results and conclusions
-- [docs/training_and_benchmark.md](docs/training_and_benchmark.md): how we tuned and measured the car, and steering methods compared
-- [docs/testing.md](docs/testing.md): how we test
-- [docs/simulation_review.md](docs/simulation_review.md), [docs/simulator_design.md](docs/simulator_design.md): the simulator
+- [docs/training_and_benchmark.md](docs/training_and_benchmark.md): training and benchmark
+- [docs/testing.md](docs/testing.md): testing strategy
+- [docs/simulation_review.md](docs/simulation_review.md): review of existing simulators
+- [docs/simulator_design.md](docs/simulator_design.md): our simulator
 - [docs/perception_design.md](docs/perception_design.md): how the road is found in the picture
