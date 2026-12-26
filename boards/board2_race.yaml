@@ -1,2 +1,0 @@
-# Board "board2" with the race driving style (D73, boards/race.yaml). Drive: run_board2_race.cmd
-base: [board2, race]

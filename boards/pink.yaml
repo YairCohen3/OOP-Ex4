@@ -1,21 +1,16 @@
-# A pink board with black lines (D70: a board is known by its own colors only, never by the floor).
-# Drive 40 s:            run_pink.cmd
-# Check the detection:   check_pink.cmd  (nothing is sent to the car; push it by hand along the road)
-# Direction: clockwise, seen from above, so most turns are right turns: car1 turns tighter to the right
-# (a 20 cm circle) than to the left (30 cm). Chosen by the team on 15/12 (D70), replacing D69's
-# counter-clockwise.
-# Everything that is neither the pink board nor its black lines counts as "not board" (floor),
-# whatever the floor is: wood, tiles, carpet.
+# Pink board with black lines. Everything that is not the pink board or its lines is floor.
+# The race uses pink_lanes.yaml, which builds on this file.
+# Direction: clockwise
 perception:
   use_corridor: true
   board:
     kind: color
-    color: pink       # racer/perception/corridor.py COLOR_CLASSES: what pink is, learned in front of the car
-    line_dark: 40     # the marker is at least this much darker than the board
-    fill: 0.45        # lines up to this wide (camera heights) are filled into the board
-    line_local: 18      # ...or this much darker than the board right around it (far, blurred lines)
-    glare_dl: 45        # 19 Dec.: lamp glare (much brighter than the board, colourless): a line is closed across it
-    trace: true         # 19 Dec.: each line followed by a sliding window along its middle (no hooks at a wide end)
-    max_thick: 0.4      # 19 Dec.: a line along the board's edge looks thicker (0.32: the outer line was dropped)
-    edge_reach: 0.25    # 19 Dec.: ...and dark pixels up to 0.25 off the board (a line along its very edge)
-    accept_class: true  # any pink is the board, not only pinks near the one learned in front (glare)
+    color: pink
+    line_dark: 40       # a line is at least this much darker than the board
+    fill: 0.45          # lines up to this wide (camera heights) count as part of the board
+    line_local: 18      # ...or this much darker than the board right around them (far, blurry lines)
+    glare_dl: 45        # lamp glare: a line is closed across it
+    trace: true         # follow each line along its middle
+    max_thick: 0.4
+    edge_reach: 0.25
+    accept_class: true  # any pink is the board (glare changes the shade)

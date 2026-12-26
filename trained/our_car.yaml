@@ -2,7 +2,7 @@
 # the hardware report's numbers.
 # Steering (D61): 21 choices per step, change and heading weights on, goal smoothed over 0.12 s;
 # Wheel 5-95 (the 20-80 cap left the car unable to follow a turn for 10 s), at most 200 %/s
-# Speed (D62): throttle_table measured (tools/car_compare.py speeds): 10% 0.6, 12% 1.1, 17% 2.1, 20% 3.4,
+# Speed (D62): throttle_table measured: 10% 0.6, 12% 1.1, 17% 2.1, 20% 3.4,
 # 24% 4.6 camera heights/s. Straights up to 4.0 (about 22%, 13 cm/s), turns down to 1.5 (about 15%, 5 cm/s).
 # sim_car max_speed 27.6 / min_speed_pct 9: the simulated motor matches the measured throttle table (D62)
 # sim_car rolling 0.001: the real car starts from rest at about 10% (the default rolling friction held it below 29%)
@@ -75,7 +75,7 @@ control:
   floor_frames: 2
   hold_from: 30.0
   pursuit_floor: true
-# D70: the video link as measured on car1 (tools/car_compare.py): 25.7 fps, 2% of frames lost, no stall over 150 ms
+# D70: the video link as measured on car1: 25.7 fps, 2% of frames lost, no stall over 150 ms
 sim_car: {max_steer_left_deg: 16.52, max_steer_right_deg: 24.28, speed_tau: 0.8, max_speed: 27.6,
   min_speed_pct: 7.8, wheelbase: 1.375, rolling: 0.001, fps: 25.7, drop_rate: 0.02, freeze_rate: 0.005,
   steer_trim_deg: 0.0, scrub: 0.003, kinematic_below: 0.1}   # D71: straight was calibrated (0x73: 1 cm off over 71 cm)

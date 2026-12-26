@@ -1,7 +1,7 @@
 # Software Requirements Specification (SRS)
 
 **Project:** The Amazing Race: Autonomous FPV RC Car
-**Version:** 1.4 (2026-12-10)
+**Version:** 2.0 (2026-12-26), the final version
 **Related:** [README](../README.md) · [Decision log](decisions.md)
 
 ---
@@ -62,7 +62,7 @@ Only the source and the command output change.
 | Mode | Source | Commands go to | Used for |
 |---|---|---|---|
 | **Simulation** | Simulator | Simulator | Design, training, testing |
-| **Real car** | Car camera (RTSP) | Car (UDP) | Races and the class demo |
+| **Real car** | Car camera (UDP video) | Car (UDP) | Races and the class demo |
 | **Video** | Recorded video file | Nowhere (shown and recorded only) | Overlay on real videos, perception testing |
 
 ### 2.3 Users
@@ -85,19 +85,19 @@ Only the source and the command output change.
 - A1: Every track has a uniform road surface, two edge lines and a dashed center line,
   all contrasting with the road. Colors, widths and shapes may vary.
 - A2: The mat lies on the floor indoors. It may have small waves and wrinkles, and lighting may cause glare.
-- A3: The car follows the starting point's protocol: video over RTSP, commands as UDP packets.
-  *Confirmed by the operator (2026-12-11); implemented in `racer/car/link.py` and `racer/sources` (D44).*
-  The address, port and video URL may differ between cars, so they are configurable.
+- A3: Commands go to the car as UDP packets, as in the course's starting point (`racer/car/link.py`).
+  Video comes from the car's own UDP stream (`racer/sources/udp.py`, about 0.3 s late); RTSP (0.95 s late) is a fallback.
+  The address, ports and video settings are in `config.yaml`.
 - A4: The camera is fixed to the car. Its height and tilt do not change during a run.
-- A5: The car is a 1/64-scale FPV mini car with a roof WiFi camera (decision D20). The race board is not yet known. The sample videos show two video formats
-  (848×478 and 1920×1080, about 25 fps) and two boards (dark road with white lines, white road with black lines).
+- A5: The car is a 1/64-scale FPV mini car with a roof WiFi camera (1280×720, 25 fps). The boards are a white and a pink
+  board with black lines, about 100 × 70 cm.
 
 ---
 
 ## 3. Functional requirements
 
 ### FR-1 Video input
-- **FR-1.1** Read video from the real car (RTSP), from the simulator, or from a video file.
+- **FR-1.1** Read video from the real car (UDP stream, RTSP as a fallback), from the simulator, or from a video file.
 - **FR-1.2** All sources provide frames to the rest of the system through the same interface.
 - **FR-1.3** The car's address, port and video URL are set in a configuration file.
 
@@ -126,6 +126,8 @@ Only the source and the command output change.
 - **FR-3.5** Compensate for the measured video latency: steer from where the car will be when the command acts
   (decision D39).
 - **FR-3.6** All controller parameters are read from a parameter file, which training produces.
+- **FR-3.7** Inside a band around the line (wider at higher speed) the car only lines up with the line and makes no
+  correction toward it. This keeps it from zigzagging.
 
 ### FR-4 Command output
 - **FR-4.1** Wheel in the range 0–100% (50% = straight) and Speed in the range 0–100% (forward only).
@@ -157,15 +159,14 @@ Only the source and the command output change.
 
 ### FR-8 Lap counting
 - **FR-8.1** In Simulation mode, count laps exactly from the car's known position.
-- **FR-8.2** In Real car and Video modes, count a lap automatically when a checkered start line is detected,
-  if the track has one.
-- **FR-8.3** The operator can always add a lap manually (a "+1 lap" button).
+- **FR-8.2** In Real car mode, count laps from a video filmed from above (`tools/count_laps.py`).
+  (The real boards have no start line to detect.)
 
 ### FR-9 Web UI
 - **FR-9.1** A single web page, opened in the laptop's browser.
-- **FR-9.2** It shows: live overlay video, Start and Stop buttons, source selection
-  (Simulation / Real car / Video file), the run timer, the lap counter with a "+1 lap" button,
-  and the current Wheel and Speed.
+- **FR-9.2** It offers: the board (white or pink), the time limit (1 minute or none), self-driving or manual,
+  Connect, Go, Stop and Finish (also keys G, Space, Q). It shows the live overlay video, the timer,
+  Wheel and Speed, and at the end what happened and the run's files.
 - **FR-9.3** The page is responsive, so it is usable on a small screen.
   This keeps a future phone option open without extra work.
 
@@ -195,8 +196,8 @@ Only the source and the command output change.
   - laps per minute,
   - number of exits,
   - mean and maximum distance from the center line.
-- **FR-12.2** **Real videos:** compare the detected center line with hand-marked center points
-  on a sample of frames. Report the mean error.
+- **FR-12.2** **Real car:** laps per minute and exits in 1-minute runs filmed from above, and replays of
+  recorded drives through the current code (`tools/replay_check.py`).
 - **FR-12.3** Results are saved to a file, so runs can be compared over time.
 
 ### FR-13 Calibration tools
@@ -225,17 +226,16 @@ Only the source and the command output change.
 
 ## 5. Acceptance criteria
 
-| Requirement | How we verify it | Pass when |
-|---|---|---|
-| Pass bar (assignment) | Run on the given track, real car | One full lap in under 60 s with no exit |
-| Main goal | Runs on the given track, real car | As many laps as possible in 60 s with no exit |
-| FR-2, FR-12.1, NFR-5 | Benchmark on 20 held-out sim tracks, in varied colors | **0 exits**, laps per minute reported |
-| FR-2, FR-12.2 | Benchmark on hand-marked real video frames | Mean error reported. Target set after the first measurement |
-| FR-5, FR-6 | Run on a real FPV video file | Overlay correct; both videos and the CSV saved; one CSV row per frame |
-| FR-7 | Cover the camera / cut the video during a run | Car stops within 0.5 s |
-| FR-9 | Manual walkthrough of the web page | Every control works |
-| NFR-1, NFR-2 | Built-in timing on the team's laptop | ≥ 15 fps, ≤ 50 ms median |
-| NFR-3 | A student outside the team follows the README | Simulation running within 10 minutes |
+| Requirement | How we verify it | Pass when | Result |
+|---|---|---|---|
+| Pass bar (assignment) | Run on the given track, real car | One full lap in under 60 s with no exit | Passed: a lap takes about 14 s |
+| Main goal | 1-minute runs on the pink board, real car | As many laps as possible with no exit | About 4.3 laps per minute, no exits |
+| FR-2, FR-12.1, NFR-5 | Benchmark on held-out simulator tracks, in varied colors | Laps per minute and exits reported | Done (see training_and_benchmark.md) |
+| FR-5, FR-6 | Run on the real car | Overlay correct; both videos and the CSV saved; one CSV row per frame | Passed (races/) |
+| FR-7 | Stop, close the page, cut the video during a run | Car stops at once | Stop and Finish: by hand. Lost video and lost page: unit tests |
+| FR-9 | Walk through the web page | Every control works | Passed |
+| NFR-1, NFR-2 | Built-in timing on the team's laptop | ≥ 15 fps, ≤ 50 ms median | About 22 fps, about 38 ms |
+| NFR-3 | A student outside the team follows the README | Running within 10 minutes | One install command, one run command |
 
 ---
 

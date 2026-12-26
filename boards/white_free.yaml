@@ -1,2 +1,0 @@
-# Board "white" in the free-road style (boards/free.yaml).
-base: [white, free]

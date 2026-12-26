@@ -28,15 +28,9 @@ from .hub import Hub
 STATIC = Path(__file__).resolve().parent / "static"
 BOARDS_DIR = Path(__file__).resolve().parents[2] / "boards"
 
-# The boards offered on the page: id -> the name shown
-BOARDS = {"white": "White board", "pink": "Pink board"}   # 25 Dec., Yair: only these two on the page
-# (the other pink settings stay in boards/ and below, for run.py: pink_race, pink_simple, pink_dashes)
-# ...and the settings file in boards/ each one drives with. Pink: the race style (corner-hugging
-# line, three-point turn when no turn fits): in the simulator, on the real pink board clockwise
-# and with the laptop's processing time, 6 of 8 runs drove 1-1.9 laps with no exit, where the
-# plain corridor style left the road at the first U-turn in every run (17 December 2026)
-SETTINGS = {"white": "white", "pink": "pink_lanes",        # 25 Dec.: the pink board drives with the lanes rules
-            "pink_race": "pink_race", "pink_simple": "pink_simple", "pink_dashes": "pink_dashes", "pink_lanes": "pink_lanes"}
+# The boards on the page (id -> name shown) and the settings file in boards/ each one drives with
+BOARDS = {"white": "White board", "pink": "Pink board"}
+SETTINGS = {"white": "white", "pink": "pink_lanes"}
 
 
 def board_direction(name: str) -> str:

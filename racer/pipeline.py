@@ -67,9 +67,9 @@ def run_video(path: str, cfg: dict, show: bool | None = None, record: bool = Tru
         "median_ms": float(np.median(times_ms)),
         "p95_ms": float(np.percentile(times_ms, 95)),
         "fps_possible": float(1000 / max(np.median(times_ms), 1e-6)),
-        "dashes_pct": 100 * sources.count("dashes") / n,
-        "edges_pct": 100 * sources.count("edges") / n,
-        "none_pct": 100 * sources.count("none") / n,
+        "dashes_pct": 100 * sum(str(x).endswith("dashes") for x in sources) / n,
+        "edges_pct": 100 * sum("edge" in str(x) for x in sources) / n,
+        "none_pct": 100 * sum(str(x).endswith("none") for x in sources) / n,
         "mean_speed": float(np.mean(speeds)) if speeds else 0.0,
         "folder": str(rec.folder) if rec else None,
     }
