@@ -1,6 +1,6 @@
 # Decision Log
 
-Key project decisions and the reason behind each one.
+Key project decisions and the reason behind each one. D1-D56: the simulator stage. R1-R10 (at the end): the real car.
 When a decision changes, we update its entry and note the date and the reason.
 
 | ID | Topic | Decision |
@@ -943,3 +943,102 @@ more risk. Also measured: counting only "floor on both sides" in the self-check 
 around the road is another color (false stops, more falls); the self-check stays as in D55.
 **Decision:** built and tested, **off by default** (safety first): the team chooses between stop-and-stay (fewest
 falls) and backing up (most laps, fewer falls than without the guard).
+
+---
+
+## The real car (15-26 Dec): main problems and how we solved them
+
+From here on we worked on the real car and the real pink board. Each entry: the problem, what we tried, what worked.
+
+| ID | Topic | Decision |
+|---|---|---|
+| R1 | Direction | Drive clockwise |
+| R2 | Finding the road | Rules instead of guessing: edge lines first, each one left or right, the dashed line leads |
+| R3 | Video delay | Steer from where the car will be; switch to the car's own UDP video (0.95 s -> 0.30 s) |
+| R4 | Zigzag | The "yellow band": inside it the car only lines up; wider at higher speed |
+| R5 | False stops | The floor guard: turn away first, stop only for floor right in front |
+| R6 | Crawling in bends | More throttle near full lock |
+| R7 | Speed | Slow only for bends, brake late, faster on straights |
+| R8 | Same code, different result | Prove it with replays; a version is good only after 2 clean runs in a row |
+| R9 | Decisions per second | A smaller top view and a smaller overlay video: 17 -> 22 per second |
+| R10 | The U-turns | The limit of the car; extra speed there was dropped |
+
+### R1: Drive clockwise
+Our car turns tighter to the right (about a 20 cm circle) than to the left (about 30 cm). Clockwise, most turns
+on the board are right turns, including both U-turns.
+
+### R2: Finding the road by rules (24-25 Dec)
+**Problem:** the first perception looked for the "corridor" between the two nearest lines. On the real board the
+lines swapped sides, broke off in the turns, and lines of another part of the track made fake lanes. The car
+followed the wrong lane or hooked into the middle of the board.
+**What we did:** Yair wrote down how a person sees the road, as rules, and the perception was rebuilt around them
+(`racer/perception/lanes.py`):
+1. find the edge lines first;
+2. each line is the LEFT or the RIGHT edge, at every moment;
+3. look only about 4 camera heights ahead (far away, other parts of the track get in);
+4. nothing left of the left edge or right of the right edge counts;
+5. the dashed middle line is between them.
+
+Then: **the dashed line leads.** On a manual drive the dashes were found in 87% of the frames, and a fake lane never
+has them. Without dashes, the middle between the edges is used, and the car slows down.
+Two more rules came from perception errors we saw in the videos: the yellow line never goes onto the floor
+(once it did, and the car left the board), and it turns at most 60 degrees from dash to dash (it once jumped to a
+dash of another stretch of road).
+
+### R3: The video delay (24-25 Dec)
+**Problem:** `tools/measure_latency.py` showed the picture arrives 0.95 s after a command (RTSP, as in the course's
+starting point). At any real speed the car reacted to where it had been, and zigzagged or missed turns.
+**What we did:** first, the steering aims from where the car *will be* when the command acts. That gave full laps,
+but slow ones (about 100 s). Then a classmate told us the car also streams its video over UDP. Its protocol is
+public (open projects for the same car), so we wrote our own UDP video source (`racer/sources/udp.py`).
+The delay went down to **0.30 s** and the lap time to about 55 s. This was the biggest single improvement.
+**A problem it caused:** once the laptop connected before joining the car's WiFi, the program quietly fell back to
+RTSP, and the car drove with the slow video and the wrong settings. Now it is UDP only, and it says clearly
+"Is the computer on the car's WiFi?".
+
+### R4: Zigzag on the straights (25-26 Dec)
+**Problem:** with more speed the car swung from side to side: each correction came late (the delay) and overshot.
+**Tried and dropped:** aiming further ahead (cut the turns, left the track); limiting how fast the wheel turns
+(the corrections got *sharper*, not softer); a tolerance zone around the line (helped a little); a median over
+5 frames (more delay, more zigzag, off the board).
+**What worked:** the "yellow band". Inside a band around the yellow line the car makes no correction toward it,
+it only lines up with it. Later the band was made wider at higher speed (0.45 in bends, 0.9 at top speed):
+faster = gentler corrections. **Lesson:** anything that adds delay makes the zigzag worse.
+
+### R5: False stops by the floor guard (25 Dec)
+**Problem:** the car stops when it sees the floor (the board's edge) ahead. In the second U-turn, next to the
+board's edge, it saw some floor and stopped for no reason.
+**What worked:** when floor is ahead, first turn away hard *with* throttle; stop only if the floor is right in front
+and stays there for 3 frames.
+
+### R6: Crawling in the bends (25 Dec)
+**Problem:** at full lock the wheels brake the car, and it crawled through the U-turns and the left bends.
+In the second lap it was even slower there than in the first.
+**What worked:** a little more throttle near full lock (`lock_boost`), and for the left bends already from 10%
+off centre.
+
+### R7: Speed (25-26 Dec)
+**What worked:** look ahead for bends and slow down only for them, brake late (as hard as is safe), and drive faster
+on the straights. A constant speed everywhere was slower. Every speed step was small (+4%) and kept only after two
+good runs. **Found on the way:** the battery matters a lot. A charged car is clearly faster, so we tested charged.
+
+### R8: "Is this really the same code?" (25 Dec)
+**Problem:** we went back to a version that had done 3.9 laps a minute, and it failed. It looked like the code had changed.
+**What we did:** we ran the same recorded drive through the current code and through the old commit
+(`tools/replay_check.py`): the commands were identical, frame by frame. So the code was the same; the difference came
+from small changes in the car's path and the battery. **Rule since then:** a version counts as good only after two
+clean runs in a row, and every good version is saved as a Git branch.
+
+### R9: More decisions per second (25 Dec)
+**Problem:** the camera sends 25 frames a second, but the laptop made only about 17 decisions a second.
+**What worked:** measuring each step showed most of the time goes to perception. A smaller top view (20 pixels per
+camera height instead of 30) made it about 35% faster with the same steering (checked on recordings), and the overlay
+video is saved at half size. Result: about 22 decisions a second. Our laptop is 2-3 times slower than the dev machine,
+so it should be on its charger.
+
+### R10: The U-turns are the limit (26 Dec)
+**Problem:** the middle of the U-turn is tighter than the car's tightest circle, so the car always runs near the
+outer edge there.
+**Tried and dropped:** +3.5% speed in the bends (off the board); entering the U-turn from the outside of the road
+(no gain, and not enough room at a higher speed); remembering the track from the previous lap (the driving got worse).
+**Decision:** keep the bends' speed where it is safe. This is the final version: about 4.3 laps a minute.

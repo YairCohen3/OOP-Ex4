@@ -26,6 +26,8 @@ The biggest single gain was the shorter video delay (about 100 s -> 55 s). A car
   while the camera sends 25.
 
 ## What we tried that did not help
+(The full story of each problem and its fix is in [decisions.md](decisions.md), R1-R10.)
+
 - Limiting how fast the wheel can turn, and a longer median filter on the wheel: both add delay, and with delay the car zigzags more.
 - Entering the U-turns from the outside of the road: no gain at the same speed, and not enough room at a higher speed.
 - Remembering the track from the previous lap: the car drove worse.

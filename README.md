@@ -86,19 +86,11 @@ py -m pytest -q
 
 ## Documents
 
-| Assignment task | Where |
-|---|---|
-| 1. Problem and scope | this README, and [docs/SRS.md](docs/SRS.md) section 1 |
-| 2. SRS | [docs/SRS.md](docs/SRS.md) |
-| 3. Review of related simulators | [docs/simulation_review.md](docs/simulation_review.md) |
-| 4. Our simulator | [docs/simulator_design.md](docs/simulator_design.md), code in `racer/sim/` |
-| 5. Control loop in the simulator | `py run.py sim`, code in `racer/control/` |
-| 6. Overlay on the car's video | [docs/perception_design.md](docs/perception_design.md), code in `racer/perception/` and `racer/overlay.py` |
-| 7. Training and benchmark | [docs/training_and_benchmark.md](docs/training_and_benchmark.md) |
-| 8. Testing strategy | [docs/testing.md](docs/testing.md) |
-| 9. Races, fully recorded | [races/](races/) |
-| 10. Demo in class | section 2 above |
-| 11. Results and conclusions | [docs/results.md](docs/results.md) |
-
-More detail: [docs/decisions.md](docs/decisions.md) (our design decisions) and
-[docs/control_study.md](docs/control_study.md) (comparing control methods in the simulator).
+- [docs/SRS.md](docs/SRS.md): the requirements
+- [docs/decisions.md](docs/decisions.md): the main decisions, the problems we hit and how we solved them
+- [docs/results.md](docs/results.md): results and conclusions
+- [docs/training_and_benchmark.md](docs/training_and_benchmark.md): how we tuned and measured the car
+- [docs/testing.md](docs/testing.md): how we test
+- [docs/simulation_review.md](docs/simulation_review.md), [docs/simulator_design.md](docs/simulator_design.md): the simulator
+- [docs/perception_design.md](docs/perception_design.md): how the road is found in the picture
+- [docs/control_study.md](docs/control_study.md): steering methods compared in the simulator
