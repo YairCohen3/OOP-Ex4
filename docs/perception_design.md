@@ -1,119 +1,52 @@
-# Perception Design
+# Perception: finding the road in the picture
 
-**First build step (D22)** · 2026-12-09 · Implements SRS FR-2
+Code: `racer/perception/` (`perception.py` runs the steps, `lanes.py` holds the road rules).
 
-## Purpose
-
-Turn each camera frame into a description of the road ahead that the controller can use:
-- where the center line goes;
-- how far ahead we can see it;
-- how wide the road is;
-- how sure we are.
-
-It must work on any board with two edge lines and a dashed center line,
-in any colors and at any scale (D6, D19).
-
-## Pipeline
+## The steps, every frame
 
 ```
-frame → 1. crop → 2. undistort + bird's-eye view → 3. markings mask
-      → 4. classify blobs → 5. center curve → 5b. steady over time → 6. backup → 7. output
+camera frame -> 1. top view -> 2. board and floor -> 3. dark lines -> 4. road by rules -> yellow line
 ```
 
-**Overlay:** by default only the yellow center line and the Wheel / Speed text, as in the assignment's example.
-The yellow line is drawn **through the dashes found in that frame** (glued to them); nothing is drawn when none were found.
-`--debug` adds a bird's-eye view with rays from the car to each followed dash, the target point and status text.
+**1. Top view.** The camera profile (`profiles/`) says how the camera sits: height, tilt, lens. With it the picture
+is turned into a view from above, where distances are real. All distances are in **camera heights**
+(1 = 3.2 cm on our car), so nothing depends on the size of the board.
 
-### 1. Crop
-Keep only the part of the frame below the horizon. The horizon row comes from the camera profile.
+**2. Board and floor.** The board has one color (pink or white). Everything that is not the board or its lines
+is floor, whatever the floor is (tiles, wood, carpet). The floor matters for safety: the car must never drive onto it.
 
-### 2. Undistort and bird's-eye view (BEV)
-Correct the lens distortion, then warp the road to a top-down view, using the camera profile.
-In the BEV image the car is at the bottom center, facing up, and distances are true to scale.
+**3. Dark lines.** The lines are strokes darker than the board around them. Long strokes are edge lines,
+short ones in a row are the dashes of the middle line.
 
-### 3. Markings mask (no fixed colors)
-- **Sample the road color** in a small patch just in front of the car.
-  The car normally starts on the road, so this patch is road. The sample is updated slowly over time.
-- **Mark every pixel whose color differs enough from the road.** The threshold is chosen automatically per frame.
-- Works the same for a dark road with light lines and a light road with dark lines.
+**4. The road by rules** (from 24 Dec., see decision R2):
+1. The edge lines come first.
+2. Each edge line is the **left** or the **right** edge, at every moment (from the car's side of it, the dashes
+   beside it, the floor beyond it, and what it was a moment ago).
+3. Look only 4-6 camera heights ahead. Further away, other parts of the track get in.
+4. Nothing counts left of the left edge or right of the right edge.
+5. The dashed middle line is between them, and it **leads** when it is seen.
+6. The yellow line never goes onto the floor, and turns at most 60 degrees from one dash to the next.
 
-### 4. Classify blobs by shape
-Find the connected blobs in the mask and sort them:
+Without dashes, the middle between the two edges is used; with one edge only, that edge moved half a road inward.
+The dashed line is remembered for 1 s when it goes out of view.
 
-| Blob | How we recognize it | Use |
-|---|---|---|
-| **Dash** | Short, compact, similar in size to the other dashes, lined up with them | Center line |
-| **Edge line** | Long and thin, running along the road direction | Backup, road width |
-| **Other** | Anything else: chevrons, crosswalks, seams, shadows, the start line | Ignored (the start line is reported separately) |
+## What comes out
+- The **yellow line**: the road's middle ahead of the car. The controller steers toward a point on it.
+- Where it came from (dashes, both edges, one edge, none), which the controller uses to slow down when unsure.
+- **Floor ahead**: how much floor is in front. The car turns away from it, and stops if it is right in front.
+- The car's own motion since the last frame, from how the dashes moved (speed without any sensor).
 
-Sizes are compared **with each other**, never with fixed numbers (D19).
+## The overlay
+The yellow line, and the commands as text (`Wheel 55%`, `Speed 14%`), drawn on the car's video and shown live on the
+web page. `--debug` adds the top view and more details.
 
-### 5. Center curve
-- Chain the dashes from the nearest to the farthest. Each next dash must lie roughly where the chain is heading,
-  and no more than 4 dash-lengths away (dashes and gaps have similar lengths on any track, so this rule is scale-free).
-- Use the previous frame's curve to prefer the right chain and avoid jumping to other markings.
-- Keep the chain only while it looks like real dashes: similar sizes and regular spacing.
-  Pieces of a broken hand-drawn edge line and other markings rarely keep that pattern.
-- Fit a gentle curve through the chain (at most a parabola along the curve), dropping a dash that sits far off it.
+## Camera calibration
+`py tools/calibrate.py video.mp4 --name my_car`: click points along the edge lines and the dashes on a straight road,
+and the tool finds the camera's tilt and lens, and saves a profile.
 
-### 5b. Every frame stands on its own
-- The line shown is always **this frame's** line. An old line is never shown again, because the car has moved since.
-- A line far from the previous frame's line (a "jump", usually to another part of the track in view)
-  is believed only after it persists for 3 frames. Until then the frame reports no line,
-  and the controller keeps its last steering for a moment (FR-7.2).
-- **What we tried and dropped:** blending with the previous frame, and showing the previous line while unsure.
-  Both left the yellow line floating beside the dashes when the car turned quickly. Blending could return once the
-  car's own motion is known and can be subtracted (after the simulator).
-
-### 6. Backup when dashes are missing
-
-> **Status: off by default** (`use_edges: false`). On the sample videos the backup line was wrong in
-> almost every frame where it was used: on the colorful mat the edge lines merge with the grass and curbs
-> next to them. Without dashes the controller now keeps its last steering for up to 0.5 s and then stops (FR-7.2).
-> A better backup (for example the boundary of the road surface itself) can be measured in the simulator later.
-
-- **Fewer than two dashes found:** use the middle between the two edge lines.
-- **Only one edge line found:** shift it toward the road by half the last measured road width.
-- **Sanity check:** a backup line that starts far from the car or curls back on itself is dropped.
-- **Nothing found:** report low confidence, and the controller slows down and stops (FR-7.2).
-
-### 6b. Odometry
-How far the car moved and turned since the last frame, from how the near dashes moved (decision D34).
-
-### 7. Output, per frame
-| Field | Meaning |
-|---|---|
-| Center curve | Points along the center line in BEV, from the car forward |
-| Visible length | How far ahead the center line is seen |
-| Road width | Distance between the edge lines, smoothed over time |
-| Confidence | 0 to 1 |
-| Source | Dashes, edge lines, or none |
-| Start line | Whether a checkered start line is in view (for lap counting, FR-8.2) |
-| Moved, turned | The car's motion since the last frame (odometry, D34) |
-
-## Camera profiles and calibration
-Each camera (car) has a **profile**: image size, horizon row, lens distortion and the BEV transform.
-
-**Calibration tool** (`tools/calibrate.py`), a few minutes per camera:
-1. Choose a frame where the road is straight.
-2. Click a few points along each edge line, and the centers of 4 or more consecutive dashes.
-3. Press F. The tool finds the tilt, roll and lens distortion that make the edge lines straight
-   and parallel and the dashes evenly spaced on the floor, and shows the bird's-eye view to check.
-
-**What one straight road cannot tell us** (found while building this):
-- **Field of view:** several combinations of field of view and lens distortion fit equally well.
-  It is set to a typical 100° for now. Once we have the car, a printed checkerboard measures it exactly
-  (`intrinsics_from_checkerboard`), and the tool then fits only the tilt and roll.
-- **Roll** is only weakly fixed (about ±1°), because a straight road gives a single vanishing point.
-
-Until we have our car, there is one provisional profile per sample video format:
-`profiles/white_848.yaml` and `profiles/mat_1920.yaml`.
-
-**Units without measurements:** all floor distances are in **camera heights**, the height of the camera
-above the floor. It is fixed for a car, so nothing depends on the track's size (D19).
-Measuring the camera height once in cm converts everything to cm.
-
-## Testing
-- **Unit tests** on synthetic images: a straight road, a curve, both color styles, look-alike markings.
-- **Real videos:** run on all sample FPV videos and inspect the overlay.
-- **Benchmark (later):** compare with hand-marked center points (FR-12.2).
+## What we tried before
+- **Picking the road color in front of the car and marking anything different** (for the course's sample videos).
+  It worked on the sample videos. On the real boards each board is known by its own color instead,
+  which is simpler, steadier under the lamps' glare, and faster.
+- **The corridor between the two nearest lines.** On the real board the lines swapped sides and made fake lanes,
+  and the car followed the wrong one. Replaced by the rules above.

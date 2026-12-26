@@ -6,7 +6,7 @@
     python tools/control_study.py recovery       starting off the line: does the car come back?
     python tools/control_study.py validate       the best candidates in the full simulator
 
-Results are written to runs/study/*.json and summarised in docs/control_study.md.
+Results are written to runs/study/*.json and summarised in docs/training_and_benchmark.md.
 """
 from __future__ import annotations
 

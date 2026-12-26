@@ -22,9 +22,33 @@ We "train" the car by tuning its settings (no neural network). There are two loo
 **What we learned:**
 - Training helped on the training tracks but not much on new tracks: the exits came from fast cars with a long video delay.
   Fix: the car measures its own speed from the camera and controls real speed, not percent.
-- We compared steering methods (pure pursuit, MPC, others). In the simulator MPC won
-  (1.09 clean laps per minute against 0.85, see [control_study.md](control_study.md)).
 - The real boards are the hard part: their U-turns are about as tight as the car's tightest turn.
+
+## Comparing steering methods (simulator)
+
+`py tools/control_study.py compare` tunes and compares the methods on tracks they never trained on and on the real boards.
+
+| Steering | The idea |
+|---|---|
+| Pure pursuit | aim at a point on the line ahead and drive the arc through it |
+| Stanley | correct the heading and the sideways offset at the front wheels |
+| State feedback | the line's curve plus corrections for offset and heading |
+| MPC | try many short steering plans in a model of the car, take the best one |
+
+Speed: either simple limits (slow down for what you see), or a speed profile (plan the speed along the line ahead,
+so the car can always brake in time).
+
+| Fast mode, 36 runs on unseen tracks | Runs without exit | Laps per minute |
+|---|---|---|
+| Pure pursuit + speed profile | **33/36** | 1.60 |
+| MPC + speed profile | 28/36 | **2.54** |
+| Pure pursuit + limits | 32/36 | 1.41 |
+| State feedback + limits | 26/36 | 1.23 |
+| Stanley + limits | 25/36 | 1.11 |
+
+After we added physics to the simulator, MPC with the speed profile won on the full simulator
+(1.09 clean laps per minute against 0.85), so it became the default there (`trained/control.yaml`).
+On the real car, pure pursuit turned out better (section 2).
 
 ## 2. On the real car
 

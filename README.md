@@ -89,8 +89,7 @@ py -m pytest -q
 - [docs/SRS.md](docs/SRS.md): the requirements
 - [docs/decisions.md](docs/decisions.md): the main decisions, the problems we hit and how we solved them
 - [docs/results.md](docs/results.md): results and conclusions
-- [docs/training_and_benchmark.md](docs/training_and_benchmark.md): how we tuned and measured the car
+- [docs/training_and_benchmark.md](docs/training_and_benchmark.md): how we tuned and measured the car, and steering methods compared
 - [docs/testing.md](docs/testing.md): how we test
 - [docs/simulation_review.md](docs/simulation_review.md), [docs/simulator_design.md](docs/simulator_design.md): the simulator
 - [docs/perception_design.md](docs/perception_design.md): how the road is found in the picture
-- [docs/control_study.md](docs/control_study.md): steering methods compared in the simulator

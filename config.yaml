@@ -77,7 +77,7 @@ control:                    # see racer/control/controller.py for what each one 
   lane_margin: 0.3          # extra distance kept from the edge lines
   turn_reserve: 0.85        # plan for at most this share of the car's tightest turn
   default_lane_width: 3.2   # until the lane width is measured (~10 cm)
-  # methods, chosen by the control study (docs/control_study.md, D40)
+  # methods, chosen by the control study (docs/training_and_benchmark.md, D40)
   steering: mpc             # pursuit | stanley | feedback | mpc
   speed_mode: profile       # limits | profile
   mpc_horizon: 1.0          # MPC: seconds of driving tried in the model
