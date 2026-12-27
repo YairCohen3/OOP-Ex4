@@ -131,7 +131,7 @@ trained/           tuned controller settings and our car's measured numbers
 profiles/          camera profiles
 tracks/            the real boards for the simulator, made from photos
 racer/
-  sources/         video in: the car (UDP), the simulator or a file
+  sources/         video in: the car's stream (UDP) or a recorded file
   perception/      finds the road: edge lines, dashes, center line
   control/         turns the road into Wheel % and Speed %
   car/             sends the commands to the car
