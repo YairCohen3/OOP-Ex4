@@ -33,7 +33,7 @@ The real car differed from the simulator (video delay, motor dead zone, battery)
 ## Final numbers
 | What | Result |
 |---|---|
-| Laps per minute | about 4.3 |
+| Laps per minute | about 4.3 (almost 5 on a board with smoother turns) |
 | Exits | 0 |
 | Decisions per second | about 22 |
 | Video delay | 0.30 s |

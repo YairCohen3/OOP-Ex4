@@ -66,7 +66,7 @@ the car's video over UDP only (if it fails, the program says so and does not dri
 | What | Result |
 |---|---|
 | One lap under 60 s, no exit | a lap takes about 14 s |
-| Most laps in 60 s, no exit | about 4.3 laps per minute, no exits |
+| Most laps in 60 s, no exit | about 4.3 laps per minute (almost 5 on a board with smoother turns), no exits |
 | Videos and CSV saved, one row per frame | yes ([races/](../races/)) |
 | Stop, Space, Finish stop the car | yes, by hand; lost video and lost page in the unit tests |
 | NFR-1, NFR-2 | about 22 decisions per second, about 38 ms per frame |

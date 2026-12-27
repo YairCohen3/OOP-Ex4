@@ -1,7 +1,9 @@
 # Results and conclusions
 
 ## Result
-- **Pink board, clockwise: about 4.3 laps per minute** (laps of about 14 s), no exits. Recorded in [races/](../races/).
+- **Pink board with U-turns: about 4.3 laps per minute** (laps of about 14 s), no exits.
+- **Pink board with smoother turns: almost 5 laps per minute** (laps of about 12 s), no exits.
+- Both recorded in [races/](../races/).
 - The pass bar (one lap under a minute, no exit) is passed easily.
 
 ## Progress
