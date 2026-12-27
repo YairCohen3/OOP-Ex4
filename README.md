@@ -33,7 +33,7 @@ A full minute on the pink board: **5 full laps and almost half of the sixth**, w
 - **Left:** what the car sees. Red is the road edge, yellow is the center line.
 - **Right:** the same run from above, with the lap count and the timer on top.
 
-<!-- best run video: drag "The Amazing Race - best run.mp4" here in the GitHub editor -->
+https://github.com/user-attachments/assets/75254310-9339-4468-9a3b-3165d393329d
 
 ---
 
