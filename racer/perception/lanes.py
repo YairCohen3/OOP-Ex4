@@ -129,8 +129,16 @@ class Lanes:
         self.no_floor_mid = bool(p.get("lane_no_floor_mid", False))   # rule 6: the middle never on the floor
         self.dash_turn = float(p.get("lane_dash_turn", 0.0))          # the dashed line turns at most this much from dash to dash
         self.dashes_first = bool(p.get("lane_dashes_first", False))  # the dashed line leads, the edges only without it
+        # dashes this near the dashed line of a moment ago are kept even if an edge says no: in a tight turn the
+        # outer edge's side test fails and the dashes were thrown away (27 Dec., white board). 0 = off
+        self.dash_trust = float(p.get("lane_dash_trust", 0.0))
+        # follow the dashed line from dash to dash, starting at a dash the edges agree with: round a tight
+        # U-turn the next dashes are farther from the outer edge than half a road allows (27 Dec., white board)
+        self.dash_chain = bool(p.get("lane_dash_chain", False))
         self.dash_min_len = float(p.get("lane_dash_min_len", 1.0))   # ...when at least this long
         self.prev_mid = None
+        self.last_dash = None                                 # the dashed line last seen (moved with the car)...
+        self.dash_age = 99                                    # ...this many frames ago
         self.left = None                                      # the edges a moment ago (moved with the car)
         self.right = None
         self.age = [99, 99]
@@ -215,6 +223,9 @@ class Lanes:
             self.age[k] += 1
         if self.prev_mid is not None and motion is not None:
             self.prev_mid = move_points(self.prev_mid, motion[0], motion[1], 0.0)
+        if self.last_dash is not None and motion is not None:
+            self.last_dash = move_points(self.last_dash, motion[0], motion[1], 0.0)
+        self.dash_age += 1
         D = np.array([[d.cx, d.cy] for d in dashes], float) if dashes else np.zeros((0, 2))
         D_in = D[np.hypot(D[:, 0], D[:, 1]) <= self.reach] if len(D) else D
         cands = []
@@ -287,6 +298,10 @@ class Lanes:
             if R is not None:
                 sd, dd = _side(R["c"], R["t"], D_in)
                 keep &= (sd < 0) & (dd < 2 * self.half + 0.5)
+        tref_ = self.last_dash if (self.last_dash is not None and self.dash_age <= 25) else None
+        if self.dash_trust > 0 and len(D_in) and tref_ is not None and len(tref_) >= 2:
+            dprev = np.min(np.linalg.norm(D_in[:, None, :] - tref_[None, :, :], axis=2), axis=1)
+            keep |= dprev < self.dash_trust
         kept_idx = np.nonzero(keep)[0] if len(D_in) else np.zeros(0, int)
         # the road's middle
         center, source = None, "lanes: none"
@@ -295,7 +310,27 @@ class Lanes:
             mids.append(L["c"] + self.half * L["n"])
         if R is not None:
             mids.append(R["c"] - self.half * R["n"])
-        if self.dashes_first and len(kept_idx) >= 2:
+        if self.dashes_first and self.dash_chain and len(kept_idx) >= 1:
+            ok_ = np.zeros(len(D_in), bool)
+            ok_[kept_idx] = True
+            # near the dashed line as last seen (up to about a second ago), not a middle made from one edge;
+            # following it, the line may go off to the side (a tight turn), else it starts near the car
+            recent_ = self.last_dash is not None and self.dash_age <= 25
+            if not recent_:
+                ok_ &= np.abs(D_in[:, 0]) <= self.dash_side
+            ref_ = self.last_dash if recent_ else self.prev_mid
+            if ref_ is not None and len(ref_) >= 2:
+                dprev_ = np.min(np.linalg.norm(D_in[:, None, :] - ref_[None, :, :], axis=2), axis=1)
+                ok_ &= dprev_ < self.dash_follow
+            if ok_.any():
+                c_ = np.nonzero(ok_)[0]
+                start_ = c_[int(np.argmin(np.hypot(D_in[c_, 0], D_in[c_, 1])))]
+                dc_ = _chain(D_in, start_, self.dash_turn)
+                if len(dc_) >= 2 and float(np.sum(np.hypot(*np.diff(dc_, axis=0).T))) >= self.dash_min_len:
+                    center, source = dc_, "lanes: dashes"
+                    taken = [int(np.argmin(np.hypot(*(D_in - q).T))) for q in dc_]
+                    kept_idx = np.array(sorted(set(taken)), int)
+        if center is None and self.dashes_first and len(kept_idx) >= 2:
             # 25 Dec. 13:00, Yair: keep to the dashed line. Halfway between the edges came out 0.3-0.7 right of
             # the dashes on the straight before the first bend; the car kept right of the dashed line, turned
             # a little right, then - the dashes now seen on its left - steered sharply left just before the bend
@@ -363,6 +398,8 @@ class Lanes:
             if len(center) < 2:
                 center, source = None, "lanes: none"
         self.prev_mid = None if center is None else np.asarray(center, float)
+        if source == "lanes: dashes" and center is not None:
+            self.last_dash, self.dash_age = np.asarray(center, float), 0
         if L is not None:
             self.left, self.age[0] = L["c"], 0
         elif self.age[0] > 5:
