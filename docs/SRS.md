@@ -45,7 +45,7 @@ the car's video over UDP only (if it fails, the program says so and does not dri
 | FR-6 | Save every run: the original video, the overlay video, and a CSV with one row per frame (`time, frame, wheel, speed`) |
 | FR-7 | Safety: Speed 0 until Go. The car stops when (FR-7.2): no video for 0.5 s, no line for 0.7 s, floor right in front, the web page stops answering, Stop, or the program closes |
 | FR-8 | Count laps: exactly in the simulator; from a video filmed from above on the real car |
-| FR-9 | A web page: board, time limit, self-driving or manual, Connect, Go, Stop, Finish; live overlay video, timer, Wheel and Speed |
+| FR-9 | A web page: board, time limit, self-driving or manual, Connect, Go, Stop, Finish; live overlay video, timer, Wheel and Speed; works on the laptop and on a phone on the same WiFi |
 | FR-10 | Simulator: random tracks and the real boards; our camera and car; video delay, lost frames, noise; counts laps and exits |
 | FR-11 | Training: search the best controller settings in the simulator; same seed, same result (FR-11.4) |
 | FR-12 | Benchmark: 20 unseen simulator tracks (FR-12.1); on the real car, laps per minute in 1-minute runs; results saved to files (FR-12.3) |

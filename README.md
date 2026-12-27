@@ -17,6 +17,14 @@ The goal: as many laps as possible in one minute, without leaving the track.
 
 https://github.com/user-attachments/assets/d2e4101b-68af-4ee4-8b11-3ad700bc9d82
 
+## 🎯 The problem
+
+Given only the video from the car's roof camera, drive the car around the track **with no human in the loop**:
+as many laps as possible in one minute, without leaving the lane.
+
+- **In scope:** one car, the pink and the white boards, a laptop that does all the driving, a web page to start and stop (also on a phone), and a simulator to test without the car.
+- **Out of scope:** obstacles, other cars, reverse.
+
 ## 💡 How it works
 
 | 📷 See | 🧠 Think | 🕹️ Drive |
@@ -56,6 +64,7 @@ https://github.com/user-attachments/assets/75254310-9339-4468-9a3b-3165d393329d
 1. Put the car on the board, on a straight, in the middle of the road, facing **clockwise** (seen from above).
 2. Turn the car on and connect the laptop to the **car's WiFi**.
 3. Double-click `run_web.cmd`. The page opens in the browser.
+   📱 To use a phone instead: connect it to the car's WiFi too and open the phone address shown in the black window (like `http://192.168.4.3:8000`).
 4. Choose the settings:
 
 | Setting | Options |

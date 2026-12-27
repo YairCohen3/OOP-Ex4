@@ -223,17 +223,31 @@ def make_app(cfg: dict, board: str | None = None, dry_run: bool = False, video: 
     return app, hub
 
 
+def _lan_ip():
+    """The laptop's address on the WiFi, so a phone can open the page (None if not found)."""
+    import socket
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))      # sends nothing, only picks the network card
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
 def serve(cfg: dict, board=None, port: int = 8000, dry_run: bool = False, video=None, open_browser: bool = True):
     import logging
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     app, hub = make_app(cfg, board, dry_run, video)
     print(f"\n  Amazing Race is running: http://localhost:{port}")
+    ip = _lan_ip()
+    if ip:
+        print(f"  On a phone (on the same WiFi): http://{ip}:{port}")
     print("  Keep this window open while driving. Closing it (or Ctrl+C) stops the car.\n")
     if open_browser:
         import webbrowser
         threading.Timer(1.0, lambda: webbrowser.open(f"http://localhost:{port}")).start()
     try:
-        app.run(host="127.0.0.1", port=port, threaded=True, use_reloader=False)
+        app.run(host="0.0.0.0", port=port, threaded=True, use_reloader=False)   # 0.0.0.0: a phone can open it too
     finally:
         hub.push_key("q")      # stop the car if it is connected
         time.sleep(0.3)
