@@ -68,7 +68,7 @@ def _even(c, step=0.2):
     return np.stack([np.interp(t, s, c[:, 0]), np.interp(t, s, c[:, 1])], axis=1)
 
 
-def _chain(P, start=None, max_turn=0.0):
+def _chain(P, start=None, max_turn=0.0, init_dir=None):
     """Dashes in order along the line: from the one nearest the car (or `start`), each time the nearest not yet taken.
     max_turn > 0 (degrees): the next dash may not turn the line more than this (a dashed line bends smoothly)."""
     P = np.asarray(P, float)
@@ -78,9 +78,10 @@ def _chain(P, start=None, max_turn=0.0):
     left.remove(k)
     while left:
         d = np.array([np.linalg.norm(P[j] - P[out[-1]]) for j in left])
-        if max_turn > 0 and len(out) >= 2:
-            # 25 Dec. 13:16, Yair: the yellow line went on to a dash back off to the side - another stretch
-            u_ = P[out[-1]] - P[out[-2]]
+        if max_turn > 0 and (len(out) >= 2 or init_dir is not None):
+            # 25 Dec. 13:16, Yair: the yellow line went on to a dash back off to the side - another stretch.
+            # The first step too, when the line's way is known (27 Dec.: a step straight across the road)
+            u_ = P[out[-1]] - P[out[-2]] if len(out) >= 2 else np.asarray(init_dir, float)
             v_ = np.array([P[j] - P[out[-1]] for j in left])
             cos_ = (v_ @ u_) / np.maximum(np.linalg.norm(v_, axis=1) * np.linalg.norm(u_), 1e-9)
             d = np.where(cos_ >= np.cos(np.radians(max_turn)), d, np.inf)
@@ -138,6 +139,10 @@ class Lanes:
         # the dashes gone for a moment (one dash only, blur, the near dash too close to see): keep the dashed line
         # as last seen, moved with the car, for this many frames - not a jump to a middle made from one edge
         self.dash_hold = int(p.get("lane_dash_hold", 0))
+        # a dash of the middle line is about half a road from each edge: one this near an edge line (as a share of
+        # half a road) is a mark beside the line, not a dash (27 Dec., white board: such a mark and a real dash made a
+        # "line" across the road, and the car turned hard left on a straight). 0 = off
+        self.dash_edge_gap = float(p.get("lane_dash_edge_gap", 0.0))
         self.dash_min_len = float(p.get("lane_dash_min_len", 1.0))   # ...when at least this long
         self.prev_mid = None
         self.last_dash = None                                 # the dashed line last seen (moved with the car)...
@@ -301,10 +306,21 @@ class Lanes:
             if R is not None:
                 sd, dd = _side(R["c"], R["t"], D_in)
                 keep &= (sd < 0) & (dd < 2 * self.half + 0.5)
+        if self.dash_edge_gap > 0 and len(D_in):
+            for E_ in (L, R):
+                if E_ is not None:
+                    _, dd_ = _side(E_["c"], E_["t"], D_in)
+                    keep &= dd_ >= self.dash_edge_gap * self.half
         tref_ = self.last_dash if (self.last_dash is not None and self.dash_age <= 25) else None
         if self.dash_trust > 0 and len(D_in) and tref_ is not None and len(tref_) >= 2:
             dprev = np.min(np.linalg.norm(D_in[:, None, :] - tref_[None, :, :], axis=2), axis=1)
-            keep |= dprev < self.dash_trust
+            near_edge_ = np.zeros(len(D_in), bool)
+            if self.dash_edge_gap > 0:
+                for E_ in (L, R):
+                    if E_ is not None:
+                        _, dd_ = _side(E_["c"], E_["t"], D_in)
+                        near_edge_ |= dd_ < self.dash_edge_gap * self.half
+            keep |= (dprev < self.dash_trust) & ~near_edge_
         kept_idx = np.nonzero(keep)[0] if len(D_in) else np.zeros(0, int)
         # the road's middle
         center, source = None, "lanes: none"
@@ -313,6 +329,7 @@ class Lanes:
             mids.append(L["c"] + self.half * L["n"])
         if R is not None:
             mids.append(R["c"] - self.half * R["n"])
+        chain_said_no = False
         if self.dashes_first and self.dash_chain and len(kept_idx) >= 1:
             ok_ = np.zeros(len(D_in), bool)
             ok_[kept_idx] = True
@@ -328,12 +345,30 @@ class Lanes:
             if ok_.any():
                 c_ = np.nonzero(ok_)[0]
                 start_ = c_[int(np.argmin(np.hypot(D_in[c_, 0], D_in[c_, 1])))]
-                dc_ = _chain(D_in, start_, self.dash_turn)
+                dir_ = None
+                if recent_ and len(self.last_dash) >= 2:
+                    # the way the dashed line ran a moment ago, where it is nearest to the first dash
+                    j_ = int(np.argmin(np.hypot(*(self.last_dash - D_in[start_]).T)))
+                    j_ = min(j_, len(self.last_dash) - 2)
+                    dir_ = self.last_dash[j_ + 1] - self.last_dash[j_]
+                dc_ = _chain(D_in, start_, self.dash_turn, init_dir=dir_)
+                if recent_ and len(self.last_dash) >= 2 and len(dc_) >= 2:
+                    # the dashed line goes on smoothly from where it was a moment ago: stop at the first dash
+                    # far off that line (it ran on straight 2 beyond its far end) - a mark, not the next dash
+                    ld_ = self.last_dash
+                    u_ = ld_[-1] - ld_[-2]
+                    u_ = u_ / max(np.linalg.norm(u_), 1e-6)
+                    ext_ = np.vstack([ld_, ld_[-1] + np.outer(np.arange(0.25, 2.01, 0.25), u_)])
+                    off_ = np.min(np.linalg.norm(dc_[:, None, :] - ext_[None, :, :], axis=2), axis=1)
+                    bad_ = np.nonzero(off_ > max(self.dash_follow, 1.0))[0]
+                    if len(bad_):
+                        dc_ = dc_[: bad_[0]]
+                        chain_said_no = len(dc_) < 2
                 if len(dc_) >= 2 and float(np.sum(np.hypot(*np.diff(dc_, axis=0).T))) >= self.dash_min_len:
                     center, source = dc_, "lanes: dashes"
                     taken = [int(np.argmin(np.hypot(*(D_in - q).T))) for q in dc_]
                     kept_idx = np.array(sorted(set(taken)), int)
-        if center is None and self.dashes_first and len(kept_idx) >= 2:
+        if center is None and self.dashes_first and len(kept_idx) >= 2 and not chain_said_no:
             # 25 Dec. 13:00, Yair: keep to the dashed line. Halfway between the edges came out 0.3-0.7 right of
             # the dashes on the straight before the first bend; the car kept right of the dashed line, turned
             # a little right, then - the dashes now seen on its left - steered sharply left just before the bend
@@ -352,7 +387,7 @@ class Lanes:
             d = np.linalg.norm(a[:, None, :] - b[None, :, :], axis=2)
             center = 0.5 * (a + b[np.argmin(d, axis=1)])
             source = "lanes: both edges"
-        elif len(kept_idx) >= 2:
+        elif len(kept_idx) >= 2 and not chain_said_no:
             center = self._dash_line(D_in[kept_idx])
             if center is not None and self.smooth_dashes and len(center) >= 3:
                 from .centerline import smooth_curve

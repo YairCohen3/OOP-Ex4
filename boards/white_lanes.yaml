@@ -6,3 +6,4 @@ perception:
   lane_dash_chain: true   # follow the dashed line dash to dash round the tight turns
   lane_dash_trust: 1.5    # dashes near the dashed line just seen are kept even if an edge says no
   lane_dash_hold: 8       # dashes gone for a moment: keep the dashed line just seen (no jump to the edge's middle)
+  lane_dash_edge_gap: 0.5 # a 'dash' right beside an edge line is a mark, not the middle line
