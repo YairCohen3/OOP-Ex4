@@ -1,3 +1,5 @@
 # White board, race settings: how the white board looks (white.yaml) + the driving settings (race.yaml).
 # Direction: clockwise
 base: [white, race]
+perception:
+  dash_floor_gap: 0.5     # the white board's margins are narrow: dashes may be nearer the floor than on the pink board

@@ -6,5 +6,6 @@ perception:
   board:
     kind: color
     color: white
+    l_drop: 48          # shaded parts of the board are still board (27 Dec.: the inside of a turn was taken for floor)
     line_dark: 40
     fill: 0.45
