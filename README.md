@@ -8,10 +8,10 @@ The goal: as many laps as possible in one minute, without leaving the track.
 
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![OpenCV](https://img.shields.io/badge/OpenCV-vision-5C3EE8?logo=opencv&logoColor=white)
-![Best run](https://img.shields.io/badge/best%20run-5.4%20laps%20%2F%20min-F5C518)
-![Exits](https://img.shields.io/badge/exits-0-2EA043)
+![Best run](https://img.shields.io/badge/best_run-5.4_laps_per_minute-yellow)
+![Exits](https://img.shields.io/badge/exits-none-brightgreen)
 
-**[Best run](#best-run)** · **[Install](#install)** · **[Run with the car](#run-car)** · **[Run in the simulator](#run-sim)** · **[Files](#files)**
+[Best run](#best-run) &nbsp;|&nbsp; [Install](#install) &nbsp;|&nbsp; [Run with the car](#run-car) &nbsp;|&nbsp; [Run in the simulator](#run-sim) &nbsp;|&nbsp; [Files](#files)
 
 </div>
 
