@@ -1,14 +1,24 @@
 # 🏎️ The Amazing Race: a self-driving FPV RC car
 
 A small WiFi RC car with a camera on its roof drives around a track **by itself**.
-The laptop gets the car's video, finds the road, and sends steering and speed back to the car.
 The goal: as many laps as possible in one minute without leaving the track.
 
-> **Result:** about **5.4 laps per minute** on the pink board, with no exits.
+**How it works:** 📷 the car sends its video → 💻 the laptop finds the road → 🕹️ the laptop sends steering and speed back.
+
+> 🏆 **Result:** about **5.4 laps per minute** on the pink board, with no exits.
+
+https://github.com/user-attachments/assets/d2e4101b-68af-4ee4-8b11-3ad700bc9d82
 
 ---
 
-https://github.com/user-attachments/assets/d2e4101b-68af-4ee4-8b11-3ad700bc9d82
+## 🏁 Our best run
+
+A full minute on the pink board.
+**Left:** what the car sees. Red is the road edge, yellow is the center line. **Right:** the same run from above.
+
+<!-- best run video: drag "The Amazing Race - best run.mp4" here in the GitHub editor -->
+
+---
 
 ## ⚙️ Install
 *Windows, once.*
