@@ -1,0 +1,3 @@
+# White board, race settings: how the white board looks (white.yaml) + the driving settings (race.yaml).
+# Direction: clockwise
+base: [white, race]

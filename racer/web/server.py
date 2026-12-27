@@ -30,7 +30,7 @@ BOARDS_DIR = Path(__file__).resolve().parents[2] / "boards"
 
 # The boards on the page (id -> name shown) and the settings file in boards/ each one drives with
 BOARDS = {"white": "White board", "pink": "Pink board"}
-SETTINGS = {"white": "white", "pink": "pink_lanes"}
+SETTINGS = {"white": "white_lanes", "pink": "pink_lanes"}
 
 
 def board_direction(name: str) -> str:
