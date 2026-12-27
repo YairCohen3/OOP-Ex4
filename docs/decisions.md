@@ -6,19 +6,19 @@ Our main decisions, the problems we hit, and how we solved them.
 
 | ID | Decision | Why |
 |---|---|---|
-| D2 | Simulator first, real car at the end | we did not have the car yet |
-| D6 | No colors or sizes written into the code | the race board was unknown |
-| D7 | Build our own simulator | no existing one looks like our boards ([review](simulation_review.md)) |
-| D8 | Classic computer vision + a controller, no neural network | simple, fast on a laptop, easy to tune |
-| D9 | Drive on the dashed middle line | the safest place on the road |
-| D11 | A web page as the user interface | no app to install, works in any browser |
-| D19 | Distances in camera heights | the same code works for any board size |
-| D30 | Training = automatic search of the controller settings | score: laps per minute, minus 100 per exit |
-| D37 | The real boards in the simulator, from photos, at true size | test on the real track before we have the car |
-| D39 | Steer from where the car will be after the video delay | the video arrives late |
-| D41 | A car with physics: motor dead zone, tyres, battery, a WiFi link that delays and drops frames | the simple car model was too easy |
-| D44 | Commands to the car exactly as in the course's starting point | it is known to work |
-| D54 | Safety first: driving off the board ends the run | the car falls off the board |
+| D1 | Simulator first, real car at the end | we did not have the car yet |
+| D2 | No colors or sizes written into the code | the race board was unknown |
+| D3 | Build our own simulator | no existing one looks like our boards ([review](simulation_review.md)) |
+| D4 | Classic computer vision + a controller, no neural network | simple, fast on a laptop, easy to tune |
+| D5 | Drive on the dashed middle line | the safest place on the road |
+| D6 | A web page as the user interface | no app to install, works in any browser |
+| D7 | Distances in camera heights | the same code works for any board size |
+| D8 | Training = automatic search of the controller settings | score: laps per minute, minus 100 per exit |
+| D9 | The real boards in the simulator, from photos, at true size | test on the real track before we have the car |
+| D10 | Steer from where the car will be after the video delay | the video arrives late |
+| D11 | A car with physics: motor dead zone, tyres, battery, a WiFi link that delays and drops frames | the simple car model was too easy |
+| D12 | Commands to the car exactly as in the course's starting point | it is known to work |
+| D13 | Safety first: driving off the board ends the run | the car falls off the board |
 
 ## Real car stage (15-26 Dec)
 
