@@ -1,25 +1,43 @@
-# 🏎️ The Amazing Race: a self-driving FPV RC car
+<div align="center">
 
-A small WiFi RC car with a camera on its roof drives around a track **by itself**.
-The goal: as many laps as possible in one minute without leaving the track.
+# 🏎️ The Amazing Race
+### A self-driving FPV RC car
 
-**How it works:** 📷 the car sends its video → 💻 the laptop finds the road → 🕹️ the laptop sends steering and speed back.
+A small WiFi RC car with a camera on its roof drives around a track **by itself**.<br>
+The goal: as many laps as possible in one minute, without leaving the track.
 
-> 🏆 **Result:** about **5.4 laps per minute** on the pink board, with no exits.
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![OpenCV](https://img.shields.io/badge/OpenCV-vision-5C3EE8?logo=opencv&logoColor=white)
+![Best run](https://img.shields.io/badge/best%20run-5.4%20laps%20%2F%20min-F5C518)
+![Exits](https://img.shields.io/badge/exits-0-2EA043)
+
+**[Best run](#best-run)** · **[Install](#install)** · **[Run with the car](#run-car)** · **[Run in the simulator](#run-sim)** · **[Files](#files)**
+
+</div>
 
 https://github.com/user-attachments/assets/d2e4101b-68af-4ee4-8b11-3ad700bc9d82
 
+## 💡 How it works
+
+| 📷 See | 🧠 Think | 🕹️ Drive |
+|---|---|---|
+| The car sends its camera video to the laptop over WiFi. | The laptop finds the road edges and the dashed center line, and picks a path. | It sends steering and speed back to the car, about 20 times a second. |
+
 ---
 
+<a id="best-run"></a>
 ## 🏁 Our best run
 
-A full minute on the pink board.
-**Left:** what the car sees. Red is the road edge, yellow is the center line. **Right:** the same run from above.
+A full minute on the pink board: **5 full laps and almost half of the sixth**, with no exits.
+
+- **Left:** what the car sees. Red is the road edge, yellow is the center line.
+- **Right:** the same run from above, with the lap count and the timer on top.
 
 <!-- best run video: drag "The Amazing Race - best run.mp4" here in the GitHub editor -->
 
 ---
 
+<a id="install"></a>
 ## ⚙️ Install
 *Windows, once.*
 
@@ -32,6 +50,7 @@ A full minute on the pink board.
 
 ---
 
+<a id="run-car"></a>
 ## 🚗 Run with the car
 
 1. Put the car on the board, on a straight, in the middle of the road, facing **clockwise** (seen from above).
@@ -54,10 +73,11 @@ A full minute on the pink board.
 | **Stop** | `Space` | stop the car |
 | **Finish** | `Q` | end the run |
 
-Each run is saved in `runs/`: the car's video, the video with the overlay, and a CSV of the commands.
+> 💾 Each run is saved in `runs/`: the car's video, the video with the overlay, and a CSV of the commands.
 
 ---
 
+<a id="run-sim"></a>
 ## 🖥️ Run in the simulator
 *No car needed.*
 
@@ -72,10 +92,11 @@ A window opens and the simulated car drives a random track for one minute. `Q` c
 | `py run.py sim --seed 5` | another random track |
 | `py run.py sim --debug` | also show the view from above |
 
-At the end it prints the laps and exits, and saves the run in `runs/`.
+> 💾 At the end it prints the laps, closes, and saves the run in `runs/`.
 
 ---
 
+<a id="files"></a>
 ## 📁 Files
 
 | | File | What's inside |

@@ -1,6 +1,6 @@
 # Race
 
-Our best race: **2026-12-27, pink board, clockwise, 1 minute, about 5.4 laps** (laps of 10.2-11.5 s), no exits.
+Our best race: **2026-12-27, pink board, clockwise, 1 minute, about 5.4 laps** (laps of 10.9-11.4 s), no exits.
 The car stopped when the time was up.
 
 In git (small files):
