@@ -68,7 +68,7 @@ At the end it prints the laps and exits, and saves the run in `runs/`.
 
 | | File | What's inside |
 |---|---|---|
-| 🏁 | [races/](races/) | our best race, fully recorded |
+| 🏁 | [races/](races/) | two full races, fully recorded |
 | 📋 | [SRS](docs/SRS.md) | requirements |
 | 🧭 | [Design and decisions](docs/decisions.md) | how the car sees the road, main decisions, problems and how we solved them |
 | 📊 | [Results](docs/results.md) | results and conclusions |
