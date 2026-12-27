@@ -4,7 +4,7 @@ A small WiFi RC car with a camera on its roof drives around a track **by itself*
 The laptop gets the car's video, finds the road, and sends steering and speed back to the car.
 The goal: as many laps as possible in one minute without leaving the track.
 
-> **Result:** about **4.3 laps per minute** on the pink board with U-turns, and **almost 5** on a pink board with smoother turns, with no exits.
+> **Result:** about **4.3 laps per minute** on the pink board with U-turns, and **about 5.4** on a pink board with smoother turns, with no exits.
 
 ---
 

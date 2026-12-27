@@ -1,4 +1,4 @@
-{"t": 258.43, "time": 1798372560.6605659, "kind": "run folder", "text": "runs\\20261227_135600_car_auto"}
-{"t": 263.97, "time": 1798372566.2010953, "kind": "go", "text": ""}
-{"t": 323.57, "time": 1798372625.7999294, "kind": "stop", "text": "the board's border is ahead"}
-{"t": 335.17, "time": 1798372637.3952394, "kind": "end", "text": "Finished"}
+{"t": 11.81, "time": 1798374602.9754531, "kind": "run folder", "text": "runs\\20261227_143002_car_auto"}
+{"t": 17.02, "time": 1798374608.1887527, "kind": "go", "text": ""}
+{"t": 77.08, "time": 1798374668.2461429, "kind": "end", "text": "time up"}
+{"t": 77.6, "time": 1798374668.7729414, "kind": "end", "text": "Time limit reached"}

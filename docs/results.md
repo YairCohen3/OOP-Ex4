@@ -2,7 +2,8 @@
 
 ## Result
 - **Pink board with U-turns: about 4.3 laps per minute** (laps of about 14 s), no exits.
-- **Pink board with smoother turns: almost 5 laps per minute** (laps of about 12 s), no exits.
+- **Pink board with smoother turns: about 5.4 laps per minute** (laps of about 11 s), no exits.
+- **White board:** a full minute with no exits (no top-down video, so no lap count).
 - Both recorded in [races/](../races/).
 - The pass bar (one lap under a minute, no exit) is passed easily.
 
