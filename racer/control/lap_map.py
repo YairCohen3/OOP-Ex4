@@ -1,6 +1,6 @@
-"""The mapping lap (D72): lap 1 maps the road, from lap 2 the car drives a line worked out on the map.
+"""The mapping lap: lap 1 maps the road, from lap 2 the car drives a line worked out on the map.
 
-The camera sees too little of a U-turn to take it well (D71): when the second half of the turn comes
+The camera sees too little of a U-turn to take it well: when the second half of the turn comes
 into view it is too late to have come in wide. So the first lap is driven as before (the corridor,
 slowly), and meanwhile the road's middle is put together into a map; once the car is back where it
 started, the map is closed into a loop and the corner-hugging line is worked out on all of it at
@@ -239,7 +239,7 @@ class Mapper:
 
 
 class LapController:
-    """Lap 1 with the usual controller (mapping), then the race line from the map (D72)."""
+    """Lap 1 with the usual controller (mapping), then the race line from the map."""
 
     def __init__(self, p: ControlParams):
         self.p = p

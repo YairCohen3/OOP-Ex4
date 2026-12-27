@@ -45,13 +45,13 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
                 cv2.circle(out, (int(x), int(y)), thick + 1, YELLOW, -1, cv2.LINE_AA)
     if view is not None and view.center is not None and len(view.center) >= 2 and \
             view.source in ("dashes", "memory") and len(view.center) - view.n_seen >= 2:
-        # remembered line (D39): seen in earlier frames, out of sight now - thin orange
+        # remembered line: seen in earlier frames, out of sight now - thin orange
         rest = view.center[max(view.n_seen - 1, 0):]
         img_pts = _to_image(cam, rest, out.shape)
         if img_pts is not None and len(img_pts) >= 2:
             cv2.polylines(out, [img_pts.astype(np.int32)], False, ORANGE, max(1, thick - 1), cv2.LINE_AA)
     if view is not None and view.source == "outer edge" and view.center is not None and len(view.center) >= 2:
-        # center line taken from the outer edge in a tight turn (D47): cyan, thin
+        # center line taken from the outer edge in a tight turn: cyan, thin
         img_pts = _to_image(cam, view.center[view.center[:, 1] > 0.5] if (view.center[:, 1] > 0.5).sum() >= 2
                             else view.center, out.shape)
         if img_pts is not None and len(img_pts) >= 2:
@@ -69,7 +69,7 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
         if img_pts is not None:
             for x, y in img_pts:
                 cv2.circle(out, (int(x), int(y)), max(1, thick // 2), (170, 170, 170), -1, cv2.LINE_AA)
-    # the corridor (D67): its walls - the edge lines the car keeps away from - in red, its middle in yellow
+    # the corridor: its walls - the edge lines the car keeps away from - in red, its middle in yellow
     if view is not None and getattr(view, "walls", None):
         inf = getattr(view, "inferred", [])
         guesses = [w for side, w in (("left", view.left_wall), ("right", view.right_wall)) if side in inf and w is not None]
@@ -185,7 +185,7 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
 
     if debug and cmd is not None:
         path = getattr(cmd, "path", None)
-        if path is not None and len(path) >= 2:          # the planned path in the lane (D38)
+        if path is not None and len(path) >= 2:          # the planned path in the lane
             pp = _to_image(cam, path[path[:, 1] > 0.5], out.shape) if (path[:, 1] > 0.5).sum() >= 2 else None
             if pp is not None and len(pp) >= 2:
                 cv2.polylines(out, [pp.astype(np.int32)], False, GREEN, 1, cv2.LINE_AA)
@@ -209,7 +209,7 @@ def draw_overlay(frame: np.ndarray, cam: CameraModel, view, cmd, debug: bool = F
             if getattr(cmd, "speed_measured", None) is not None:
                 status += f"  speed {cmd.speed_measured:.1f}/{cmd.speed_target:.1f}"
         fl = getattr(view, "floor", None)
-        if fl is not None and fl[0] > 0.05:                  # the floor beyond the board, ahead (D54)
+        if fl is not None and fl[0] > 0.05:                  # the floor beyond the board, ahead
             status += f"  FLOOR {fl[0]:.2f}"
         _text(out, status, (int(10 * scale), int(25 * scale)), 0.55 * scale, WHITE, 1)
         if extra:

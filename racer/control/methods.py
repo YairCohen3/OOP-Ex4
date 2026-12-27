@@ -1,4 +1,4 @@
-"""Steering and speed methods compared in the control study (decision D40).
+"""Steering and speed methods compared in the control study ().
 
 All work on the line ahead in the camera's floor coordinates (camera heights; X right,
 Y forward), already moved to where the car will be when the command acts (latency), and
@@ -18,7 +18,7 @@ Steering
             well it is aligned, and take the first step of the best plan. Repeated every frame.
 
 Speed
-- limits:   the smallest of max speed, a visibility limit and a turn limit (D34).
+- limits:   the smallest of max speed, a visibility limit and a turn limit.
 - profile:  a speed profile along the line ahead: in every point the speed of the turn limit
             sqrt(lat_accel / curvature), a crawl where the line bends more than the car can,
             and, past the end of what is seen, as slow as the car's own tightest turn allows
@@ -157,7 +157,7 @@ class SamplingMPC:
             j = np.argmin(d2, axis=1)
             dist = np.sqrt(d2[np.arange(len(j)), j])
             if track:
-                # keep up with the line (D64): the point of the line the car should have reached by
+                # keep up with the line: the point of the line the car should have reached by
                 # now, not the nearest one - so cutting across a turn, or loitering before it, does
                 # not look as good as driving round it (the nearest point made the long plans cut)
                 ref = line[min(j0 + int(round(v * dt * (i + 1) / 0.25)), len(line) - 1)]
@@ -165,7 +165,7 @@ class SamplingMPC:
                 cost += getattr(p, "mpc_track_w", 1.0) * dref ** 2
             # near the line is good, but inside the lane it is a soft wish (mpc_center): with a slow
             # steering and a late picture, swinging back to the line just before a turn takes the car
-            # out on the outside of it (D64); leaving the lane is what really costs
+            # out on the outside of it; leaving the lane is what really costs
             cost += getattr(p, "mpc_center", 1.0) * dist ** 2 + 50.0 * np.maximum(dist - lane_free, 0.0) ** 2
         # end: heading along the line there
         tang = line[np.minimum(j + 1, len(line) - 1)] - line[np.maximum(j - 1, 0)]
@@ -201,17 +201,17 @@ def speed_profile(path, v, p, kmax_left, kmax_right):
     return target, reason
 
 
-# ------------------------------------------------------------------ corner set-up (D46)
+# ------------------------------------------------------------------ corner set-up
 def corner_setup(line: np.ndarray, band: float, k_left: float, k_right: float, share: float = 0.6,
                  ramp: float = 3.0, release: float = 3.0, spacing: float = 0.25, side: float = 1.0):
-    """The line shifted toward the outside of a sharp turn ahead ("set up wide", D46).
+    """The line shifted toward the outside of a sharp turn ahead ("set up wide").
 
     Looks along the whole line known ahead (what the camera sees, plus what it saw before) for
     the first point that bends more than `share` of the car's tightest turn to that side. If there
     is one, the path moves toward the outside of that turn by up to `band`, over the `ramp`
     camera heights before it, and comes back to the line over `release` camera heights into it:
     the car enters wide and turns across the lane, a larger radius than the line itself.
-    side: +1 toward the outside (as above); negative toward the inside instead (D54: a turn
+    side: +1 toward the outside (as above); negative toward the inside instead (a turn
     sharper than the car can follow takes it wide whatever it does, so starting from the inside
     leaves the most room before the outer edge - and the board's border close behind it).
     Returns (path, turn) with turn = +1 right / -1 left / 0 none.

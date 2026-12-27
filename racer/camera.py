@@ -3,7 +3,7 @@
 Coordinates on the floor ("ground"):
     X  to the right of the car, Y  forward from the camera.
 Unit: the camera's height above the floor. This is fixed for a given car, so it
-works on any track without knowing real sizes (decision D19). Once the camera
+works on any track without knowing real sizes (). Once the camera
 height is measured in cm, multiply by it to get centimeters.
 
 The same model is used by perception (image -> floor, bird's-eye view) and by

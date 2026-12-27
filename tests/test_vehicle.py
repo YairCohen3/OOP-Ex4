@@ -1,4 +1,4 @@
-"""The simulated car's physics (D41) and video link: does it behave like a small RC car?"""
+"""The simulated car's physics and video link: does it behave like a small RC car?"""
 import math
 
 import numpy as np
@@ -141,7 +141,7 @@ def test_car_day_circle_and_cars_around_ours():
 
 
 def test_driving_off_the_board_ends_the_run_and_leaving_the_lane_does_not():
-    """D54: the board's border is a wall; an exit from the lane alone is forgiven."""
+    """The board's border is a wall; an exit from the lane alone is forgiven."""
     from racer.sim.track import random_track
     tr = random_track(3)
     lo, hi = np.asarray(tr.origin), np.asarray(tr.canvas_size) - np.asarray(tr.origin)
@@ -150,7 +150,7 @@ def test_driving_off_the_board_ends_the_run_and_leaving_the_lane_does_not():
 
 
 def test_backing_up_is_slow_and_turns_the_nose_the_other_way():
-    """D56: backward at a share of the forward top speed; wheels right swing the nose left."""
+    """Backward at a share of the forward top speed; wheels right swing the nose left."""
     from racer.sim.vehicle import Vehicle, VehicleParams
     v = Vehicle(VehicleParams(reverse_share=0.35)); v.reset(0, 0, 0)
     for _ in range(500):

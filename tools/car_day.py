@@ -8,10 +8,10 @@
     python tools/car_day.py tune [--rounds 3] [--workers N]
         Retune the controller for our car (fast simulator, the boards and random tracks), then check the
         result in the full simulator on the boards against the current settings, by valid laps per minute
-        (laps with no exit in them; D49). The better one is kept in trained/control.yaml (the old file is
+        (laps with no exit in them). The better one is kept in trained/control.yaml (the old file is
         kept as trained/control_before_car_day.yaml).
 
-Backing up (D56): in manual mode, S below 0 drives backward; at Speed -70% measure how far the car goes in 2 s
+Backing up: in manual mode, S below 0 drives backward; at Speed -70% measure how far the car goes in 2 s
 and give --reverse-cm-s (cm per second).
 
 The circles: drive full lock at a slow, constant Speed % and measure the diameter of the circle drawn by the
@@ -67,7 +67,7 @@ def measure(args) -> dict:
             control[f"max_steer_{side}_deg"] = car[f"max_steer_{side}_deg"] = deg
     if args.latency is not None:
         control["latency"] = car["latency"] = args.latency
-    if args.reverse_cm_s:                  # backing up (D56): distance in 2 s at Speed -70%, measured
+    if args.reverse_cm_s:                  # backing up: distance in 2 s at Speed -70%, measured
         top = float(car.get("max_speed", cfg.get("control", {}).get("ff_top_speed", 26.0)))   # camera heights / s
         v_back = args.reverse_cm_s / CM_PER_UNIT
         dz = float(car.get("min_speed_pct", 12.0)) / 100
@@ -229,7 +229,7 @@ def main():
     m.add_argument("--circle-left", type=float, help="diameter of the full-lock circle to the left, cm")
     m.add_argument("--circle-right", type=float, help="diameter of the full-lock circle to the right, cm")
     m.add_argument("--latency", type=float, help="video delay in seconds, if measured separately")
-    m.add_argument("--reverse-cm-s", type=float, help="backward speed at Speed -70 percent, cm per second (D56)")
+    m.add_argument("--reverse-cm-s", type=float, help="backward speed at Speed -70 percent, cm per second")
     sub.add_parser("boards", help="can our car get round the boards; which direction to drive")
     t = sub.add_parser("tune", help="retune for our car and keep the better settings")
     t.add_argument("--rounds", type=int, default=3)

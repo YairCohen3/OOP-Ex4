@@ -1,4 +1,4 @@
-"""The corridor between the edge lines (D67): strokes found in the picture, walls kept, steering
+"""The corridor between the edge lines: strokes found in the picture, walls kept, steering
 that keeps the car's body off them."""
 import cv2
 import numpy as np

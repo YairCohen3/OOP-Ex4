@@ -1,4 +1,4 @@
-"""The real car's connection (D44): packets exactly as the course's starting point builds them."""
+"""The real car's connection: packets exactly as the course's starting point builds them."""
 import socket
 
 import cv2
@@ -92,7 +92,7 @@ def test_real_car_loop_runs_on_a_recorded_video_without_the_car(tmp_path):
 
 
 def test_backward_speed_maps_below_the_stop_byte():
-    """D56: Speed below 0 drives backward: from throttle_stop toward throttle_reverse_full."""
+    """Speed below 0 drives backward: from throttle_stop toward throttle_reverse_full."""
     from racer.car.link import CommandMap
     m = CommandMap({"throttle_stop": 0x80, "throttle_full": 0xFF, "throttle_reverse_full": 0x00})
     assert m.to_bytes(50, 0)[1] == 0x80 and m.to_bytes(50, -100)[1] == 0x00

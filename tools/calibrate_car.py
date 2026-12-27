@@ -1,4 +1,4 @@
-"""Measure the car's own numbers with a calibration drive (FR-13.2, D42).
+"""Measure the car's own numbers with a calibration drive (FR-13.2).
 
     python tools/calibrate_car.py sim                 try it on simulated cars whose numbers are known
     python tools/calibrate_car.py sim --full          the same, with the full simulator (real perception)

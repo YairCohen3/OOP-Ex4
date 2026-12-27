@@ -2,7 +2,7 @@
 
 The same loop serves every mode (SRS 2.2): Video mode (a recorded FPV video: the overlay and the
 required commands, assignment requirement 2a), Simulation mode, and Real car mode (the car's
-video over RTSP, commands over UDP, as the course's starting point connects to it; D44).
+video over RTSP, commands over UDP, as the course's starting point connects to it).
 """
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ def minimap(sim, size: int = 220) -> np.ndarray:
     import cv2
     tr = sim.track
     c = tr.center
-    b_lo = np.asarray(tr.origin, float)                    # the board: its border is a "wall" (D54)
+    b_lo = np.asarray(tr.origin, float)                    # the board: its border is a "wall"
     b_hi = np.asarray(tr.canvas_size, float) - b_lo
     lo = np.minimum(c.min(axis=0) - tr.road_width, b_lo - 0.5)
     hi = np.maximum(c.max(axis=0) + tr.road_width, b_hi + 0.5)
@@ -221,7 +221,7 @@ CAR_KEYS = """Keys (click the video window first; English keyboard layout):
 
 def _terminal_key() -> int:
     """A key pressed in the terminal window (Windows), or 255: so SPACE and Q work whichever window
-    has the keyboard - the video window or the terminal (D58: SPACE once did not reach the video window)."""
+    has the keyboard - the video window or the terminal (SPACE once did not reach the video window)."""
     try:
         import msvcrt
     except ImportError:
@@ -235,11 +235,11 @@ def _terminal_key() -> int:
 def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | None = None,
             record: bool = True, duration: float | None = None, go: bool = False,
             dry_run: bool = False, ui=None) -> dict:
-    """Drive the real car (SRS 2.2, Real car mode; D44): the car's RTSP video in, UDP commands out,
+    """Drive the real car (SRS 2.2, Real car mode): the car's RTSP video in, UDP commands out,
     exactly as the course's starting point connects to it, with our perception and controller.
 
     mode: "auto"      drive autonomously;
-          "calibrate" the calibration drive (D42): steering on the line, the throttle test schedule;
+          "calibrate" the calibration drive: steering on the line, the throttle test schedule;
                       at the end the car stops and its fitted numbers are printed and saved;
           "manual"    keyboard driving (as in the starting point), with the overlay and recording.
     source / link: for tests (a recorded video, a dry-run link). dry_run: no packets are sent.
@@ -317,7 +317,7 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
     pad = ManualPad(car_cfg) if (mode == "manual" and ui is not None and hasattr(ui, "pad_state")) else None
     pad_t = time.monotonic()
     step_wheel, step_speed = float(car_cfg.get("manual_wheel_step", 10)), float(car_cfg.get("manual_speed_step", 5))
-    # safety (D58): a cap on the throttle whatever the program asks, and a stop when the line has
+    # safety: a cap on the throttle whatever the program asks, and a stop when the line has
     # not been seen for a while (not in manual mode)
     speed_cap = float(car_cfg.get("speed_cap_pct", 100.0))
     lost_stop = float(car_cfg.get("lost_line_stop_s", 0.0))
@@ -360,7 +360,7 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                     key = ui.key()
                 if key in (ord("q"), 27):
                     break
-                if key == ord(" "):                      # stop even between frames (D58)
+                if key == ord(" "):                      # stop even between frames
                     driving, t_go = False, None
                     link.stop_car()
                 continue
@@ -407,12 +407,12 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                     blind_for = 0.0
             in_u = bool(getattr(getattr(controller, "base", controller), "u_dir", 0))
             if driving and mode != "manual" and getattr(view, "lane_switch", False) and not in_u:
-                driving, t_go = False, None              # another lane's line: stop, wait for G (D59)
+                driving, t_go = False, None              # another lane's line: stop, wait for G
                 print("STOPPED: the line jumped sideways (another lane?). Put the car back on its line, press G.")
                 if ui is not None:
                     ui.event("stop", "the road line jumped sideways")
             if driving and mode != "manual" and cmd.limit in ("floor stop", "border stop"):
-                driving, t_go = False, None              # the board's border ahead: stop, wait for G (D59)
+                driving, t_go = False, None              # the board's border ahead: stop, wait for G
                 print("STOPPED: the board's border is ahead. Put the car back on the line, press G.")
                 if ui is not None:
                     ui.event("stop", "the board's border is ahead")
@@ -496,7 +496,7 @@ def run_car(cfg: dict, mode: str = "auto", source=None, link=None, show: bool | 
                     elif key == ord("w"):
                         manual_speed = min(100.0, manual_speed + step_speed)
                     elif key == ord("s"):
-                        manual_speed = max(-100.0, manual_speed - step_speed)   # below 0: backward (D56)
+                        manual_speed = max(-100.0, manual_speed - step_speed)   # below 0: backward
                     elif key == ord("x"):
                         manual_wheel, manual_speed = 50.0, 0.0
             if duration is not None and t_go is not None and run_t >= duration:

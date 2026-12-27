@@ -19,14 +19,14 @@ from .render import FpvRenderer
 from .track import PPU, Track, draw_board
 
 
-M_PER_UNIT = 0.032          # one camera height in metres (D36)
+M_PER_UNIT = 0.032          # one camera height in metres
 
 
 @dataclass
 class CarParams:
-    """The car, in camera heights (1 = 3.2 cm) and seconds, plus its physics in SI (D41).
+    """The car, in camera heights (1 = 3.2 cm) and seconds, plus its physics in SI.
 
-    Nominal values from the hardware report on our car model (D36) and the maker's data:
+    Nominal values from the hardware report on our car model and the maker's data:
     wheelbase 4.4 cm, camera 3.6 cm ahead of the rear axle, axles 2.6-2.8 cm wide, tightest
     turning radius about 13 cm (19 degrees of steering), about 29 g, top speed 3 km/h in the
     fast mode (2.5 and 1.7 km/h in the others), video 1280 x 720 at 20 frames per second over
@@ -43,8 +43,8 @@ class CarParams:
     wheel_track: float = 0.84       # distance between left and right wheels
     latency: float = 0.18           # video delay, seconds
     min_speed_pct: float = 12.0     # motor dead zone, Speed %
-    reverse_share: float = 0.35     # backward top speed / forward top speed ("possible but slow", D56)
-    # physics (D41), SI
+    reverse_share: float = 0.35     # backward top speed / forward top speed ("possible but slow")
+    # physics, SI
     model: str = "dynamic"          # "dynamic" (tyres, motor, mass) or "kinematic" (the old model)
     mass: float = 0.034
     yaw_inertia: float = 1.6e-5
@@ -171,7 +171,7 @@ class Effects:
     motion_blur: float = 0.04       # blur length per (camera heights / s) of speed, as a frame fraction
     pitch_jitter: float = 0.4       # degrees: camera wobble (mat waves, suspension)
     led_glow: float = 0.0           # the car's purple LED lighting the bottom of the image (dark rooms)
-    # the real camera (D70, seen on the pink board's recordings): automatic exposure makes the
+    # the real camera (seen on the pink board's recordings): automatic exposure makes the
     # board's brightness wander from frame to frame; white balance is never quite right; the video
     # comes compressed
     flicker: float = 0.0            # exposure wander, share of brightness (random walk, frame to frame)
@@ -259,7 +259,7 @@ class Simulator:
         self.exited = False        # left the track at least once
         self.exit_time = None      # first time
         self.exit_times = []       # every exit's time
-        self.fell_off = False      # drove off the board (ends the run, D54)
+        self.fell_off = False      # drove off the board (ends the run)
         self.fell_time = None
         self.exits = 0             # how many times it left the track
         self.time_off = 0.0        # seconds with a wheel outside the track
@@ -326,12 +326,12 @@ class Simulator:
         return True, frame, self.t
 
     def send(self, wheel: float, speed: float):
-        self.cmd = (float(np.clip(wheel, 0, 100)), float(np.clip(speed, -100, 100)))   # < 0: backward (D56)
+        self.cmd = (float(np.clip(wheel, 0, 100)), float(np.clip(speed, -100, 100)))   # < 0: backward
 
     def advance(self, dt: float, substeps: int | None = None):
         c = self.car
         wheel, speed = self.cmd
-        if self.vehicle is not None:               # the dynamic model (D41)
+        if self.vehicle is not None:               # the dynamic model
             n = substeps or max(1, int(np.ceil(dt / 0.004)))
             veh = self.vehicle
             for _ in range(n):
@@ -342,7 +342,7 @@ class Simulator:
             self.x, self.y, self.heading = xr / M_PER_UNIT, yr / M_PER_UNIT, veh.psi
             self.v, self.steer = veh.vx / M_PER_UNIT, veh.delta
             self.max_lat_acc = max(self.max_lat_acc, abs(veh.ay))
-        else:                                      # the kinematic model (before D41)
+        else:                                      # the kinematic model (the older, simpler car)
             side_max = c.max_steer_right_deg if wheel >= 50.0 else c.max_steer_left_deg
             target_steer = np.radians(side_max) * (wheel - 50.0) / 50.0
             target_v = 0.0 if speed < c.min_speed_pct else c.max_speed * speed / 100.0
@@ -373,14 +373,14 @@ class Simulator:
         laps_before = self.laps
         # progress only while driving along the road: off it, the nearest point of the track can jump
         # to another part of the board, and a car that comes back further on gets no credit for the
-        # part it skipped (D54)
+        # part it skipped
         if abs(off[0]) <= self.track.road_width and abs(ds) <= 0.5:
             self.progress += ds
         self._last_s = s[0]
         if self.laps > laps_before:
             self.lap_times.append(round(self.t, 2))
         self.offsets.append(float(off[0]))
-        off_now = bool(np.any(self.track.outside(self.wheels())))   # outer edge of an edge line (D10)
+        off_now = bool(np.any(self.track.outside(self.wheels())))   # outer edge of an edge line
         if off_now:
             self.time_off += self._dt
             if not self._off:                  # a new exit
@@ -392,7 +392,7 @@ class Simulator:
         self._off = off_now
         # over the board's border: the board is thicker than the car's clearance, so a car that
         # drives off it cannot climb back - the run ends. Leaving the lane but staying on the board
-        # does not end it: the car may come back to the road and go on (D54)
+        # does not end it: the car may come back to the road and go on
         if not bool(np.all(self.track.on_board(self.wheels()))):
             self.lost = self.fell_off = True
             self.fell_time = round(self.t, 2)
@@ -499,7 +499,7 @@ class Simulator:
             "exit_times": list(self.exit_times),
             "fell_off": self.fell_off,
             "fell_time": self.fell_time,
-            # laps with no exit in them (an exit voids its lap), per minute of the run (D49)
+            # laps with no exit in them (an exit voids its lap), per minute of the run
             "valid_laps_per_min": round(valid_laps(self.lap_times, self.exit_times) / minutes, 3),
             "mean_offset": round(float(off.mean()), 3),
             "max_offset": round(float(off.max()), 3),

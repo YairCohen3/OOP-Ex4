@@ -18,7 +18,7 @@ def test_tracks_are_valid(seed):
     assert tr.style in ("light", "dark", "random")
     img = draw_board(tr)
     assert img.shape[0] > 100 and img.shape[1] > 100
-    # dashes are longer than wide, gaps never thinner than the line (realistic, D19 ranges)
+    # dashes are longer than wide, gaps never thinner than the line (realistic ranges)
     assert tr.dash_len >= 2.5 * tr.line_width - 1e-9
     assert tr.gap_len >= 2.0 * tr.line_width - 1e-9
 
@@ -42,7 +42,7 @@ def test_driving_straight_leaves_the_track():
         sim.advance(0.04)
         if sim.exited:
             break
-    assert sim.exited                   # tracks are loops: going straight must exit (D10)
+    assert sim.exited                   # tracks are loops: going straight must exit
 
 
 def test_stopped_car_stays_on_track():

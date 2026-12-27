@@ -30,20 +30,20 @@ class RoadView:
     turned: float | None = None           # how much it turned, radians, + = right
     n_seen: int = 0                       # center points seen in this frame; the rest is remembered
     still: bool | None = None             # the picture did not change since the last frame: not moving
-    edge_ahead: float | None = None       # distance to an edge line straight ahead (D47)
+    edge_ahead: float | None = None       # distance to an edge line straight ahead
     edge_way: int = 0                     # the way to turn to stay off it: +1 right, -1 left
-    turn: int = 0                         # the turn the car is in, from the line seen last: +1 right (D50)
-    floor: tuple = (0.0, 0.0, 0.0)        # share of floor beyond the board: ahead, left, right (D54)
-    lane_switch: bool = False             # the line seen jumped about a lane sideways (D59)
-    extended: float = 0.0                 # length added to the dash line from an edge line (D64)
-    lines: list = field(default_factory=list)   # dark thin strokes found this frame (D67, for drawing)
-    line_map: np.ndarray | None = None          # edge-line points seen lately, moved with the car (D71)
-    walls: list = field(default_factory=list)   # the corridor's walls: the edge lines left and right (D67)
+    turn: int = 0                         # the turn the car is in, from the line seen last: +1 right
+    floor: tuple = (0.0, 0.0, 0.0)        # share of floor beyond the board: ahead, left, right
+    lane_switch: bool = False             # the line seen jumped about a lane sideways
+    extended: float = 0.0                 # length added to the dash line from an edge line
+    lines: list = field(default_factory=list)   # dark thin strokes found this frame (for drawing)
+    line_map: np.ndarray | None = None          # edge-line points seen lately, moved with the car
+    walls: list = field(default_factory=list)   # the corridor's walls: the edge lines left and right
     left_wall: np.ndarray | None = None
     right_wall: np.ndarray | None = None
     corridor_width: float | None = None
-    floor_near: float = 0.0                  # floor on the way the car turns, very near (D67)
-    border: np.ndarray | None = None         # where a known board ends, near the car (D68)
+    floor_near: float = 0.0                  # floor on the way the car turns, very near
+    border: np.ndarray | None = None         # where a known board ends, near the car
     # for drawing and debugging
     dashes: list[Blob] = field(default_factory=list)
     dash_blobs: list[Blob] = field(default_factory=list)   # every dash found this frame (chained or not)
@@ -62,25 +62,25 @@ class Perception:
         self.cam = camera
         self.bev = camera.bev
         self.map_x, self.map_y = camera.bev_maps()
-        # the bottom of the image is skipped: the car's purple LED lights it in dark rooms (D36)
+        # the bottom of the image is skipped: the car's purple LED lights it in dark rooms
         bottom = camera.height * (1.0 - p.get("ignore_bottom", 0.1))
         self.valid = (self.map_x >= 0) & (self.map_y >= 0) & \
                      (self.map_x < camera.width - 1) & (self.map_y < min(camera.height - 1, bottom))
         self.min_contrast = p.get("min_contrast", 22.0)
         self.min_dashes = p.get("min_dashes", 2)
         self.max_turn_deg = p.get("max_turn_deg", 30.0)
-        self.use_outer_edge = bool(p.get("use_outer_edge", False))    # D47
-        self.use_floor = bool(p.get("use_floor", False))              # D54
+        self.use_outer_edge = bool(p.get("use_outer_edge", False))
+        self.use_floor = bool(p.get("use_floor", False))
         self.floor_contrast = float(p.get("floor_contrast", 10.0))
         self.board_lab = None                                         # the board's color, learned on the track
-        self.floor_seen = 0.0             # how often "floor" is seen beside the road while on it (D55)
+        self.floor_seen = 0.0             # how often "floor" is seen beside the road while on it
         self.floor_ok = True              # the floor test is trusted on this board
         self.floor_check = p.get("floor_check", "any")   # "any": floor on any side counts; "both": both sides
         self._floor_raw = (0.0, 0.0, 0.0)
-        self.lane_switch = float(p.get("lane_switch", 0.0))          # D59: share of a lane; 0 = off
-        self.dash_surround = float(p.get("dash_surround", 0.0))      # D51
-        self.edge_extend = bool(p.get("edge_extend", False))         # D64
-        self.use_corridor = bool(p.get("use_corridor", False))       # D67: the road between its edge lines
+        self.lane_switch = float(p.get("lane_switch", 0.0))          # share of a lane; 0 = off
+        self.dash_surround = float(p.get("dash_surround", 0.0))
+        self.edge_extend = bool(p.get("edge_extend", False))
+        self.use_corridor = bool(p.get("use_corridor", False))       # the road between its edge lines
         self.corridor_only = bool(p.get("corridor_only", False))
         # 24 Dec.: the dashed middle line first. A chain of dashes that starts next to the car is the
         # road's middle - the walls swap lines and make fake lanes; a fake lane (the strip beyond the
@@ -104,10 +104,10 @@ class Perception:
         self.dash_sides = bool(p.get("dash_sides", False))           # which edge a line is, by the dashes     # no corridor: no road (no dash line)
         self.corridor_threshold = float(p.get("corridor_threshold", 10.0))
         self.corridor_board = float(p.get("corridor_board", 30.0))    # Lab distance from the board's color
-        self.board_spec = p.get("board")                              # D68: a known board (boards/*.yaml)
+        self.board_spec = p.get("board")                              # a known board (boards/*.yaml)
         self.board_ref = None                                         # ...its color, when learned
-        self._color_board = bool(self.board_spec) and self.board_spec.get("kind") == "color"   # D70
-        # D71: every edge-line point seen in the last map_keep frames, moved with the car - in a
+        self._color_board = bool(self.board_spec) and self.board_spec.get("kind") == "color"
+        # every edge-line point seen in the last map_keep frames, moved with the car - in a
         # U-turn the inside edge line leaves the picture while the car is still going round it
         self.map_keep = int(p.get("line_map_keep", 0))
         self._map = np.zeros((0, 3))                                  # x, y, frame seen
@@ -126,14 +126,14 @@ class Perception:
         self.corridor.infer_min_len = float(p.get("infer_min_len", 0.0))
         self.corridor.flip_outside = bool(p.get("flip_outside", False))
         self.corridor.track_cross = bool(p.get("track_cross", False))
-        self.floor_arc = bool(p.get("floor_arc", False))             # D64
+        self.floor_arc = bool(p.get("floor_arc", False))
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))      # how far along each way (camera heights)
         self.floor_arc_half = float(p.get("floor_arc_half", 0.8))    # half the width looked at
-        self.floor_near_len = float(p.get("floor_near_len", 1.0))    # D67: the near check
+        self.floor_near_len = float(p.get("floor_near_len", 1.0))    # the near check
         self.floor_lock = tuple(p.get("floor_lock", (0.2, 0.3)))     # the car's tightest turns (1/radius), left and right
         self.edge_extend_max = float(p.get("edge_extend_max", 6.0))
-        self.use_motion_hint = bool(p.get("use_motion_hint", False))  # D48
-        self.use_edge_guard = bool(p.get("use_edge_guard", False))    # D47
+        self.use_motion_hint = bool(p.get("use_motion_hint", False))
+        self.use_edge_guard = bool(p.get("use_edge_guard", False))
         self.guard_width = float(p.get("guard_width", 0.6))
         self.guard_agree = bool(p.get("guard_agree", True))
         self.turn = 0                     # direction of the turn the car is in or entering (+1 right)
@@ -157,7 +157,7 @@ class Perception:
         self.prior: np.ndarray | None = None
         self.road_width: float | None = None
         self.period: float | None = None
-        # the dash size of THIS track, learned while driving (like the road color, D19)
+        # the dash size of THIS track, learned while driving (like the road color)
         self.dash_area: float | None = None
         self.dash_len: float | None = None
 
@@ -216,14 +216,14 @@ class Perception:
             if self.dash_area is not None:   # only blobs the size of this track's dashes
                 dashes = [b for b in dashes if self.dash_area / 3 <= b.area <= self.dash_area * 3
                           and b.length <= 2.0 * self.dash_len]
-            if self.dash_surround > 0:       # a dash has road all round it, not the board's border (D51)
+            if self.dash_surround > 0:       # a dash has road all round it, not the board's border
                 dashes = [b for b in dashes if road_around(b, labels, mask, self.valid) >= self.dash_surround]
             edges = [edge_points(b, labels, self.bev) for b in blobs if b.kind == "edge" or b.maybe_edge]
 
         view = RoadView(dashes=[], edges=edges, bev=bev_img, mask=mask)
         view.dash_blobs = dashes
-        # a known board (D68): its color says what is board, what is marker and where it ends.
-        # With a board color (kind "color", D70) that is also all the floor guard knows: what is
+        # a known board: its color says what is board, what is marker and where it ends.
+        # With a board color (kind "color") that is also all the floor guard knows: what is
         # not the board is "floor", whatever floor it is
         known = None
         if self.board_spec:
@@ -260,7 +260,7 @@ class Perception:
         if is_floor is not None:
             fl = floor_ahead(is_floor, self.valid, self.bev)
             if self.floor_arc:
-                # not "is the floor straight ahead" but "can the car still keep off it" (D64): the
+                # not "is the floor straight ahead" but "can the car still keep off it": the
                 # floor on the way it is turning now, and on its tightest turns either way. Near the
                 # board's border every turn has the floor straight ahead; the car is stopped only
                 # when none of these ways is clear
@@ -272,14 +272,14 @@ class Perception:
                 ways = [floor_on_arc(is_floor, self.valid, self.bev, k, ra, self.floor_arc_len, self.floor_arc_half)
                         for k in ks]
                 fl = (min(ways), fl[1], fl[2])
-                # and very near: the last line of defence when the corridor's walls are trusted (D67)
+                # and very near: the last line of defence when the corridor's walls are trusted
                 view.floor_near = min(floor_on_arc(is_floor, self.valid, self.bev, k, ra, self.floor_near_len,
                                                    self.floor_arc_half) for k in ks)
             self._floor_raw = fl
             view.floor = fl if self.floor_ok else (0.0, 0.0, 0.0)
         # is the car standing still? (the whole picture, not only the line: works without a line)
         # Compared with the picture of about half a second ago, not the last frame: a car rolling
-        # slowly on a plain board changes the picture very little from one frame to the next (D45)
+        # slowly on a plain board changes the picture very little from one frame to the next
         small = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (64, 36), interpolation=cv2.INTER_AREA)
         self._smalls.append((self._clock, small))
         self._clock += dt if dt else 0.05
@@ -302,12 +302,12 @@ class Perception:
             view.confidence = min(1.0, 0.4 + 0.15 * len(chain))
             # the board's own color, learned while the line is seen well (the car is on the road):
             # the floor beyond the border is told from it, and the road color may not drift onto
-            # the floor when the car looks at it (D54)
+            # the floor when the car looks at it
             if self.use_floor and len(chain) >= 4 and self.road.lab is not None:
                 self.board_lab = np.array(self.road.lab, np.float32) if self.board_lab is None else \
                     0.98 * self.board_lab + 0.02 * np.asarray(self.road.lab, np.float32)
                 self.road.anchor, self.road.anchor_max = self.board_lab, self.floor_contrast
-                # self-check (D55): on the road, with the line seen well, real floor beside the car is
+                # self-check: on the road, with the line seen well, real floor beside the car is
                 # rare (only where the track runs near the board's border). If it is seen so most
                 # of the time, the board around the road is simply another color than the road (some
                 # boards are): the floor test means nothing here and is switched off, and back on if
@@ -315,7 +315,7 @@ class Perception:
                 seen_now = 1.0 if (max(self._floor_raw) if self.floor_check == "any" else
                                    min(self._floor_raw[1], self._floor_raw[2])) > 0.3 else 0.0
                 self.floor_seen += 0.03 * (seen_now - self.floor_seen)
-                # (a board known by its colors needs no such check: it says what is board, D70)
+                # (a board known by its colors needs no such check: it says what is board)
                 self.floor_ok = self.floor_seen < 0.5 or self._color_board
             if len(chain) >= 4:            # a long, regular chain: learn the dash size from it
                 a = float(np.median([d.area for d in chain]))
@@ -329,7 +329,7 @@ class Perception:
             if w is not None:
                 self._update_width(w)
             if self.edge_extend:
-                # beyond the last dash, the center line from an edge line beside the chain (D64)
+                # beyond the last dash, the center line from an edge line beside the chain
                 view.center, view.extended = extend_with_edges(view.center, edges, self.road_width or 3.5,
                                                                self.edge_extend_max)
         elif self.use_edges:
@@ -369,13 +369,13 @@ class Perception:
         if self.use_memory:
             if view.moved is not None:
                 motion = (view.moved, view.turned)
-            elif self.use_motion_hint and hint is not None:      # the car's own model (D48)
+            elif self.use_motion_hint and hint is not None:      # the car's own model
                 motion = hint
             elif self.odometry.lost <= self.memory.max_frames and (self.odometry.d > 0 or seen is None):
                 motion = (self.odometry.d, self.odometry.dth)      # the last motion measured
             else:
                 motion = None
-            # lane switch (D59): the line seen now lies about a lane away, sideways, from where the
+            # lane switch: the line seen now lies about a lane away, sideways, from where the
             # line known so far (moved with the car) should be - the car crossed an edge line and
             # now sees the next lane's center line, or a line of another part of the board
             if self.lane_switch > 0 and seen is not None and self.memory.curve is not None:
@@ -394,7 +394,7 @@ class Perception:
                 view.center = line
             view.n_seen = n_seen
 
-        # step 5d: in a tight turn without dashes, the outer edge line (D47)
+        # step 5d: in a tight turn without dashes, the outer edge line
         if self.use_outer_edge or self.use_edge_guard:
             if seen is not None:
                 t = turn_of(view.center)                 # the line known ahead (seen + remembered)
@@ -420,7 +420,7 @@ class Perception:
             view.edge_ahead, view.edge_way = edge_ahead(edges, self.guard_width, turn=self.turn,
                                                          agree=self.guard_agree)
 
-        # step 7: the corridor between the edge lines (D67): its middle replaces the dash line
+        # step 7: the corridor between the edge lines: its middle replaces the dash line
         if self.use_corridor:
             if view.moved is not None:
                 cmotion = (view.moved, view.turned)

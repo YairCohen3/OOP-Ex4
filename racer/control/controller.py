@@ -1,9 +1,9 @@
-"""Controller: road description -> Wheel % and Speed % (decisions D13, D34; SRS FR-3).
+"""Controller: road description -> Wheel % and Speed % (SRS FR-3).
 
 Everything is in real units (camera heights and seconds), so the same settings suit any
-car, fast or slow; the car's own speed is measured from the camera (odometry, D34).
+car, fast or slow; the car's own speed is measured from the camera (odometry).
 
-Path:     where in the lane to drive (planner.py, D38): the center line wherever the car can
+Path:     where in the lane to drive (planner.py): the center line wherever the car can
           follow it, the wide line through turns that are too tight for it - within the lane
           minus the car's half width and a margin.
 Steering: Pure Pursuit toward a point on the path, L ahead; the curvature it asks for becomes
@@ -22,7 +22,7 @@ Speed:    a target speed (camera heights per second), the smallest of
             and a crawl if the path needs a sharper turn than the car can make.
           A regulator turns the target into Speed %, from the measured speed. Without a speed
           measurement it holds its last output.
-Lost line (FR-7.2, D29): keep going for `lost_timeout`, then crawl toward where the line was
+Lost line (FR-7.2): keep going for `lost_timeout`, then crawl toward where the line was
           last seen for up to `recovery_time`, then stop.
 """
 from __future__ import annotations
@@ -41,17 +41,17 @@ from .planner import curvature, plan_outer, plan_path, plan_race, plan_wide
 
 @dataclass
 class ControlParams:
-    # the car (camera heights; 1 = 3.2 cm). Measured in the hardware report (D36);
+    # the car (camera heights; 1 = 3.2 cm). Measured in the hardware report;
     # replace with our own car's calibration (FR-13.2)
     wheelbase: float = 1.375        # 4.4 cm
     rear_axle: float = 1.125        # rear axle distance behind the camera (3.6 cm)
     max_steer_left_deg: float = 19.0    # steering angle at Wheel 0%
     max_steer_right_deg: float = 19.0   # steering angle at Wheel 100%
     car_half_width: float = 0.47    # half the car's width (1.5 cm)
-    # path in the lane (D38)
-    use_planner: bool = False       # measured: no better than the center line yet (D38)
-    planner: str = "points"         # "points" (D38) or "wide": smooth sideways shifts (D64)
-    lap_map: bool = False           # D72: lap 1 maps the road, then the race line worked out on the map
+    # path in the lane
+    use_planner: bool = False       # measured: no better than the center line yet
+    planner: str = "points"         # "points" or "wide": smooth sideways shifts
+    lap_map: bool = False           # lap 1 maps the road, then the race line worked out on the map
     map_steering: str = "pursuit"   # ...how the race line is followed
     map_max_speed: float = 4.5      # ...speeds on it (camera heights/s)
     map_min_speed: float = 2.5
@@ -72,17 +72,17 @@ class ControlParams:
     map_fit_ok: float = 0.6         # ...a fit worse than this (camera heights, rms) is not taken
     map_seen: float = 3.0           # ...the middle seen this far ahead is laid onto the map
     map_horizon: float = 8.0        # ...race line handed to the follower this far ahead
-    outer_margin: float = 0.2       # outer planner (D71): kept from the outside edge line, besides half the car
+    outer_margin: float = 0.2       # outer planner: kept from the outside edge line, besides half the car
     outer_turn: float = 0.25        # ...a turn of at least this (radians) within outer_look picks the side
     outer_look: float = 4.0
-    race_margin: float = 0.15       # race planner (D71): camera heights kept from the edge lines (besides half the car)
+    race_margin: float = 0.15       # race planner: camera heights kept from the edge lines (besides half the car)
     race_horizon: float = 8.0       # ...camera heights of the line planned
     race_aim: float = 0.6           # ...share of the car's tightest turn the plan uses freely
     race_end: float = 0.3           # ...pull of the plan's far end toward the middle (the road beyond is unknown)
     race_nfev: int = 60             # ...work per plan
     race_extend: float = 4.0        # ...camera heights the road is taken to go on turning beyond what is seen
     race_center: float = 0.05       # ...pull toward the middle where the turn does not need the room (straights)
-    race_border: bool = True        # ...the board's own edge bounds the lane too (D68)
+    race_border: bool = True        # ...the board's own edge bounds the lane too
     race_unseen: float = 0.75       # ...where no edge line is seen beside the middle: this share of half a lane
     race_outside: float = 0.0       # ...pull to the outside where the middle bends more than race_outside_k (U-turns)
     race_outside_k: float = 0.25
@@ -91,26 +91,26 @@ class ControlParams:
     race_feas_margin: float = 0.3   # ...the car's circle plus this (camera heights)
     race_feas_lead: float = 2.5     # ...out from this far before the bend    # > race_outside_k: the pull grows from 0 there to full here
     race_worst: bool = False        # ...a turn running out of the picture goes on round to a U-turn at its sharpest bend
-    speed_on_path: bool = False     # speed from the planned line (D71), not the middle line
-    race_speed: bool = False        # speed from the race line's need (D71): max_speed below...
+    speed_on_path: bool = False     # speed from the planned line, not the middle line
+    race_speed: bool = False        # speed from the race line's need: max_speed below...
     race_fast_below: float = 0.4    # ...this share of the car's tightest turn,
     race_slow_above: float = 0.85   # ...min_speed above this
-    plan_from: float = 0.0          # steering "plan" (D71): the plan's bend from here along it...
+    plan_from: float = 0.0          # steering "plan": the plan's bend from here along it...
     plan_len: float = 1.0           # ...over this far (camera heights)
     plan_gain: float = 0.5          # ...and this share of Pure Pursuit to its end (back onto the plan)
     wide_bend: float = 2.0          # wide planner: weight of bending at all (higher: wider through turns)
     wide_knot: float = 1.0          # wide planner: camera heights between the spline's knots
     wide_horizon: float = 14.0      # wide planner: camera heights of the line planned
-    corner_setup: bool = False      # move to the outside of a sharp turn before it (D46)
+    corner_setup: bool = False      # move to the outside of a sharp turn before it
     setup_share: float = 0.6        # a turn is "sharp" beyond this share of the car's tightest turn
     setup_ramp: float = 3.0         # camera heights before the turn over which to move out
     setup_release: float = 3.0      # camera heights into the turn over which to come back
-    setup_side: float = 1.0         # +1 set up on the outside; negative: on the inside (D54)
+    setup_side: float = 1.0         # +1 set up on the outside; negative: on the inside
     lane_margin: float = 0.3        # keep this much more away from the edge lines
     turn_reserve: float = 0.85      # plan for at most this share of the car's tightest turn
     center_weight: float = 0.5      # how strongly the path keeps to the middle where it need not leave it
     default_lane_width: float = 3.2 # when the lane width is not measured yet (~10 cm)
-    # methods (D40): steering "pursuit" | "stanley" | "feedback" | "mpc"; speed "limits" | "profile"
+    # methods: steering "pursuit" | "stanley" | "feedback" | "mpc"; speed "limits" | "profile"
     steering: str = "pursuit"
     speed_mode: str = "limits"
     stanley_k: float = 1.0          # Stanley: gain on the cross-track error
@@ -179,21 +179,21 @@ class ControlParams:
     keep_rolling_margin: float = 3.0  # Speed % below the learned rolling level still allowed
     boost_step: float = 0.5         # recovery, car standing still: add this much Speed % per frame ...
     boost_max: float = 30.0         # ... up to this much; and halve it as soon as the car moves
-    edge_guard: bool = True         # an edge line straight ahead: steer to run along it (D47)
+    edge_guard: bool = True         # an edge line straight ahead: steer to run along it
     guard_far: float = 4.0          # from this distance (camera heights) the guard starts...
     guard_near: float = 1.5         # ...and at this one it holds full lock
     guard_speed: bool = False       # and slows down to min_speed while it holds more than half
-    floor_guard: bool = True        # the floor beyond the board ahead: turn away, then stop (D54)
+    floor_guard: bool = True        # the floor beyond the board ahead: turn away, then stop
     floor_slow: float = 0.15        # share of floor straight ahead from which to turn away and crawl
-    floor_trust_walls: bool = False # corridor: a car keeping off the walls is stopped only by floor right in front (D67)
-    floor_steer: bool = True        # near the floor: turn away at full lock (off with the corridor, D67: its walls do that)
-    floor_frames: int = 1           # frames in a row the floor must be seen at floor_stop before stopping (D64)
+    floor_trust_walls: bool = False # corridor: a car keeping off the walls is stopped only by floor right in front
+    floor_steer: bool = True        # near the floor: turn away at full lock (off with the corridor: its walls do that)
+    floor_frames: int = 1           # frames in a row the floor must be seen at floor_stop before stopping
     floor_stop_any: float = 0.0     # > 0: stop for floor right in front (floor_near) or this much along the turn
     floor_gas: float = 0.0          # > 0: turning away from the floor, throttle this much above min_speed (%), not a crawl
     floor_stop: float = 0.6         # ...and at which to stop: driving off the board ends everything
-    speed_open_loop: bool = False   # Speed % straight from the calibrated motor model, no regulator (D60)
-    throttle_table: list = None     # [[Speed %, camera heights/s], ...] measured on the car (D61); None: ff model
-    corridor_n: int = 31            # corridor steering (D67): turns tried now, from full left to full right
+    speed_open_loop: bool = False   # Speed % straight from the calibrated motor model, no regulator
+    throttle_table: list = None     # [[Speed %, camera heights/s], ...] measured on the car; None: ff model
+    corridor_n: int = 31            # corridor steering: turns tried now, from full left to full right
     corridor_goal: str = "progress" # ..."progress": get as far round the corridor as possible; "pursuit": aim at its middle
     goal_progress: float = 1.0      # ...weight of the distance got round the corridor
     goal_offset: float = 0.3        # ...of ending away from its middle
@@ -288,30 +288,30 @@ class ControlParams:
     fear_soft: float = 0.5          # ...the car's side nearer a wall than this costs
     fear_hard: float = 0.15         # ...nearer than this (a wheel on the line) is ruled out if anything else is possible
     fear_weight: float = 40.0
-    wall_cross: float = 1000.0      # ...the cost of a plan that crosses an edge line (D69: finite - a hairpin may need it)
-    brake_time: float = 0.0         # on a border/floor stop: this long backward at brake_pct (0: off; D69)
+    wall_cross: float = 1000.0      # ...the cost of a plan that crosses an edge line (finite - a hairpin may need it)
+    brake_time: float = 0.0         # on a border/floor stop: this long backward at brake_pct (0: off)
     brake_pct: float = 30.0
-    active_brake: float = 0.0       # brake (backward pulses) when this much faster than the target, camera heights/s (D70; 0: off)
+    active_brake: float = 0.0       # brake (backward pulses) when this much faster than the target, camera heights/s (0: off)
     active_brake_pct: float = 40.0  # ...Speed % backward while braking
     brake_decel: float = 6.0        # ...how fast that slows the car (camera heights/s^2), for the speed estimate
     motor_tau: float = 0.8          # s: how fast the car's speed follows the throttle (car1: 0.8)
     border_stop_hard: float = 0.0   # > 0: no turn keeps off the border within border_stop - turn hard away and stop
                                     # only if it is within this (camera heights)
     border_gas: float = 0.0         # ...the hard turn's throttle above min_speed (%)
-    border_stop: float = 0.0        # stop when a known board's border is this near straight ahead (0: off; D69)
+    border_stop: float = 0.0        # stop when a known board's border is this near straight ahead (0: off)
     border_hard: float = 0.25       # ...nearer the board's border than this is ruled out
-    border_any_arc: bool = True     # stop only if no turn (current, full left, full right) keeps off the border (D70)
+    border_any_arc: bool = True     # stop only if no turn (current, full left, full right) keeps off the border
     corridor_change: float = 0.05   # ...a cost for changing the steering (calm, no back and forth)
-    progress_reach: float = 1.2     # ...progress counted only this far along the road, x the distance driven (D70; 0: off)
+    progress_reach: float = 1.2     # ...progress counted only this far along the road, x the distance driven (0: off)
     fear_slow: float = 0.0          # ...below this clearance (0: fear_soft)
     fear_speed: bool = True         # ...and the car slows to min_speed while the chosen turn is near a wall
     car_front: float = 0.25         # the car's front, ahead of the camera (camera heights)
-    pursuit_floor: bool = False     # with the MPC: turn at least as hard as Pure Pursuit asks (D64)
+    pursuit_floor: bool = False     # with the MPC: turn at least as hard as Pure Pursuit asks
     pursuit_floor_margin: float = 1.0
-    mpc_track: bool = False         # MPC: also keep up with the line, point by point in time (D64)
+    mpc_track: bool = False         # MPC: also keep up with the line, point by point in time
     mpc_track_w: float = 1.0        # ...and the weight of that
-    mpc_center: float = 1.0         # MPC: weight of keeping to the line inside the lane (D64)
-    mpc_n: int = 11                 # MPC: steering choices per step (D61: finer steps, less twitching)
+    mpc_center: float = 1.0         # MPC: weight of keeping to the line inside the lane
+    mpc_n: int = 11                 # MPC: steering choices per step (finer steps, less twitching)
     steer_median: int = 0           # > 1: the wheel goal is the median of the last this many (one-frame spikes out)
     lock_boost_side: str = "both"   # "right"/"left": the extra throttle only turning that way - the board's U-turns
                                     # (clockwise: right; the car's tight circle, where full lock all but stops it)
@@ -322,23 +322,23 @@ class ControlParams:
                                     # first U-turn, taken at wheel 10-44 in the second lap, got none of it and crawled)
     lock_boost: float = 0.0         # Speed % added at full lock (from 30% of the wheel on), against drag
     wheel_deadband: float = 0.0     # Wheel % changes smaller than this are not made (0 = off)
-    wheel_tau: float = 0.0          # s: smooth the steering goal (D61: 0 = off)
+    wheel_tau: float = 0.0          # s: smooth the steering goal (0 = off)
     slow_wheel_free: float = 0.0    # this share of the wheel's range off centre does not slow the car (a straight's corrections)
-    slow_by_wheel: bool = False     # also slow down as the steering turns: in a turn, min_speed (D60)
-    fixed_speed_pct: float = 0.0    # > 0: drive at this Speed % throughout, no speed regulator (D59: first real drives)
-    wheel_limit: float = 50.0       # Wheel % never further than this from 50 (D59: 50 = full lock allowed)
-    floor_latch: bool = True        # a floor stop holds until G is pressed again (D59)
-    reverse_escape: bool = False    # stopped before the board's border: back up, then drive away (D56; measured, off)
+    slow_by_wheel: bool = False     # also slow down as the steering turns: in a turn, min_speed
+    fixed_speed_pct: float = 0.0    # > 0: drive at this Speed % throughout, no speed regulator (first real drives)
+    wheel_limit: float = 50.0       # Wheel % never further than this from 50 (50 = full lock allowed)
+    floor_latch: bool = True        # a floor stop holds until G is pressed again
+    reverse_escape: bool = False    # stopped before the board's border: back up, then drive away (measured, off)
     reverse_pct: float = 70.0       # Speed % backward (the car backs up slowly)
     reverse_time: float = 1.5       # s backing up, at most
     escape_out_time: float = 1.5    # s driving away at full lock, at a crawl, after backing up
     escape_tries: int = 4           # then it stays stopped
-    line_escape: bool = False       # D73: three-point turn before an edge line no turn avoids
+    line_escape: bool = False       # three-point turn before an edge line no turn avoids
     line_stop_clear: float = 0.12   # ...the chosen turn's clearance (ch) that stops the car
     line_back_time: float = 0.7     # ...s backing up with the wheel the other way
     line_out_min: float = 0.5       # ...s at full lock after it, at least
-    turn_latch: bool = False        # in a turn, only a steady seen line may steer the other way (D50: measured, worse)
-    turn_hold: bool = False         # keep a hard turn while the line is not well seen (D64)
+    turn_latch: bool = False        # in a turn, only a steady seen line may steer the other way (measured, worse)
+    turn_hold: bool = False         # keep a hard turn while the line is not well seen
     hold_from: float = 30.0         # Wheel % away from straight that counts as a hard turn
     hold_seen: float = 4.0          # a line seen at least this long (camera heights) ends the hold
     hold_time: float = 1.5          # seconds at most
@@ -346,9 +346,9 @@ class ControlParams:
     latch_frames: int = 4           # frames in a row the dashes must ask for the other way
     latch_margin: float = 5.0       # Wheel % past straight that counts as the other way
     slow_off_dashes: bool = False   # 24 Dec.: min_speed whenever the road's middle is not the dashed line itself
-    memory_crawl: bool = True       # crawl (min_speed) while only a remembered line is known (D40)
-    crawl_below: float = 1.0        # ...and only while its confidence is below this (1: always; D49)
-    feedforward: bool = True        # Speed % from a learned model of the motor, the regulator only trims (D41)
+    memory_crawl: bool = True       # crawl (min_speed) while only a remembered line is known
+    crawl_below: float = 1.0        # ...and only while its confidence is below this (1: always)
+    feedforward: bool = True        # Speed % from a learned model of the motor, the regulator only trims
     ff_top_speed: float = 26.0      # first guess: camera heights / s at Speed 100% (0.83 m/s, fast mode)
     ff_dead_zone: float = 12.0      # first guess: Speed % below which the car does not move
     ff_learn: float = 0.03          # how fast the motor model follows what is measured
@@ -369,10 +369,10 @@ class Command:
     # explanation, for the overlay and the logs
     target: tuple | None = None
     path: np.ndarray | None = None  # planned path in the lane (camera floor coordinates)
-    race_need: float = 0.0          # share of the car's tightest turn the corner-hugging line needs (D71)
-    setup: int = 0                  # setting up wide for a turn ahead: +1 right, -1 left (D46)
+    race_need: float = 0.0          # share of the car's tightest turn the corner-hugging line needs
+    setup: int = 0                  # setting up wide for a turn ahead: +1 right, -1 left
     free_blocked: bool = False      # free steering: no turn gets anywhere
-    clearance: float | None = None  # corridor steering (D67): how near the chosen turn comes to a wall
+    clearance: float | None = None  # corridor steering: how near the chosen turn comes to a wall
     keep_off: float | None = None   # how far from an edge line the car's middle is planned to stay (overlay)
     turn_deg: float = 0.0
     limit: str = "stopped"
@@ -381,7 +381,7 @@ class Command:
 
 
 def plan_kappa(path: np.ndarray, start: float, length: float, rear_axle: float, gain: float) -> float:
-    """The curvature to steer to follow a planned path (D71): the path's own bend between `start`
+    """The curvature to steer to follow a planned path: the path's own bend between `start`
     and `start + length` along it from the point nearest the car, plus a pull toward it (Pure Pursuit
     on a point `length` ahead, weighted by `gain`) that brings the car back if beside it."""
     path = np.asarray(path, float)
@@ -514,26 +514,26 @@ class Controller:
 
     def reset(self):
         self.other_frames = 0
-        self.hold_dir, self.hold_t, self.hold_wheel = 0.0, 0.0, 50.0   # turn hold (D64)
+        self.hold_dir, self.hold_t, self.hold_wheel = 0.0, 0.0, 50.0   # turn hold
         self.floor_frames = 0
         self.border_frames = 0
         self._v_now = None
         self._e_prev = None
         self._de = 0.0
         self.brake_left, self._was_stopped = 0.0, False
-        self.escape = None                # the reverse maneuver in progress (D56)
-        self.floor_stopped = False        # a floor stop, held until G (D59)
+        self.escape = None                # the reverse maneuver in progress
+        self.floor_stopped = False        # a floor stop, held until G
         self.escapes = 0
         self.escapes_line = 0
         self.normal_time = 0.0
         self.wheel = 50.0
-        self.race_w = None                # the corner-hugging plan's last weights (D71)
+        self.race_w = None                # the corner-hugging plan's last weights
         self.race_sh = None               # ...and the share of the car's turn it needs along it
-        self.outer_side = 0               # the wall followed by the "outer" planner (D71)
+        self.outer_side = 0               # the wall followed by the "outer" planner
         self.speed = 0.0                  # Speed % sent
         self._wheel_goals = deque(maxlen=9)
         self.v_ramp = None                # the target speed last used (accel_rate)
-        self.v_est = 0.0                  # the car's speed, from what was sent (D70, active braking)
+        self.v_est = 0.0                  # the car's speed, from what was sent (active braking)
         self.integral = 0.0 if self.p.feedforward else self.p.start_output
         self.lost_time = 0.0
         self.last_side = 0.0
@@ -567,7 +567,7 @@ class Controller:
         self.u_calm = 0.0             # free steering: road free ahead on the chosen turn
         self.rec_boost = 0.0              # extra Speed % while recovering, if the car stands still
         self.rec_still = 0.0
-        self.moving_pct = None            # Speed % that keeps the car rolling slowly (learned, D45)
+        self.moving_pct = None            # Speed % that keeps the car rolling slowly (learned)
         # motor model: steady speed = gain x (Speed % - dead zone); both learned while driving
         self.ff_gain = self.p.ff_top_speed / (100.0 - self.p.ff_dead_zone)
         self.ff_zero = self.p.ff_dead_zone
@@ -810,7 +810,7 @@ class Controller:
         return float(ks[i]), float(clear[i, best2[i]])
 
     def _corridor_steer(self, walls, path, target, v, dt, border=None, outer=None, memory=None):
-        """Steering in the corridor (D67): the turn toward the corridor's middle (Pure Pursuit), unless
+        """Steering in the corridor: the turn toward the corridor's middle (Pure Pursuit), unless
         that drives the car's body near a wall - then the nearest turn that keeps it off the walls;
         when none does, the one that keeps farthest. Every possible turn is driven, in a model of
         the car, for a second or so; the walls are moved to where the car will be when the command
@@ -909,7 +909,7 @@ class Controller:
         k_now = self._kappa_of(self.wheel)
         # the edge lines are feared; crossing one costs a lot but is possible (leaving the lane is
         # forgiven if the car comes back) - where no turn of the car stays inside, say a hairpin
-        # tighter than its tightest turn. The board's border is never crossed (D69)
+        # tighter than its tightest turn. The board's border is never crossed
         fear12 = p.fear_weight * np.maximum(p.fear_soft - clear12, 0.0) ** 2 \
             + np.where(wall_c < p.fear_hard, p.wall_cross * (1.0 + p.fear_hard - wall_c), 0.0) \
             + np.where(bord_c < p.border_hard, 1000.0 * (p.border_hard - bord_c + 0.01), 0.0)
@@ -920,7 +920,7 @@ class Controller:
             # how far round the corridor each plan gets (its end, projected on the middle line),
             # how far from the middle it ends and how well it heads along it there: a plan that
             # cuts in early and then cannot turn tightly enough does not get as far as one that
-            # keeps out and turns later (D67)
+            # keeps out and turns later
             line = resample(path, 0.2)
             seg = np.linalg.norm(np.diff(line, axis=0), axis=1)
             sl = np.concatenate([[0.0], np.cumsum(seg)])
@@ -928,7 +928,7 @@ class Controller:
             ey = Y[:, :, -1] + p.rear_axle * np.cos(H[:, :, -1])
             d2 = (ex[..., None] - line[None, None, :, 0]) ** 2 + (ey[..., None] - line[None, None, :, 1]) ** 2
             if p.progress_reach > 0:
-                # D70: no credit for "progress" the plan did not drive. In a U-turn the road's far leg
+                # no credit for "progress" the plan did not drive. In a U-turn the road's far leg
                 # lies one road width beside the near one; the nearest point of the middle line to a
                 # plan that cuts across is on the far leg, far round the road - and cutting across
                 # (over the edge lines, into the next lane) looked like the best plan
@@ -980,13 +980,13 @@ class Controller:
                 self.ff_zero += 0.5 * p.ff_learn * (np.clip(zero_now, 0.0, 40.0) - self.ff_zero)
         if v_target <= 0:
             return 0.0
-        if p.throttle_table:                             # measured on the car (D61)
+        if p.throttle_table:                             # measured on the car
             t = np.asarray(p.throttle_table, float)
             return float(np.interp(v_target, t[:, 1], t[:, 0]))
         return float(np.clip(self.ff_zero + v_target / max(self.ff_gain, 1e-3), 0.0, 100.0))
 
     def _v_of(self, pct: float) -> float:
-        """The speed a Speed % gives, by the measured table or the motor model (D61)."""
+        """The speed a Speed % gives, by the measured table or the motor model."""
         p = self.p
         if p.throttle_table:
             t = np.asarray(p.throttle_table, float)
@@ -1013,7 +1013,7 @@ class Controller:
         return max(speed_goal, self.floor) if v_target > 0.3 else speed_goal
 
     def _escape(self, fl, dt, turn, cmd):
-        """The reverse maneuver (D56), once the car has stopped before the board's border: back up
+        """The reverse maneuver, once the car has stopped before the board's border: back up
         with the wheels turned the other way (the nose swings away from the border), then drive off at
         full lock away from it, at a crawl. If the border is close ahead again, it starts over."""
         p, e = self.p, self.escape
@@ -1050,13 +1050,13 @@ class Controller:
         return 50.0 + 50.0 * away, crawl
 
     def motion_hint(self, dt: float):
-        """How far the car moved and turned over the last frame, by its own model (D48): the
+        """How far the car moved and turned over the last frame, by its own model: the
         speed measured last, and the curvature of the Wheel % it was given. For the line memory
         while the dashes are out of view and the odometry has nothing to measure: in a tight
         turn the steering goes on changing after the last measurement, and the turn it makes then
         is the one that matters. None until a speed was measured."""
         v = self.meter.value
-        if self.p.speed_open_loop:                  # the throttle's speed, not the camera's (D63)
+        if self.p.speed_open_loop:                  # the throttle's speed, not the camera's
             v = self._v_of(self.speed) if self.speed > 0 else 0.0
         if v is None or dt <= 0 or self.escape is not None or self.speed < 0:
             self._last_hint = None
@@ -1145,7 +1145,7 @@ class Controller:
                     self.turn_scale = float(np.clip(0.95 * self.turn_scale + 0.05 * r_, 0.5, 2.0))
         if p.speed_open_loop and self.speed > 0:
             # the camera's speed is not trusted on the real board: plan with the speed the throttle
-            # gives (D61; with v_meas wrong the plan looked too short and missed the turn ahead)
+            # gives (with v_meas wrong the plan looked too short and missed the turn ahead)
             v_meas = max(self._v_of(self.speed), 0.3)
         cmd.speed_measured = v_meas
         self._v_now = v_meas
@@ -1179,12 +1179,12 @@ class Controller:
                         else p.default_lane_width
                 band = max(0.0, lane / 2 - p.car_half_width - p.lane_margin)
                 if p.planner == "outer":
-                    # along the outside of the turn (D71)
+                    # along the outside of the turn
                     path, self.outer_side = plan_outer(
                         curve, getattr(view, "left_wall", None), getattr(view, "right_wall", None), lane,
                         p.car_half_width, p.outer_margin, self.outer_side, p.outer_turn, p.outer_look)
                 elif p.planner == "race":
-                    # the corner-hugging line (D71), between the edge lines the corridor sees
+                    # the corner-hugging line, between the edge lines the corridor sees
                     path, self.race_w, race_sh = plan_race(
                         curve, getattr(view, "left_wall", None), getattr(view, "right_wall", None), lane,
                         p.car_half_width, p.race_margin, self._kplan["left"], self._kplan["right"],
@@ -1205,7 +1205,7 @@ class Controller:
                         path, self.race_w = curve, None
                         cmd.limit = "race line rejected"
                 elif p.planner == "wide":
-                    # the widest line through turns tighter than the car can turn (D64)
+                    # the widest line through turns tighter than the car can turn
                     path = plan_wide(curve, band, p.turn_reserve * self._kplan["left"],
                                      p.turn_reserve * self._kplan["right"], center_weight=p.center_weight,
                                      bend_weight=p.wide_bend, knot=p.wide_knot, horizon=p.wide_horizon,
@@ -1214,7 +1214,7 @@ class Controller:
                     path = plan_path(curve, band, p.turn_reserve * self._kplan["left"],
                                      p.turn_reserve * self._kplan["right"], center_weight=p.center_weight)
             elif p.corner_setup:
-                # set up wide for a sharp turn ahead (D46): move to the outside before it
+                # set up wide for a sharp turn ahead: move to the outside before it
                 cw = getattr(view, "corridor_width", None)
                 if cw and 2.0 < cw < 6.0:
                     # the width between the two edge lines, as the corridor measures it: the dashes'
@@ -1330,7 +1330,7 @@ class Controller:
                 target = np.asarray(target, float) - hold_side_ * p.bend_wide * np.array([t_[1], -t_[0]])
             kappa = None
             if p.steering == "plan":
-                # follow the plan itself (D71): the plan starts where the car is, as it is heading, so
+                # follow the plan itself: the plan starts where the car is, as it is heading, so
                 # its own bend just ahead is the turn to make now; and a pull back onto it if the car
                 # (after the video's delay) is beside it
                 kappa = plan_kappa(path, p.plan_from, p.plan_len, p.rear_axle, p.plan_gain)
@@ -1348,7 +1348,7 @@ class Controller:
                 if self.free_ahead < p.free_stop:
                     cmd.free_blocked = True                  # no turn gets anywhere: stop (below)
             elif p.steering == "corridor" and getattr(view, "walls", None):
-                # a known board's own edge is feared too (D68)
+                # a known board's own edge is feared too
                 walls_now, outer = list(view.walls), None
                 if p.fear_all_lines and getattr(view, "lines", None):
                     # every edge line seen is feared, not only the two taken for the side walls: a
@@ -1639,7 +1639,7 @@ class Controller:
                         target = np.array([np.sign(x_) * max(a_ - p.steer_tol, 0.0) * 1.5, float(target[1])])
                 kappa = steer_pursuit(path, v_meas, p, target)
             elif p.pursuit_floor and not (p.u_lock and (self.u_lock_phase in ("prepare", "turn") or self.u_exit_t > 0)):
-                # turn in early (D64): the MPC looks less than a second ahead and keeps straight
+                # turn in early: the MPC looks less than a second ahead and keeps straight
                 # until the turn is upon it; a car whose tightest turn is wider than the board's
                 # turn must start turning before that. Pure Pursuit aims at a point a few camera
                 # heights along the line: when it asks for a harder turn the same way, it is taken
@@ -1686,7 +1686,7 @@ class Controller:
             # line as it is drawn (measured in closed loop: planning speed on the path left the track)
             line_now = self._predict(curve, v_meas, dt)
             if p.speed_on_path and p.use_planner:
-                line_now = path             # D71: the speed the planned line allows, not the middle's
+                line_now = path             # the speed the planned line allows, not the middle's
             if p.speed_mode == "profile":
                 v_target, cmd.limit = speed_profile(np.vstack([[0.0, 0.0], line_now]), v_meas, p,
                                                     self.kmax["left"], self.kmax["right"])
@@ -1694,7 +1694,7 @@ class Controller:
             else:
                 v_target, cmd.limit, cmd.turn_deg = self._speed_target(view, line_now, L, v_meas)
             if p.race_speed and p.use_planner and p.planner == "race":
-                # D71: the corner-hugging line's own need decides the speed - fast while the line
+                # the corner-hugging line's own need decides the speed - fast while the line
                 # ahead needs little of the car's turn, slow where it needs nearly all of it
                 # each point of the line allows a speed by the share of the car's turn it needs; the
                 # car must be able to slow to it by then (decel_rate), so the nearest tight bend rules
@@ -1712,7 +1712,7 @@ class Controller:
                     and not (prep_ and cmd.clearance >= p.u_prep_fear):
                 # (getting ready for a sharp turn, the car keeps near the outside edge on purpose: not
                 # a reason to crawl - 19 Dec. 17:37: 10 s at 11.5% along the bottom of the board)
-                v_target, cmd.limit = min(v_target, p.min_speed), "fear"      # near a wall: crawl (D67)
+                v_target, cmd.limit = min(v_target, p.min_speed), "fear"      # near a wall: crawl
             if p.memory_crawl and getattr(view, "source", "") == "memory" and view.confidence < p.crawl_below:
                 v_target, cmd.limit = min(v_target, p.min_speed), "memory"
             if self.u_exit_t > 0:
@@ -1762,7 +1762,7 @@ class Controller:
                     self.bend_coast_t = p.bend_coast
                 self.bend_seen = big_
             if p.slow_by_wheel:
-                # turning hard means being in a turn: slow; straightening out: speed up again (D60)
+                # turning hard means being in a turn: slow; straightening out: speed up again
                 share = min(abs(self.wheel - 50.0) / max(p.wheel_limit, 1.0), 1.0)
                 if p.slow_wheel_free > 0:
                     # small corrections on a straight are not a turn: no slowing for them (25 Dec., Yair)
@@ -1784,7 +1784,7 @@ class Controller:
             ff = self._feedforward(v_target, v_meas)      # also learns the motor model (used below)
             base = ff if p.feedforward else 0.0
             if p.speed_open_loop:
-                # the real car (D60): the camera's speed measurement is not good enough on a busy
+                # the real car: the camera's speed measurement is not good enough on a busy
                 # board to regulate on; the calibration drive's motor model is. Fast where the
                 # line ahead is straight, slow before and in turns, faster again as it straightens
                 speed_goal = ff
@@ -1807,7 +1807,7 @@ class Controller:
                 self.moving_pct = self.speed if self.moving_pct is None else \
                     0.9 * self.moving_pct + 0.1 * self.speed
             # never let the throttle fall below it while the car should be moving: below it the car
-            # stops, and from a standstill it only starts again at more throttle, with a jump (D45)
+            # stops, and from a standstill it only starts again at more throttle, with a jump
             if self.moving_pct is not None and v_target > 0.3 and not p.speed_open_loop:
                 speed_goal = max(speed_goal, self.moving_pct - p.keep_rolling_margin)
             cmd.target = (float(target[0]), float(target[1]))
@@ -1818,15 +1818,15 @@ class Controller:
             if self.lost_time < p.lost_timeout:                    # 1. short gap: keep going
                 wheel_goal, speed_goal = self.wheel, max(self.speed, self.floor,
                                                          (self.moving_pct or 0.0) - p.keep_rolling_margin)
-                if p.speed_open_loop:                              # slowly (D60)
+                if p.speed_open_loop:                              # slowly
                     speed_goal = self._feedforward(p.min_speed, None)
                 cmd.limit = "searching"
             elif self.lost_time < p.lost_timeout + p.recovery_time:  # 2. turn back toward the line
                 side = self.last_side if self.last_side != 0 else (self.wheel - 50.0)
                 wheel_goal = 100.0 if side > 0 else 0.0
-                # enough to move: above the motor's dead zone as learned while driving (D41)
+                # enough to move: above the motor's dead zone as learned while driving
                 speed_goal = max(p.recovery_speed, self.ff_zero + p.recovery_margin)
-                if p.speed_open_loop:                              # slowly (D60)
+                if p.speed_open_loop:                              # slowly
                     speed_goal = self._feedforward(p.min_speed, None)
                 # what kept the car rolling keeps it rolling now: a car that stops here, stops for
                 # good (it cannot see the line from where it stands), and starts again with a jump
@@ -1834,7 +1834,7 @@ class Controller:
                     speed_goal = max(speed_goal, self.moving_pct)
                 # if the picture still stands still, add a little at a time, never much; and as soon
                 # as the car moves, take half of it back: a stuck car breaks free at more throttle than
-                # it needs to keep moving, and the video shows the motion a moment late (D45)
+                # it needs to keep moving, and the video shows the motion a moment late
                 still = getattr(view, "still", None) if view is not None else None
                 if still:
                     self.rec_still += dt
@@ -1851,7 +1851,7 @@ class Controller:
                 wheel_goal, speed_goal = self.wheel, 0.0
                 cmd.limit = "lost"
 
-        # turn latch (D50): in a tight turn the line leaves the picture, and what takes its place for a
+        # turn latch: in a tight turn the line leaves the picture, and what takes its place for a
         # moment (a drifting memory, a dash-like pattern on the floor beyond the board) often asks to
         # steer the other way: the car then leaves the turn on the outside and does not come back.
         # In a turn, steer the other way only when dashes are seen asking for it a few frames in a row
@@ -1868,7 +1868,7 @@ class Controller:
         else:
             self.other_frames = 0
 
-        # turn hold (D64): in a turn tighter than the car's own, the dashes leave the picture on the
+        # turn hold: in a turn tighter than the car's own, the dashes leave the picture on the
         # inside and what is left (a short piece of line, the memory) looks straighter than the turn
         # is: the car eased off, ran wide and off the board (test day, and in the matched simulator,
         # where a perfect picture made the same turns). Once turning hard, keep turning at least as
@@ -1880,7 +1880,7 @@ class Controller:
                 (getattr(view, "visible_length", 0.0) or 0.0) < p.hold_seen or \
                 float(np.hypot(*c[0])) > p.hold_near       # a line that starts far off is another part of the board
             way = 1.0 if self.wheel > 50 else -1.0
-            # only a turn the road itself makes that way (D65: a swing to the right before a left turn
+            # only a turn the road itself makes that way (a swing to the right before a left turn
             # was held, and the car crossed the lane and the board)
             road_way = float(getattr(view, "turn", 0) or 0) if view is not None else 0.0
             if self.hold_dir == 0 and hard and weak and road_way == way:
@@ -1892,7 +1892,7 @@ class Controller:
                 elif (wheel_goal - 50.0) * self.hold_dir < (self.hold_wheel - 50.0) * self.hold_dir:
                     wheel_goal, cmd.limit = self.hold_wheel, "turn hold"
 
-        # edge guard (D47): an edge line straight ahead, near, is about to be crossed whatever the
+        # edge guard: an edge line straight ahead, near, is about to be crossed whatever the
         # line says (the exits are to the outside of a turn, at full lock or worse, toward it):
         # turn at least as hard as its distance asks, the way it runs. Not while recovering:
         # then the car is off the road and the edges around it are of no use
@@ -1907,7 +1907,7 @@ class Controller:
                     speed_goal = min(speed_goal, max(self.moving_pct or 0.0, self.ff_zero) )
                 cmd.limit = "edge guard"
 
-        # floor guard (D54): the floor beyond the board's border ahead (its color, seen in the picture).
+        # floor guard: the floor beyond the board's border ahead (its color, seen in the picture).
         # Off the board the car cannot climb back: turn away from it at full lock, at a crawl; if it is
         # close and straight ahead, stop - a stopped car can still be saved, a fallen one cannot
         fl = getattr(view, "floor", None) if view is not None else None
@@ -1919,7 +1919,7 @@ class Controller:
             self.normal_time = 0.0
         if fl is None or (fl[0] < p.floor_stop and getattr(view, "floor_near", 0.0) < p.floor_stop):
             self.floor_frames = 0
-        # border stop (D69): a known board's own edge right in front of the car - the picture of
+        # border stop: a known board's own edge right in front of the car - the picture of
         # the board says exactly where it ends, whatever the floor looks like
         border = getattr(view, "border", None) if view is not None else None
         if p.border_stop > 0 and border is not None and len(border):
@@ -1940,7 +1940,7 @@ class Controller:
 
             near = hits(self._kappa_of(self.wheel))
             if p.border_any_arc and near >= 3:
-                # D70: stop only if the car cannot keep off the border any more - not if a harder turn,
+                # stop only if the car cannot keep off the border any more - not if a harder turn,
                 # to either side, still keeps it on the board; then it turns that way at full lock
                 spare = [w for w in (0.0, 100.0) if hits(self._kappa_of(w)) < 3]
                 if not spare and p.border_stop_hard > 0:
@@ -1961,7 +1961,7 @@ class Controller:
                 speed_goal, cmd.limit = 0.0, "border stop"
                 self.speed = 0.0
                 if p.reverse_escape and self.escapes < p.escape_tries:
-                    # D70: as at the floor (D56) - back up, the nose swinging the way it was turning
+                    # as at the floor - back up, the nose swinging the way it was turning
                     self.escape = {"phase": "stop", "t": 0.0, "away": 1.0 if self.wheel >= 50.0 else -1.0}
                     self.escapes += 1
                 else:
@@ -1971,7 +1971,7 @@ class Controller:
         if p.line_escape and self.escape is None and not self.floor_stopped and has_line \
                 and cmd.clearance is not None and cmd.clearance < p.line_stop_clear \
                 and self.escapes_line < p.escape_tries:
-            # D73: an edge line close ahead and no turn keeps off it (a hairpin tighter than the
+            # an edge line close ahead and no turn keeps off it (a hairpin tighter than the
             # car's turn): stop, back up with the wheel the other way, and go on at full lock - a
             # three-point turn, instead of driving over the line
             side = 1.0 if self.wheel >= 50.0 else -1.0
@@ -1979,10 +1979,10 @@ class Controller:
             self.escapes_line += 1
             self.speed = 0.0
             if p.brake_time > 0 and self.v_est > 0.5:
-                self.brake_left = p.brake_time      # stop where it is: a pulse backward (D69)
+                self.brake_left = p.brake_time      # stop where it is: a pulse backward
         if self.escape is None and cmd.clearance is not None and cmd.clearance > p.line_stop_clear + 0.3:
             self.escapes_line = 0
-        if self.floor_stopped:                             # held until G (D59)
+        if self.floor_stopped:                             # held until G
             wheel_goal, speed_goal, cmd.limit = self.wheel, 0.0, "floor stop"
         elif self.escape is not None:
             wheel_goal, speed_goal = self._escape(fl, dt, getattr(view, "turn", 0) if view is not None else 0, cmd)
@@ -1990,7 +1990,7 @@ class Controller:
             away = -1.0 if fl[2] > fl[1] else 1.0              # more floor on the right: turn left
             if p.floor_steer:
                 wheel_goal = 50.0 + 50.0 * away
-            # stop only when the floor stays there a few frames in a row (D64): a shadow or a glint on
+            # stop only when the floor stays there a few frames in a row: a shadow or a glint on
             # the board shows up for a frame and stopped the car on a straight in the middle of the board
             stop_now = fl[0] >= p.floor_stop
             if p.floor_stop_any > 0:
@@ -1999,7 +1999,7 @@ class Controller:
                 stop_now = getattr(view, "floor_near", 0.0) >= p.floor_stop or fl[0] >= p.floor_stop_any
             if p.floor_trust_walls and p.steering == "corridor" and cmd.clearance is not None \
                     and cmd.clearance >= p.fear_hard:
-                # the car is keeping inside the corridor's walls (D67): the floor beyond them is
+                # the car is keeping inside the corridor's walls: the floor beyond them is
                 # what is seen near every turn of a road along the board's border, not a danger.
                 # Only floor right in front of the car stops it then
                 stop_now = getattr(view, "floor_near", 0.0) >= p.floor_stop
@@ -2020,7 +2020,7 @@ class Controller:
                 else:
                     speed_goal, cmd.limit = min(speed_goal, crawl), "floor"
 
-        # first real drives (D59): one fixed throttle while driving, and a cap on the steering
+        # first real drives: one fixed throttle while driving, and a cap on the steering
         if p.fixed_speed_pct > 0 and speed_goal > 0 and self.escape is None:
             speed_goal = p.fixed_speed_pct
         if p.steer_median > 1:
@@ -2085,7 +2085,7 @@ class Controller:
         if not enabled:
             speed_goal, cmd.limit = 0.0, "stopped"
 
-        # smoothing (rate limits; and a low-pass on the steering goal, D61)
+        # smoothing (rate limits; and a low-pass on the steering goal)
         at_lock = abs(wheel_goal - 50.0) >= min(p.wheel_limit, 50.0) - 0.5
         if p.wheel_deadband > 0 and abs(wheel_goal - self.wheel) < p.wheel_deadband and not at_lock:
             # small changes are not sent: the servo was heard working all the time over changes of
@@ -2106,25 +2106,25 @@ class Controller:
         self.wheel += float(np.clip(wheel_goal - self.wheel, -rate_ * dt, rate_ * dt))
         self.speed += float(np.clip(speed_goal - self.speed, -p.decel * dt, p.accel * dt))
         if self.escape is not None and self.escape.get("line") and enabled:
-            self.speed = float(speed_goal)          # D73: a three-point turn's moves are not ramped
+            self.speed = float(speed_goal)          # a three-point turn's moves are not ramped
         if not enabled or (not has_line and self.lost_time >= p.lost_timeout + p.recovery_time):
             self.speed = 0.0
             if not enabled:
                 self.wheel = 50.0
                 self.integral = 0.0 if p.feedforward else p.start_output
-        # a stop at the border brakes (D69): a short pulse backward. Rolling on, the car went
+        # a stop at the border brakes: a short pulse backward. Rolling on, the car went
         # 3 camera heights after the stop (half a second of delay and then coasting) and fell
         if self.floor_stopped and not self._was_stopped and p.brake_time > 0 and enabled:
             self.brake_left = p.brake_time
         self._was_stopped = self.floor_stopped
         cmd.wheel = float(np.clip(round(self.wheel, 1), 0, 100))
-        cmd.speed = float(np.clip(round(self.speed, 1), -100, 100))     # < 0: backward (D56)
+        cmd.speed = float(np.clip(round(self.speed, 1), -100, 100))     # < 0: backward
         if self.brake_left > 0:
             self.brake_left -= dt
             cmd.speed = -float(p.brake_pct)
-        # active braking (D70): the motor only coasts down (about 0.8 s), too slow to shed speed before
+        # active braking: the motor only coasts down (about 0.8 s), too slow to shed speed before
         # a turn the camera saw late. Running it backward for a moment brakes. The car's speed is
-        # estimated from what was sent (the camera's speed is not trusted on the real boards, D61)
+        # estimated from what was sent (the camera's speed is not trusted on the real boards)
         braking = False
         if p.active_brake > 0 and enabled and self.escape is None and not self.floor_stopped \
                 and self.brake_left <= 0 and cmd.speed >= 0:

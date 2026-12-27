@@ -1,4 +1,4 @@
-"""The simulated car's physics (decision D41): a dynamic single-track ("bicycle") model.
+"""The simulated car's physics (): a dynamic single-track ("bicycle") model.
 
 Until now the simulated car followed its wheels exactly (a kinematic model): it could never slide,
 and its speed simply approached Speed% x top speed. The real car has a mass, tyres with limited
@@ -7,7 +7,7 @@ units (metres, kilograms, seconds); the simulator converts to camera heights (1 
 
 The car (WLtoys 6401, 1/64): about 29 g without the camera, 0610 coreless motor, 3.7 V 100 mAh
 battery, top speed 3 km/h (0.83 m/s) in the fast mode, 2.5 and 1.7 km/h in the others; 4.4 cm
-wheelbase, about 13 cm tightest turning radius (hardware report, D36).
+wheelbase, about 13 cm tightest turning radius (hardware report).
 
 Model, per time step (a few milliseconds):
 - Steering servo: Wheel % -> angle (per-side maximum), moved at a limited rate with a short lag,
@@ -65,7 +65,7 @@ class VehicleParams:
     top_speed: float = 0.83          # m/s at Speed 100% with a full battery (the fast mode)
     accel_time: float = 0.35         # s: motor time constant m v0 / F_stall
     dead_zone: float = 0.12          # throttle share that does not move the car
-    reverse_share: float = 0.35      # backward top speed as a share of the forward one (slow, D56)
+    reverse_share: float = 0.35      # backward top speed as a share of the forward one (slow)
     motor_brake: float = 0.3         # braking when driven slower than it rolls (0 = coast)
     rolling: float = 0.05            # rolling resistance + drivetrain friction coefficient
     kinematic_below: float = 0.03    # m/s: slower than this, no tyre slip (our car drives at 3 cm/s,
@@ -151,7 +151,7 @@ class Vehicle:
         fz_r = m * G * lf / L + m * self.ax * p.cg_height / L
         fz_f, fz_r = max(fz_f, 0.1 * m * G), max(fz_r, 0.1 * m * G)
 
-        # backward (D56): slow, so the kinematic model is enough; the motor runs the other way at
+        # backward: slow, so the kinematic model is enough; the motor runs the other way at
         # reverse_share of its forward top speed, with the same dead zone and time constant
         if speed_pct < 0 or self.vx < 0:
             u = -speed_pct / 100.0

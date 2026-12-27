@@ -1,4 +1,4 @@
-"""The outer edge line as a second reference in tight turns (decision D47).
+"""The outer edge line as a second reference in tight turns ().
 
 In a tight turn the dashed center line leaves the side of the picture (the camera sees about
 47 degrees to each side), but the edge line on the OUTSIDE of the turn stays close and in view
@@ -139,7 +139,7 @@ def turn_of(line: np.ndarray | None, max_radius: float = 8.0, min_turn_deg: floa
 
 def edge_ahead(edges: list[np.ndarray], half_width: float = 0.6, far: float = 6.0,
                turn: int = 0, agree: bool = False) -> tuple[float | None, int]:
-    """The nearest edge line straight ahead of the car, and the way to turn to stay off it (D47).
+    """The nearest edge line straight ahead of the car, and the way to turn to stay off it.
 
     Straight ahead = within `half_width` of the car's line of travel, up to `far`. The way to
     turn is the way the edge line runs there: turning to run along it is the shortest way not to

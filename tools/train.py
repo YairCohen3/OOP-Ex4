@@ -13,7 +13,7 @@ How it works (a "cross-entropy" search, simple and robust):
 
 Score of one run: laps per minute, minus 100 if the car left the track. Averaged over the runs,
 one exit still costs more than any speed gain, so sets that never leave the track always win
-(an exit fails the run in class, D10). The score of a parameter set is the mean over tracks.
+(an exit fails the run in class). The score of a parameter set is the mean over tracks.
 
 The best set is saved to trained/control.yaml, which the controller then uses (FR-3.6).
 Same seed, same result (FR-11.4).
@@ -54,7 +54,7 @@ SPACE = {
     "wheel_rate": (150.0, 800.0),
     "recovery_time": (0.0, 3.0),
 }
-# kept from the current settings when saving (the methods chosen by the control study, D40)
+# kept from the current settings when saving (the methods chosen by the control study)
 METHOD_KEYS = ["steering", "speed_mode", "decel_rate", "unknown_factor", "mpc_horizon", "mpc_switch",
                "mpc_heading", "mpc_change", "recovery_time", "recovery_speed"]
 # Per run. The score of a set is the mean over N runs, so each exit costs EXIT_PENALTY / N on it.
@@ -82,7 +82,7 @@ def save(best: dict, best_score: float, history: list, args, final: bool):
         f.write("# Controller parameters found by tools/train.py. Delete this file to use config.yaml's.\n")
         # only the trained parameters: the car's measured numbers (wheelbase, steering limits,
         # delay...) stay in config.yaml, so that updating them there takes effect
-        kept = {k: best[k] for k in METHOD_KEYS if k in best}      # the chosen methods (D40)
+        kept = {k: best[k] for k in METHOD_KEYS if k in best}      # the chosen methods
         yaml.safe_dump({"training": meta, "control": {**kept, **{k: round(float(best[k]), 3) for k in SPACE}}}, f,
                        sort_keys=False)
     (out / "history.json").write_text(json.dumps(history, indent=2))

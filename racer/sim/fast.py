@@ -15,7 +15,7 @@ would report, from the true track, with the errors measured on the real percepti
   position, growing with distance; the found line ending early in some frames (on average
   about 2/3 of the line in view is found); now and then a frame without a line, or with a
   wrong dash chained on so the far part bends off.
-- Odometry from the true motion, with noise; the same line memory (D39) as the real perception.
+- Odometry from the true motion, with noise; the same line memory as the real perception.
 
 The control methods are then compared here, and the best ones checked in the full simulator.
 """
@@ -62,7 +62,7 @@ class FastPerception:
         self.last_motion = None
         self.lost_frames = 0
         self.use_corridor = bool((params or {}).get("use_corridor", False))
-        self.wall_view = bool((params or {}).get("fast_wall_view", True))     # D70: only what the camera saw
+        self.wall_view = bool((params or {}).get("fast_wall_view", True))     # only what the camera saw
         self.floor_arc = bool(p.get("floor_arc", False))
         self.floor_arc_len = float(p.get("floor_arc_len", 2.5))
         self.floor_lock = tuple(p.get("floor_lock", (0.2, 0.3)))
@@ -72,9 +72,9 @@ class FastPerception:
 
     def _walls(self, sim, pose, view, sim_cam=None):
         """The two edge lines near the car, as the corridor would report them: the parts the camera
-        sees now (D70: not the whole truth - in a tight turn the walls leave the picture as in the
+        sees now (not the whole truth - in a tight turn the walls leave the picture as in the
         full simulator), and the parts seen within the last corridor_keep frames, moved with the car
-        (the corridor keeps them, D67)."""
+        (the corridor keeps them)."""
         t = self.track
         cx, cy, h = pose
         f = np.array([np.cos(h), np.sin(h)])
@@ -110,7 +110,7 @@ class FastPerception:
         if len(walls) == 2:
             view.left_wall, view.right_wall = walls
         # the corridor's middle where a wall is known (Perception: the middle replaces the dash line,
-        # also where no dash is in view, D67)
+        # also where no dash is in view)
         mid = t.center[ids][known] - np.array([cx, cy])
         mid = np.column_stack([mid @ r, mid @ f])
         mid = mid[(mid[:, 1] > -0.5) & (np.hypot(mid[:, 0], mid[:, 1]) < self.wall_ahead)][::4]
@@ -147,7 +147,7 @@ class FastPerception:
             self.last_motion, self.lost_frames = (moved, turned), 0
         else:
             self.lost_frames += 1
-        # standing still: the picture has not changed in about half a second (as Perception, D45)
+        # standing still: the picture has not changed in about half a second (as Perception)
         self.poses.append((sim.frame_time, pose))
         while len(self.poses) > 2 and sim.frame_time - self.poses[1][0] >= 0.5:
             self.poses.popleft()
@@ -159,7 +159,7 @@ class FastPerception:
         if self.use_memory:
             if moved is not None:
                 motion = (moved, turned)
-            elif self.use_motion_hint and hint is not None:      # the car's own model (D48)
+            elif self.use_motion_hint and hint is not None:      # the car's own model
                 motion = hint
             elif self.last_motion is not None and self.lost_frames <= self.memory.max_frames:
                 motion = self.last_motion
@@ -176,9 +176,9 @@ class FastPerception:
             first = view.center[0]
             view.visible_length = float(np.hypot(*first) + np.linalg.norm(np.diff(view.center, axis=0), axis=1).sum())
         view.road_width = self.road_width
-        if self.use_corridor:                  # the corridor's walls, from the truth (D67)
+        if self.use_corridor:                  # the corridor's walls, from the truth
             self._walls(sim, pose, view, sim_cam)
-        if self.use_floor:                     # the floor beyond the board, from the truth (D55)
+        if self.use_floor:                     # the floor beyond the board, from the truth
             cx, cy, h = pose
             f = np.array([np.cos(h), np.sin(h)])
             r = np.array([-f[1], f[0]])
@@ -186,7 +186,7 @@ class FastPerception:
                      for k, g in self._floor_grid.items()}
             view.floor = (share["ahead"], share["left"], share["right"])
             if self.floor_arc:
-                # as Perception (D64, D70): the floor along the way the car turns now and its tightest
+                # as Perception: the floor along the way the car turns now and its tightest
                 # turn that way, only where the camera sees the floor, and very near
                 k_now = hint[1] / hint[0] if (hint is not None and hint[0] > 1e-4) else 0.0
                 way = np.sign(k_now) if abs(k_now) > 0.03 else self._turn_ahead(sim, pose)

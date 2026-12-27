@@ -3,7 +3,7 @@
 Everything here works in the bird's-eye view (BEV), where distances are in
 camera heights. Size checks are only broad sanity limits (a dash is not bigger
 than a car, a line is thinner than the road); the real sorting compares blobs
-with each other and with how they line up (decision D19).
+with each other and with how they line up ().
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ class RoadColor:
         self.patch = patch      # x_min, x_max, y_min, y_max in floor units
         self.adapt = adapt      # how fast the remembered color follows new samples
         self.lab = None
-        self.anchor = None      # the board's own color, learned on the track (D54); None = not known
+        self.anchor = None      # the board's own color, learned on the track; None = not known
         self.anchor_max = 14.0  # a sample farther than this from it is not the board (the floor beyond)
 
     def update(self, bev_lab: np.ndarray, bev, valid: np.ndarray) -> np.ndarray:
@@ -121,7 +121,7 @@ def find_blobs(mask: np.ndarray, bev) -> tuple[list[Blob], np.ndarray]:
 
 
 def road_around(blob: Blob, labels: np.ndarray, mask: np.ndarray, valid: np.ndarray, ring_px: int = 5) -> float:
-    """Share of the ring around a blob (ring_px wide, inside the picture) that is road surface (D51).
+    """Share of the ring around a blob (ring_px wide, inside the picture) that is road surface.
 
     A dash is a mark painted on the road: road all round it. A piece of the board's border (the floor
     beyond it is not road color), a mark on the floor beyond the board, or a fragment of a big dark
@@ -148,7 +148,7 @@ def classify(blobs: list[Blob], max_dash_area: float = 2.0, max_dash_length: flo
     A blob can be a dash candidate and an edge candidate at the same time
     (b.kind == "dash", b.maybe_edge == True): a long dash and a short piece of an edge
     line look alike on their own. Real dashes come in a row of similar, evenly spaced
-    blobs, which the chain checks (decision D19: no fixed sizes for a particular track).
+    blobs, which the chain checks (: no fixed sizes for a particular track).
     Tiny specks are dropped relative to the typical dash size in this frame.
     """
     for b in blobs:
@@ -170,7 +170,7 @@ def classify(blobs: list[Blob], max_dash_area: float = 2.0, max_dash_length: flo
                 b.kind = "edge" if b.maybe_edge else "other"
 
 
-L_WEIGHT = 0.3   # lightness counts less than color: the camera's exposure changes it (D57)
+L_WEIGHT = 0.3   # lightness counts less than color: the camera's exposure changes it
 
 
 def color_distance(lab, ref) -> np.ndarray:
@@ -183,7 +183,7 @@ def color_distance(lab, ref) -> np.ndarray:
 
 def floor_mask(bev_lab: np.ndarray, valid: np.ndarray, board_lab, bev, contrast: float = 10.0,
                dark: float = 50.0, big_area: float = 2.0) -> np.ndarray:
-    """Pixels of the floor beyond the board (D54): a color clearly other than the board's own
+    """Pixels of the floor beyond the board: a color clearly other than the board's own
     (learned on the track), not a dark marking, in a large area (markings are thin lines and small
     dashes; the floor beyond the border is one large area)."""
     d = color_distance(bev_lab, board_lab)
@@ -200,7 +200,7 @@ def floor_ahead(is_floor: np.ndarray, valid: np.ndarray, bev, ahead=(0.8, 2.5),
                 side=(2.5, 3.5)) -> tuple[float, float, float]:
     """The share of floor (beyond the board) straight ahead of the car: in a strip +-ahead[0] wide,
     up to ahead[1] beyond the nearest visible floor; and the same to the left and to the right
-    (within side[0] sideways, side[1] ahead), to know which way is away from it (D54).
+    (within side[0] sideways, side[1] ahead), to know which way is away from it.
     Returns (ahead, left, right), each 0..1."""
     H, W = is_floor.shape
 
@@ -222,7 +222,7 @@ def floor_ahead(is_floor: np.ndarray, valid: np.ndarray, bev, ahead=(0.8, 2.5),
 
 def floor_on_arc(is_floor: np.ndarray, valid: np.ndarray, bev, kappa: float, rear_axle: float = 1.125,
                  length: float = 2.5, half: float = 0.8) -> float:
-    """The share of floor on the way the car is going (D64): like the strip straight ahead of
+    """The share of floor on the way the car is going: like the strip straight ahead of
     floor_ahead, but bent along the turn the car is making (curvature kappa, + = right, of the
     rear axle's path). Straight ahead of a car in a turn near the board's border is the floor,
     while its way round the turn is not."""

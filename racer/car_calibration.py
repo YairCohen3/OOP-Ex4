@@ -1,4 +1,4 @@
-"""Measuring the car (FR-13.2, decision D42): a calibration drive, and fitting the car's numbers.
+"""Measuring the car (FR-13.2, ): a calibration drive, and fitting the car's numbers.
 
 On the first day with the car we need its own numbers: how fast it goes for each Speed %, below
 which Speed % it does not move at all, how quickly it speeds up and slows down, how tightly it
@@ -53,7 +53,7 @@ class CalibrationDrive:
 
     def __init__(self, controller, schedule=SCHEDULE, start_pct: float = 25.0):
         self.ctrl = controller
-        self.start_speed = float(start_pct)     # the first seconds: a gentle fixed throttle (D58)
+        self.start_speed = float(start_pct)     # the first seconds: a gentle fixed throttle
         self.schedule = schedule
         self.ends = np.cumsum([d for d, _ in schedule])
         self.log: list[LogRow] = []

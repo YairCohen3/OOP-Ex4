@@ -146,7 +146,7 @@ def test_recorder_one_row_per_frame(tmp_path):
     assert (rec.folder / "original.mp4").exists() and (rec.folder / "overlay.mp4").exists()
 
 
-# ---- lane planner (D38) ----
+# ---- lane planner ----
 
 from racer.control.planner import plan_path  # noqa: E402
 from racer.control.controller import tightest_radius  # noqa: E402
@@ -199,7 +199,7 @@ def test_steering_limit_learns_a_weaker_side():
     assert ctrl.kmax["left"] == ctrl.kmax_nominal["left"]
 
 
-# ---- methods of the control study (D40) ----
+# ---- methods of the control study ----
 
 def _method(name, **kw):
     return Controller(ControlParams(steering=name, use_planner=False, latency=0.0, **kw))
@@ -214,7 +214,7 @@ def test_every_steering_method_steers_toward_the_line():
 
 def test_every_steering_method_follows_a_turn():
     # (not Stanley: it reads the line at the front axle, where the camera cannot see, and the
-    # line extended back from where a turn starts heads the wrong way - why it did badly, D40)
+    # line extended back from where a turn starts heads the wrong way - why it did badly)
     # in the middle of a left turn of radius 4 (MPC may rightly wait while a turn is still ahead)
     a = np.linspace(0.0, np.pi / 2, 80)
     arc = np.column_stack([-4.0 + 4.0 * np.cos(a), -1.125 + 4.0 * np.sin(a)])
@@ -248,7 +248,7 @@ def test_fast_mode_runs_and_reports():
 
 
 def test_corner_setup_moves_to_the_outside_before_a_sharp_turn():
-    """D46: before a sharp right turn the path moves left (outside), and the same mirrored."""
+    """Before a sharp right turn the path moves left (outside), and the same mirrored."""
     from racer.control.methods import corner_setup
     pts = [[0, y] for y in np.arange(1.5, 5.5, 0.1)]
     a = np.linspace(0, np.pi / 2, 40)
@@ -266,7 +266,7 @@ def test_corner_setup_moves_to_the_outside_before_a_sharp_turn():
 
 
 def test_edge_ahead_way():
-    """An edge line straight ahead: the way to turn is the way it runs (D47)."""
+    """An edge line straight ahead: the way to turn is the way it runs."""
     from racer.perception.outer_edge import edge_ahead
     s = np.linspace(-4, 4, 200)
     up_right = np.c_[s * 0.84, 3.0 + s * 0.55]          # crosses the car's way at 3 h, runs up-right
@@ -282,7 +282,7 @@ def test_edge_ahead_way():
 
 
 def test_motion_hint_follows_the_wheel():
-    """Blind in a turn, the car's own model moves the remembered line (D48)."""
+    """Blind in a turn, the car's own model moves the remembered line."""
     from racer.control.controller import Controller
     c = Controller()
     assert c.motion_hint(0.05) is None                  # no speed measured yet
@@ -295,7 +295,7 @@ def test_motion_hint_follows_the_wheel():
 
 
 def test_road_around_tells_a_dash_from_a_piece_of_the_border():
-    """A dash has road all round it; a mark at the board's border does not (D51)."""
+    """A dash has road all round it; a mark at the board's border does not."""
     import cv2
     from racer.perception.markings import find_blobs, road_around
     from racer.camera import BevSpec
@@ -315,7 +315,7 @@ def test_road_around_tells_a_dash_from_a_piece_of_the_border():
 
 
 def test_floor_guard_turns_away_and_stops():
-    """D54: floor beyond the board ahead: crawl and turn away; close and straight ahead: stop."""
+    """Floor beyond the board ahead: crawl and turn away; close and straight ahead: stop."""
     from racer.control.controller import Controller
     from racer.perception.perception import RoadView
     c = Controller()
@@ -331,7 +331,7 @@ def test_floor_guard_turns_away_and_stops():
 
 
 def test_escape_backs_up_then_drives_away():
-    """D56: stopped before the board's border: stop, back up with the wheels the other way, drive off."""
+    """Stopped before the board's border: stop, back up with the wheels the other way, drive off."""
     from racer.control.controller import Controller, ControlParams
     from racer.perception.perception import RoadView
     c = Controller(ControlParams(reverse_escape=True))

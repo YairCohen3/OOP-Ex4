@@ -6,7 +6,7 @@ image of the board, in one of three styles:
     "dark"   - dark road, light lines, colorful areas around it (like the colorful mat)
     "random" - any two colors with enough contrast (e.g. a pink road with green lines)
 
-All sizes are in camera heights (decision D19, D25) and are randomized relative to the car.
+All sizes are in camera heights () and are randomized relative to the car.
 """
 from __future__ import annotations
 
@@ -58,20 +58,20 @@ class Track:
         return idx, offset, self.s[idx]
 
     def outside(self, pts: np.ndarray) -> np.ndarray:
-        """For floor points: True where the point is beyond the outer edge of an edge line (D10)."""
+        """For floor points: True where the point is beyond the outer edge of an edge line."""
         idx, off, _ = self.locate(pts)
         return (off > self.half_right[idx]) | (-off > self.half_left[idx])
 
     def on_board(self, pts: np.ndarray) -> np.ndarray:
         """For floor points: True where the point is on the board (not beyond its border, on the
-        floor around it). The board fills the canvas but for the floor margin, `origin` wide (D54)."""
+        floor around it). The board fills the canvas but for the floor margin, `origin` wide."""
         pts = np.atleast_2d(pts)
         lo = np.asarray(self.origin, float)
         hi = np.asarray(self.canvas_size, float) - lo
         return np.all((pts >= lo) & (pts <= hi), axis=1)
 
     def scaled(self, k: float) -> "Track":
-        """The same board k times bigger, relative to the car and its camera (D64: the real boards'
+        """The same board k times bigger, relative to the car and its camera (the real boards'
         lanes are 3.7 camera heights wide, the simulated boards' 3.0). A board photo is resized
         with it; the floor margin around the board stays as it was."""
         import cv2
@@ -144,7 +144,7 @@ def _clearance_ok(c: np.ndarray, s: np.ndarray, length: float, min_gap: float) -
     return bool(np.all(d[far_along] > min_gap))
 
 
-BOARD = (21.9, 31.25)   # 70 x 100 cm in camera heights (1 = 3.2 cm), the real boards' size (D37)
+BOARD = (21.9, 31.25)   # 70 x 100 cm in camera heights (1 = 3.2 cm), the real boards' size
 
 
 def _grid_loop(rng, board, road_width, radius):
@@ -232,7 +232,7 @@ def _simple_shape(keep: np.ndarray) -> bool:
 
 
 def random_track(seed: int, style: str | None = None, max_tries: int = 2000, tight: bool | str = False) -> Track:
-    """A random track shaped like the real boards (D37): a closed loop on a 70 x 100 cm board,
+    """A random track shaped like the real boards: a closed loop on a 70 x 100 cm board,
     a lane 9-13.5 cm wide that varies along the way, corners and U-turns as tight as the real ones.
     Most tracks follow the outline of a random grid shape (like the real boards); some are smooth loops."""
     rng = np.random.default_rng(seed)
@@ -241,7 +241,7 @@ def random_track(seed: int, style: str | None = None, max_tries: int = 2000, tig
     grid_style = (tight is True) or rng.random() < 0.75
     for _ in range(max_tries):
         road_width = rng.uniform(3.1, 3.9) if tight else rng.uniform(2.8, 4.2)
-        # proportions measured on the real boards (D27): dash 6-20% of the road width, lines 1.5-6%;
+        # proportions measured on the real boards: dash 6-20% of the road width, lines 1.5-6%;
         # a dash is 2.5-5x longer than wide; the gap is never thinner than the line
         line_width = max(0.06, road_width * rng.uniform(0.015, 0.06))
         dash_len = max(road_width * rng.uniform(0.06, 0.20), 2.5 * line_width)
@@ -250,7 +250,7 @@ def random_track(seed: int, style: str | None = None, max_tries: int = 2000, tig
             line_width = rng.uniform(0.07, 0.12)
             dash_len, gap_len = rng.uniform(1.0, 1.4), rng.uniform(0.25, 0.45)
         # tightest turn of the center line: real boards have 9-12 cm corners and 12-17 cm U-turns
-        # "real": test day's boards (road, dashes, border) with the corners measured on the real boards (D37)
+        # "real": test day's boards (road, dashes, border) with the corners measured on the real boards
         min_radius = rng.uniform(1.9, 2.5) if tight is True else rng.uniform(2.4, 3.2) if tight else rng.uniform(2.6, 3.8)
 
         if grid_style:

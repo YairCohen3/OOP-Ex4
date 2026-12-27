@@ -1,4 +1,4 @@
-"""Boards by color for the simulator (D70): one simulation per board color, any floor.
+"""Boards by color for the simulator: one simulation per board color, any floor.
 
 A board is known by its own colors only (boards/<color>.yaml): the board's color and the dark marker
 drawn on it. So the simulator makes, for each board color (pink, white, green), boards of every shape
@@ -13,7 +13,7 @@ Track names (tools/control_study.get_track):
                                     rand (a random board like test day's)
     ..._r                           driven the other way round
     ..._cw                          driven clockwise (seen from above): most turns right, the way
-                                    car1 turns tighter (D70: the direction we drive every board)
+                                    car1 turns tighter (the direction we drive every board)
 """
 from __future__ import annotations
 
@@ -131,7 +131,7 @@ def concrete(h, w, color, rng):
 
 
 def random_floor(h: int, w: int, rng, color: str):
-    """A floor of a random kind and color, never in the board's own color (D70). Returns (image, kind)."""
+    """A floor of a random kind and color, never in the board's own color. Returns (image, kind)."""
     from racer.perception.corridor import board_pixels
     for _ in range(50):
         kind = str(rng.choice(["wood", "tiles", "carpet", "concrete"]))

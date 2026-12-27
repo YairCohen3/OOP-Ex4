@@ -1,8 +1,8 @@
-"""Line memory (decision D39): the center line seen in earlier frames, carried along with the car.
+"""Line memory (): the center line seen in earlier frames, carried along with the car.
 
 The camera is low and looks forward, so in a tight turn the line soon leaves the side of the
 picture - yet a moment earlier, from farther back, the whole turn was in view. The car's
-tightest turn is about as wide as the boards' turns (D36), so it must start a turn early and
+tightest turn is about as wide as the boards' turns, so it must start a turn early and
 take it wide; for that it needs to know the turn before it is under its nose.
 
 So every frame:

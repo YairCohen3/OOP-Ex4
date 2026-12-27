@@ -1,7 +1,7 @@
-"""Lane planner (decision D38): where in the lane to drive.
+"""Lane planner (): where in the lane to drive.
 
 The car cannot always follow the dashed center line: some turns on the real boards are
-tighter than its tightest turn (D36). So the path may use the lane, minus the car's half
+tighter than its tightest turn. So the path may use the lane, minus the car's half
 width and a safety margin, where the line bends more than the car can:
 
 1. Lay points along the center line ahead, each free to slide sideways within the allowed band.
@@ -147,7 +147,7 @@ def plan_wide(center: np.ndarray, half_band: float, k_left: float, k_right: floa
               spacing: float = 0.25, knot: float = 1.25, center_weight: float = 0.15,
               bend_weight: float = 0.3, end_heading: float = 2.0, horizon: float = 10.0,
               inside: float | None = None) -> np.ndarray:
-    """The widest-turn path through the lane (D64): the center line, moved sideways where it bends
+    """The widest-turn path through the lane: the center line, moved sideways where it bends
     more than the car can turn - out wide before the turn, close in at its middle, out wide after.
 
     Like plan_path, but the sideways shifts are a smooth curve (a quadratic spline with a knot
@@ -216,7 +216,7 @@ def _dist_to(points: np.ndarray, wall) -> np.ndarray:
 
 
 def _sides(c, t, nrm, walls, half, cloud=None):
-    """How far the lane reaches to each side of each point of its middle (D71): the nearest edge-line
+    """How far the lane reaches to each side of each point of its middle: the nearest edge-line
     point straight beside it (within a short way along the road), on that side - whichever wall
     it belongs to, so a mislabeled or a neighbouring road's line still bounds the lane. Where
     nothing is seen beside a point: half the lane width."""
@@ -252,7 +252,7 @@ def plan_race(center: np.ndarray, left_wall, right_wall, road_width: float, car_
               outside: float = 0.0, outside_k: float = 0.25, cloud=None, worst: bool = False,
               outside_k1: float | None = None, feasible: float = 0.0, feas_margin: float = 0.3,
               feas_lead: float = 2.5):
-    """The corner-hugging line (D71): the path through the lane that turns as gently as it can - wide
+    """The corner-hugging line: the path through the lane that turns as gently as it can - wide
     into a turn, close to the inside edge line at its middle, wide out of it - keeping `margin`
     camera heights (plus half the car) from both edge lines. As a driver takes a corner: the turn's
     radius grows, so a car whose tightest turn is wider than the road's turns still gets round.
@@ -281,7 +281,7 @@ def plan_race(center: np.ndarray, left_wall, right_wall, road_width: float, car_
 
     c = ahead(center)
     if from_walls:
-        # the middle as far round as an edge line is seen (D71): in a turn the outside edge line is
+        # the middle as far round as an edge line is seen: in a turn the outside edge line is
         # seen much further round than the middle the corridor makes of both
         from racer.perception.corridor import _inward
         for wall, to_right in ((left_wall, True), (right_wall, False)):
@@ -299,7 +299,7 @@ def plan_race(center: np.ndarray, left_wall, right_wall, road_width: float, car_
     if len(c) < 8:
         return np.vstack([[0.0, 0.0], c]), None, np.zeros((0, 2))
     if extend > 0 and along[-1] < horizon:
-        # beyond what is seen, the road is taken to keep turning as its seen end turns (D71): a turn
+        # beyond what is seen, the road is taken to keep turning as its seen end turns: a turn
         # that runs out of the picture may be a U-turn, and the way into a U-turn starts wide
         seg = np.diff(c, axis=0)
         hd = np.unwrap(np.arctan2(seg[:, 0], seg[:, 1]))
@@ -307,7 +307,7 @@ def plan_race(center: np.ndarray, left_wall, right_wall, road_width: float, car_
         k_end = (hd[-1] - hd[-n_end]) / max(spacing * (n_end - 1), 1e-6) if len(hd) > n_end else 0.0
         total = float(hd[-1] - hd[0])
         if worst and abs(total) > np.radians(30):
-            # the worst case (D71): a turn seen to run out of the picture goes on at its sharpest
+            # the worst case: a turn seen to run out of the picture goes on at its sharpest
             # bend seen, round to a U-turn - the way into a U-turn must start wide and slow
             win = max(int(1.0 / spacing), 2)
             kk = (hd[win:] - hd[:-win]) / (spacing * win)
@@ -342,7 +342,7 @@ def plan_race(center: np.ndarray, left_wall, right_wall, road_width: float, car_
     B = _bspline2(along, knots)
     m = len(knots) + 1
     car = np.array([[0.0, -0.5], [0.0, 0.0]])
-    # the outside of the turns (D71): where the middle bends hard, the plan is pulled to its outside -
+    # the outside of the turns: where the middle bends hard, the plan is pulled to its outside -
     # a turn that runs out of the picture may be a U-turn, whose widest line is along its outside
     hd_m = np.unwrap(np.arctan2(t[:, 0], t[:, 1]))
     k_mid = np.gradient(hd_m) / spacing                        # + = right
@@ -416,7 +416,7 @@ def plan_race(center: np.ndarray, left_wall, right_wall, road_width: float, car_
 
 def plan_outer(center: np.ndarray, left_wall, right_wall, road_width: float, car_half: float,
                margin: float, side_prev: int = 0, turn_min: float = 0.25, look: float = 4.0):
-    """Along the outside of the turn (D71): the edge line on the outside of the turn ahead, moved in
+    """Along the outside of the turn: the edge line on the outside of the turn ahead, moved in
     by half the car and `margin`. The turn's widest radius is along its outside, and in a turn the
     camera sees the outside edge line - the inside one leaves the picture first. Right turns: the
     left edge line; left turns: the right one; on a straight the side of the last turn is kept

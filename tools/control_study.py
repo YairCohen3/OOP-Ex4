@@ -1,4 +1,4 @@
-"""Compare control methods in the simulator (decision D40).
+"""Compare control methods in the simulator ().
 
     python tools/control_study.py calibrate      fast mode against the full simulator
     python tools/control_study.py compare        all methods, fast mode, many tracks and cars
@@ -30,7 +30,7 @@ _TRACKS = {}
 
 def get_track(name: str):
     """'board1', 'board1_r' (reversed), or 'rand:SEED'; '@k' at the end scales the board k times
-    (D64: 'board1_r@1.23' is board 1 reversed with lanes as wide as the real boards')."""
+    ('board1_r@1.23' is board 1 reversed with lanes as wide as the real boards')."""
     if name not in _TRACKS and "+" in name:
         # '+S': the same loop starting S camera heights further round (a start on a straight,
         # like the real car's, not in the middle of a U-turn)
@@ -47,7 +47,7 @@ def get_track(name: str):
         base, k = name.rsplit("@", 1)
         _TRACKS[name] = get_track(base).scaled(float(k))
     if name not in _TRACKS:
-        if name.startswith("col:"):            # a board of one color on a random floor (D70)
+        if name.startswith("col:"):            # a board of one color on a random floor
             from racer.sim.boards import clockwise, make_color_track
             way = "r" if name.endswith("_r") else "cw" if name.endswith("_cw") else ""
             _, color, shape, seed = (name.rsplit("_", 1)[0] if way else name).split(":")
@@ -84,7 +84,7 @@ def test_set():
 
 
 def board_color(track_name: str) -> str | None:
-    """The board color of a simulator track (D70): col:<color>:..., or the real boards' own."""
+    """The board color of a simulator track: col:<color>:..., or the real boards' own."""
     if track_name.startswith("col:"):
         return track_name.split(":")[1]
     base = track_name.split("@")[0].removesuffix("_r")
@@ -92,7 +92,7 @@ def board_color(track_name: str) -> str | None:
 
 
 def with_board(cfg: dict, color: str | None) -> dict:
-    """The settings with boards/<color>.yaml's perception (the board known by its colors, D70)."""
+    """The settings with boards/<color>.yaml's perception (the board known by its colors)."""
     if not color:
         return cfg
     import yaml
@@ -142,7 +142,7 @@ def summarise(results) -> dict:
 
 
 def score(s: dict) -> float:
-    """The goal (D42): laps driven before the first exit, per minute ("clean laps per minute"),
+    """The goal: laps driven before the first exit, per minute ("clean laps per minute"),
     minus exits. A clean but slow car and a fast car that leaves the track both score low.
     (The physics round was tuned with a share of runs without exit added; that also rewarded a
     car that got stuck somewhere without leaving the track, so it was dropped afterwards.)"""
@@ -165,7 +165,7 @@ def save(name, data):
 # ------------------------------------------------------------------ methods and their settings
 COMMON = {"max_speed": (2.5, 14.0), "lat_accel": (2.0, 40.0), "wheel_rate": (150.0, 800.0),
           "min_speed": (1.0, 4.0), "recovery_speed": (15.0, 50.0),
-          # the speed regulator (the motor is no longer a simple lag, D41)
+          # the speed regulator (the motor is no longer a simple lag)
           "speed_kp": (0.5, 8.0), "speed_ki": (0.5, 10.0), "slow_down_gain": (1.0, 8.0), "accel": (20.0, 300.0)}
 SPEED_SPACE = {
     "limits": {"react_time": (0.2, 1.5), "vis_margin": (0.0, 2.5), "plan_time": (0.2, 2.0)},
@@ -300,7 +300,7 @@ def main():
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--seconds", type=float, default=40.0)
     ap.add_argument("--tag", default="validate_full", help="file name of the validation results")
-    ap.add_argument("--study", default="", help="study round prefix, e.g. phys (the simulator with physics, D41)")
+    ap.add_argument("--study", default="", help="study round prefix, e.g. phys (the simulator with physics)")
     args = ap.parse_args()
     cfg = load_config(trained=True)       # shared settings (speed regulator...) from the trained set
     pairs = args.methods or [f"{a}/{b}" for a in STEER_SPACE for b in SPEED_SPACE if a != "stanley"]

@@ -67,7 +67,7 @@ def _grow(pts, dashes, start, prior, period, max_turn):
             if not lo <= dist <= hi:
                 continue
             # dashes and gaps are of similar length on any track: the next dash
-            # cannot be many dash-lengths away (scale-free, decision D19)
+            # cannot be many dash-lengths away (scale-free, )
             dash_len = max(dashes[j].length, dashes[chain[-1]].length)
             if dist > 4.0 * dash_len:
                 continue

@@ -1,4 +1,4 @@
-"""The center line beyond the last dash, from the edge lines (D64).
+"""The center line beyond the last dash, from the edge lines.
 
 The camera sits 3 cm above the board, so dashes farther than about 5 camera heights are a few
 pixels each and the dash chain often ends just where a turn begins: on test day the car saw the

@@ -1,4 +1,4 @@
-"""Commands to the real car (SRS FR-4, decision D44): exactly as the course's starting point sends them.
+"""Commands to the real car (SRS FR-4, ): exactly as the course's starting point sends them.
 
 The starting point (github.com/naomital/my-car-control, beginner_car_control.py):
 - the car is at 172.16.11.1 on its own WiFi; video over RTSP, commands as UDP packets to port 23458;
@@ -58,7 +58,7 @@ class CommandMap:
         self.right = int(c.get("steer_right", 0xC0))         # Wheel 100%
         self.stop = int(c.get("throttle_stop", 0x80))
         self.full = int(c.get("throttle_full", 0xFF))        # Speed 100% (0x8A = "gentle")
-        self.back = int(c.get("throttle_reverse_full", 0x00))  # Speed -100%: backward (D56; check on car day)
+        self.back = int(c.get("throttle_reverse_full", 0x00))  # Speed -100%: backward (check on car day)
 
     def to_bytes(self, wheel: float, speed: float) -> tuple[int, int]:
         w = max(0.0, min(100.0, float(wheel)))
@@ -69,7 +69,7 @@ class CommandMap:
         s = max(-100.0, min(100.0, float(speed)))
         if s >= 0:
             throttle = self.stop + (self.full - self.stop) * s / 100.0
-        else:                                               # backward (D56)
+        else:                                               # backward
             throttle = self.stop + (self.back - self.stop) * (-s) / 100.0
         return int(round(steer)), int(round(throttle))
 

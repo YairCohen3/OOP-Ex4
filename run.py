@@ -9,7 +9,7 @@ Usage:
     python run.py sim --track tracks/real_pink.yaml    the real pink board
     python run.py web                                  the web app: drive the real car from the browser
     python run.py car                                  drive the real car (G go, SPACE stop, Q quit)
-    python run.py car --calibrate                      the calibration drive: measures the car (D42)
+    python run.py car --calibrate                      the calibration drive: measures the car
     python run.py car --manual                         keyboard driving, to check directions and trim
     python run.py car --dry-run --video run.mp4        the real-car loop on a video, nothing sent
 """
@@ -46,11 +46,11 @@ def main(argv=None) -> int:
     s.add_argument("--no-record", action="store_true", help="do not save the run")
     s.add_argument("--debug", action="store_true", help="show the bird's-eye view and status text")
     s.add_argument("--stop-on-exit", action="store_true",
-                   help="stop at the first exit from the lane (default: go on; only driving off the board ends a run, D54)")
+                   help="stop at the first exit from the lane (default: go on; only driving off the board ends a run)")
 
     c = sub.add_parser("car", help="drive the real car (video over RTSP, commands over UDP, as in the "
                                     "course's starting point)")
-    c.add_argument("--calibrate", action="store_true", help="the calibration drive: measures the car (D42)")
+    c.add_argument("--calibrate", action="store_true", help="the calibration drive: measures the car")
     c.add_argument("--manual", action="store_true", help="keyboard driving (A/D steer, W/S speed, X stop)")
     c.add_argument("--go", action="store_true", help="start driving at once (default: wait for G)")
     c.add_argument("--duration", type=float, default=None, help="stop after this many seconds of driving")
@@ -106,7 +106,7 @@ def main(argv=None) -> int:
         print(f"Track: {r['track']} ({r['style']})   time: {r['time']} s")
         minutes = max(r["time"], 1e-6) / 60
         print(f"Laps: {r['laps']} ({r['laps'] / minutes:.2f} per minute)   "
-              f"valid laps, no exit in them: {r['valid_laps_per_min']:.2f} per minute (D49)")
+              f"valid laps, no exit in them: {r['valid_laps_per_min']:.2f} per minute")
         print("Left the lane: " + (f"{r['exits']} times, first at {r['exit_time']} s" if r["exited"] else "no")
               + ("   DROVE OFF THE BOARD at " + str(r["fell_time"]) + " s (run over)" if r.get("fell_off") else ""))
         print(f"Distance from the center line: mean {r['mean_offset']}, max {r['max_offset']} "

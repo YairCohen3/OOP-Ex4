@@ -1,15 +1,15 @@
 """'Real mat' mode (simulator.md, part 1): a simulator track from a photo of a real board.
 
-From a still photo (preferred, D37): `board_from_photo` straightens it by the board's four corners
+From a still photo (preferred): `board_from_photo` straightens it by the board's four corners
 to true scale (1 pixel = 1 mm), knowing the board's size. Then the scale is exact.
-From a top-down video (D31):
+From a top-down video:
 
 1. From a top-down video of the board: straighten two frames by the board's corners, and
    replace the car in one frame with the same area from the other (where the car is elsewhere).
 2. Find the dashes, link them into a closed loop, and fit a smooth center line.
 3. Measure the road width (from the center line to the edge lines) and the dash sizes in pixels.
 4. Scale: the board photo has no ruler, so the road width is set to a value in camera heights
-   (default 2.9, as calibrated from the white-board FPV videos, D25).
+   (default 2.9, as calibrated from the white-board FPV videos).
 
 The result is saved as tracks/<name>.png (the board photo) and tracks/<name>.yaml (the line).
 """
@@ -24,7 +24,7 @@ import yaml
 from .track import PPU, Track
 
 FLOOR = 4.0   # floor margin around the board, camera heights
-CAMERA_HEIGHT_CM = 3.2   # our car's camera height (hardware report, D36): 1 camera height = 3.2 cm
+CAMERA_HEIGHT_CM = 3.2   # our car's camera height (hardware report): 1 camera height = 3.2 cm
 
 
 def _board_corners(frame):
@@ -215,7 +215,7 @@ def track_from_board(img: np.ndarray, road_width: float = 2.9, name: str = "boar
     """Track and board image (PPU pixels per camera height) from a clean top-down photo.
 
     mm_per_px: the photo's true scale, if known (board_from_photo gives 1.0). Without it the
-    scale is set so that the road is `road_width` camera heights wide (D31).
+    scale is set so that the road is `road_width` camera heights wide.
     """
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     m = (g < min(100, cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[0])).astype(np.uint8)

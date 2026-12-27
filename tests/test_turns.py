@@ -1,4 +1,4 @@
-"""Turns tighter than the car's own (D64): the line from the edge lines, the floor on the way
+"""Turns tighter than the car's own: the line from the edge lines, the floor on the way
 round, and the controller's early turn-in and turn hold."""
 from types import SimpleNamespace
 
@@ -99,7 +99,7 @@ def test_turn_hold_keeps_a_hard_turn_when_the_line_goes_short():
 
 
 def test_turn_hold_does_not_hold_a_swing_against_the_road():
-    """D65: a swing right before a left turn (or a correction on a straight) is not held."""
+    """A swing right before a left turn (or a correction on a straight) is not held."""
     p = ControlParams.from_dict(dict(turn_hold=True, hold_from=30, latency=0.0, wheel_tau=0.0,
                                      wheel_rate=1000.0, steering="pursuit"))
     c = Controller(p)

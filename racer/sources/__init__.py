@@ -44,7 +44,7 @@ class RtspSource:
     A reader thread takes every frame as it arrives and keeps only the newest, so the control
     loop never works on an old frame that waited in a queue. read() returns the newest frame and
     whether it is new since the last read (`is_new`); `frame_time` is when it was taken: the
-    stream's own timestamp when it gives one, otherwise its arrival time (D41: time between
+    stream's own timestamp when it gives one, otherwise its arrival time (time between
     frames is what speed is measured over).
     """
 

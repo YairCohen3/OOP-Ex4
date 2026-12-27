@@ -30,7 +30,7 @@ def test_straight_road_both_color_styles(light_road):
 
 @pytest.mark.parametrize("scale", [0.6, 1.0, 1.6])
 def test_any_track_scale(scale):
-    """Road width and dash length change together; perception must not care (D19)."""
+    """Road width and dash length change together; perception must not care."""
     view = see(straight_road(), road_width=3.0 * scale, dash=0.45 * scale, gap=0.45 * scale,
                line=max(0.08, 0.12 * scale))
     assert view.source == "dashes"

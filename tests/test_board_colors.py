@@ -1,4 +1,4 @@
-"""Boards known by their own colors only (D70): the board's color and its marker say what is board;
+"""Boards known by their own colors only: the board's color and its marker say what is board;
 everything else is "not board", whatever the floor."""
 import cv2
 import numpy as np

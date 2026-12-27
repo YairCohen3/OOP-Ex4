@@ -9,9 +9,9 @@ Dashes repeat along the line, so a motion of one full dash period looks almost a
 no motion ("aliasing"). The car cannot change speed much in one frame, so the search stays
 close to the last measured motion; that keeps it locked on the right answer. Frames do not
 come evenly (WiFi: some are lost, some late), so the expected motion is scaled by the time
-since the last frame (D41).
+since the last frame.
 
-Everything is in camera heights (D19, D25), so no calibration is needed.
+Everything is in camera heights, so no calibration is needed.
 """
 from __future__ import annotations
 

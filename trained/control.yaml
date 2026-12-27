@@ -1,8 +1,7 @@
-# Controller settings chosen by the control study (docs/training_and_benchmark.md, D43).
+# Controller settings chosen by the control study (docs/training_and_benchmark.md).
 # Delete this file to use config.yaml's values.
 training:
-  source: control study on the simulator with car physics (docs/training_and_benchmark.md,
-    D43)
+  source: control study on the simulator with car physics (docs/training_and_benchmark.md)
   chosen: MPC steering + speed profile + PI speed regulator; turn back when lost
   trained: '2026-12-11'
 control:
