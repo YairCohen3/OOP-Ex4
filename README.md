@@ -11,7 +11,7 @@ The goal: as many laps as possible in one minute, without leaving the track.
 ![Best run](docs/badges/best_run.svg)
 ![Exits](docs/badges/exits.svg)
 
-[Best run](#best-run) &nbsp;|&nbsp; [Install](#install) &nbsp;|&nbsp; [Run with the car](#run-car) &nbsp;|&nbsp; [Run in the simulator](#run-sim) &nbsp;|&nbsp; [Files](#files)
+[Best run](#best-run) &nbsp;|&nbsp; [Install](#install) &nbsp;|&nbsp; [Run with the car](#run-car) &nbsp;|&nbsp; [Run in the simulator](#run-sim) &nbsp;|&nbsp; [Files](#files) &nbsp;|&nbsp; [Code map](#code-map)
 
 </div>
 
@@ -117,3 +117,31 @@ A window opens and the simulated car drives a random track for one minute. `Q` c
 | 🎯 | [Training and benchmark](docs/training_and_benchmark.md) | how we tuned and measured the car |
 | ✅ | [Testing](docs/testing.md) | testing strategy |
 | 🛠️ | [Simulator](docs/simulator.md) | existing simulators we looked at, and how ours works |
+| 🧰 | [Tools](tools/README.md) | helper scripts: lap counting, calibration, training |
+
+<a id="code-map"></a>
+## 🗂️ Code map
+
+```
+run.py             start here: video / sim / web / car modes
+run_web.cmd        double-click to open the web app
+config.yaml        main settings
+boards/            settings for each board (pink, white)
+trained/           tuned controller settings and our car's measured numbers
+profiles/          camera profiles
+tracks/            the real boards for the simulator, made from photos
+racer/
+  sources/         video in: the car (UDP), the simulator or a file
+  perception/      finds the road: edge lines, dashes, center line
+  control/         turns the road into Wheel % and Speed %
+  car/             sends the commands to the car
+  sim/             the simulator: tracks, car physics, camera picture
+  web/             the web page
+  pipeline.py      the loop: video → perception → control → car
+  overlay.py       draws the yellow line and Wheel / Speed on the video
+  recorder.py      saves the videos and the CSV of each run
+tools/             helper scripts (see tools/README.md)
+tests/             unit tests (pytest)
+races/             our best race: commands CSV and events
+docs/              the documents above
+```
