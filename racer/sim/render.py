@@ -1,4 +1,4 @@
-"""Render what the car's camera sees, from a top-down image of the board (simulator_design.md, part 2).
+"""Render what the car's camera sees, from a top-down image of the board (simulator.md, part 2).
 
 Board coordinates: a pixel (col, row) of the board image is the floor point
 (col / px_per_unit, row / px_per_unit), in camera heights. Rows grow downwards.

@@ -1,4 +1,4 @@
-"""Tracks for the simulator (simulator_design.md, part 1).
+"""Tracks for the simulator (simulator.md, part 1).
 
 A track is a closed center line plus a road width. From these we draw a top-down
 image of the board, in one of three styles:

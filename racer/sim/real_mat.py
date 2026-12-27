@@ -1,4 +1,4 @@
-"""'Real mat' mode (simulator_design.md, part 1): a simulator track from a photo of a real board.
+"""'Real mat' mode (simulator.md, part 1): a simulator track from a photo of a real board.
 
 From a still photo (preferred, D37): `board_from_photo` straightens it by the board's four corners
 to true scale (1 pixel = 1 mm), knowing the board's size. Then the scale is exact.

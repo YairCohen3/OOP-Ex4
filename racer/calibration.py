@@ -1,6 +1,6 @@
 """Fit a camera profile from points marked on one frame of a straight road.
 
-What the user marks on the frame (decision D24, perception_design.md):
+What the user marks on the frame (decision D24, decisions.md):
     * a few points along the LEFT edge line,
     * a few points along the RIGHT edge line,
     * the centers of 4 or more consecutive dashes of the center line.

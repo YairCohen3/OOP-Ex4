@@ -1,4 +1,4 @@
-"""Perception: camera frame -> description of the road ahead (perception_design.md)."""
+"""Perception: camera frame -> description of the road ahead (decisions.md)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field

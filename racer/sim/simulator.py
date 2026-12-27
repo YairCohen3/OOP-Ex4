@@ -1,4 +1,4 @@
-"""The simulator (simulator_design.md): a car on a track, seen through its camera.
+"""The simulator (simulator.md): a car on a track, seen through its camera.
 
 It plugs into the control loop like the real car (SRS 2.1):
     ok, frame, t = sim.read()        # video source (the frame arrives late: latency)

@@ -1,4 +1,4 @@
-"""Create a camera profile for a car (perception_design.md, "Camera profiles and calibration").
+"""Create a camera profile for a car (decisions.md, "Camera profiles and calibration").
 
     python tools/calibrate.py samples/white_4.mp4 --name my_car
 

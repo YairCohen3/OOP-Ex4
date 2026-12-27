@@ -70,10 +70,8 @@ At the end it prints the laps and exits, and saves the run in `runs/`.
 |---|---|---|
 | 🏁 | [races/](races/) | our best race, fully recorded |
 | 📋 | [SRS](docs/SRS.md) | requirements |
-| 🧭 | [Decisions](docs/decisions.md) | main decisions, problems and how we solved them |
+| 🧭 | [Design and decisions](docs/decisions.md) | how the car sees the road, main decisions, problems and how we solved them |
 | 📊 | [Results](docs/results.md) | results and conclusions |
 | 🎯 | [Training and benchmark](docs/training_and_benchmark.md) | how we tuned and measured the car |
 | ✅ | [Testing](docs/testing.md) | testing strategy |
-| 🔍 | [Simulator review](docs/simulation_review.md) | existing simulators we looked at |
-| 🛠️ | [Our simulator](docs/simulator_design.md) | how our simulator works |
-| 👁️ | [Perception](docs/perception_design.md) | how the road is found in the picture |
+| 🛠️ | [Simulator](docs/simulator.md) | existing simulators we looked at, and how ours works |
