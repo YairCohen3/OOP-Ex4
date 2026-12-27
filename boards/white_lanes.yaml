@@ -5,3 +5,4 @@ perception:
   dash_floor_gap: 0.5     # the white board's margins are narrow: dashes may be nearer the floor than on the pink board
   lane_dash_chain: true   # follow the dashed line dash to dash round the tight turns
   lane_dash_trust: 1.5    # dashes near the dashed line just seen are kept even if an edge says no
+  lane_dash_hold: 8       # dashes gone for a moment: keep the dashed line just seen (no jump to the edge's middle)

@@ -228,11 +228,22 @@ class Perception:
         known = None
         if self.board_spec:
             spec = self.board_spec
+            board_img = bev_img
+            if spec.get("vignette", 0) > 0:
+                # the lens makes the picture's sides darker (measured on both boards: 70-75% of the middle).
+                # On the white board the shaded sides were taken for floor (27 Dec.): brighten them back,
+                # for telling board from floor only
+                if getattr(self, "_vgain", None) is None:
+                    w2 = self.cam.width / 2.0
+                    r2 = ((self.map_x - w2) / w2) ** 2 + ((self.map_y - self.cam.height / 2.0) / w2) ** 2
+                    g = (1.0 + float(spec["vignette"]) * r2).astype(np.float32)
+                    self._vgain = cv2.merge([g, g, g])
+                board_img = np.clip(bev_img.astype(np.float32) * self._vgain, 0, 255).astype(np.uint8)
             if spec.get("kind") in ("learn", "color"):
                 accept = color_class(spec)["accept"] if spec.get("kind") == "color" else None
-                self.board_ref = learn_board(bev_img, self.valid, self.bev, self.board_ref, accept=accept)
+                self.board_ref = learn_board(board_img, self.valid, self.bev, self.board_ref, accept=accept)
                 spec = {**spec, "_ref": self.board_ref}
-            known = board_masks(bev_img, self.valid, self.bev, spec)
+            known = board_masks(board_img, self.valid, self.bev, spec)
             if self.marker_dashes and known is not None:
                 # the dashes from the marker drawn on the board, one point each, also where blur
                 # smeared them together (18 Dec.)

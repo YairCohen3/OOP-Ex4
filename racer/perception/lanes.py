@@ -135,6 +135,9 @@ class Lanes:
         # follow the dashed line from dash to dash, starting at a dash the edges agree with: round a tight
         # U-turn the next dashes are farther from the outer edge than half a road allows (27 Dec., white board)
         self.dash_chain = bool(p.get("lane_dash_chain", False))
+        # the dashes gone for a moment (one dash only, blur, the near dash too close to see): keep the dashed line
+        # as last seen, moved with the car, for this many frames - not a jump to a middle made from one edge
+        self.dash_hold = int(p.get("lane_dash_hold", 0))
         self.dash_min_len = float(p.get("lane_dash_min_len", 1.0))   # ...when at least this long
         self.prev_mid = None
         self.last_dash = None                                 # the dashed line last seen (moved with the car)...
@@ -338,6 +341,10 @@ class Lanes:
             if dc_ is not None and len(dc_) >= 2 and \
                     float(np.sum(np.hypot(*np.diff(dc_, axis=0).T))) >= self.dash_min_len:
                 center, source = dc_, "lanes: dashes"
+        if center is None and self.dash_hold > 0 and self.last_dash is not None and 0 < self.dash_age <= self.dash_hold:
+            ahead_ = self.last_dash[self.last_dash[:, 1] > 0.2]
+            if len(ahead_) >= 2:
+                center, source = ahead_, "lanes: dash memory"
         if center is not None:
             pass
         elif len(mids) == 2:
