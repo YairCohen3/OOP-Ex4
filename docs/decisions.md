@@ -32,13 +32,13 @@ Camera calibration: `py tools/calibrate.py video.mp4 --name my_car`.
 | D6 | A web page as the user interface | no app to install, works in any browser |
 | D7 | Distances in camera heights | the same code works for any board size |
 | D8 | Training = automatic search of the controller settings | score: laps per minute, minus 100 per exit |
-| D9 | The real boards in the simulator, from photos, at true size | test on the real track before we have the car |
+| D9 | The real boards in the simulator, from photos and top-down videos, at true size | test on the real track before we have the car |
 | D10 | Steer from where the car will be after the video delay | the video arrives late |
 | D11 | A car with physics: motor dead zone, tyres, battery, a WiFi link that delays and drops frames | the simple car model was too easy |
 | D12 | Commands to the car exactly as in the course's starting point | it is known to work |
 | D13 | Safety first: driving off the board ends the run | the car falls off the board |
 
-## Real car stage (15-26 Dec)
+## Real car stage (15-27 Dec)
 
 | ID | Problem | Solution |
 |---|---|---|

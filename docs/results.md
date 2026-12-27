@@ -1,13 +1,12 @@
 # Results and conclusions
 
 ## Result
-- **Pink board with U-turns: about 4.3 laps per minute** (laps of about 14 s), no exits.
-- **Pink board with smoother turns: about 5.4 laps per minute** (laps of about 11 s), no exits.
-- **White board:** a full minute with no exits (no top-down video, so no lap count).
-- Both recorded in [races/](../races/).
+- **About 5.4 laps per minute** on the pink board (laps of about 11 s), no exits. Recorded in [races/](../races/).
 - The pass bar (one lap under a minute, no exit) is passed easily.
 
 ## Progress
+On the board with S-bends and two U-turns, then the final race:
+
 | Step | Lap time |
 |---|---|
 | First full laps (RTSP video, 0.95 s delay) | about 100 s |
@@ -15,7 +14,8 @@
 | Speed tuning in the bends | 35 → 20 s |
 | The yellow band (less zigzag) | about 19 s |
 | Faster straights, late braking | 16 → 15 s |
-| Faster processing, +8% speed, wider band at speed | **about 14 s** |
+| Faster processing, +8% speed, wider band at speed | about 14 s |
+| The final race, on a pink board with smoother turns | **about 11 s** |
 
 ## What limits the car
 - **The U-turns** are tighter than the car's tightest circle. More speed there takes it off the board.

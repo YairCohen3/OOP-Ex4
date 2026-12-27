@@ -16,3 +16,8 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+
+# videos stay out of git
+*.mp4
+*.avi
+*.mov

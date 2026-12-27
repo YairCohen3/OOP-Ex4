@@ -10,6 +10,6 @@ Four levels, from fast to real. A change moves on only if it passed the level be
 | 4. Real car | 1-minute runs, filmed from above | laps per minute, exits, zigzag; good only after two clean runs in a row |
 
 Safety, checked by hand: Stop, Space and Finish stop the car at once.
-Covered by tests: the car stops when the video stops or the web page stops answering.
+Covered by tests: the car stops when the line is lost, before the floor, and when the program closes; the web page's heartbeat.
 
 **Rules we kept:** safety before speed, one change at a time, a saved branch for every good version.

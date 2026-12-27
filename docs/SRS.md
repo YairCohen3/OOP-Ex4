@@ -1,6 +1,6 @@
 # Software Requirements Specification (SRS)
 
-**Project:** The Amazing Race, a self-driving FPV RC car · **Version:** 2.0 (26 Dec 2026)
+**Project:** The Amazing Race, a self-driving FPV RC car · **Version:** 2.0 (27 Dec 2026)
 
 ## 1. Introduction
 A laptop program that drives a mini FPV RC car around a track by itself, using only the car's camera.
@@ -65,10 +65,10 @@ the car's video over UDP only (if it fails, the program says so and does not dri
 
 | What | Result |
 |---|---|
-| One lap under 60 s, no exit | a lap takes about 14 s |
-| Most laps in 60 s, no exit | about 4.3 laps per minute (about 5.4 on a board with smoother turns), no exits |
+| One lap under 60 s, no exit | a lap takes about 11 s |
+| Most laps in 60 s, no exit | about 5.4 laps per minute, no exits |
 | Videos and CSV saved, one row per frame | yes ([races/](../races/)) |
-| Stop, Space, Finish stop the car | yes, by hand; lost video and lost page in the unit tests |
+| Stop, Space, Finish stop the car | yes, by hand; lost line, floor ahead and closing in the unit tests |
 | NFR-1, NFR-2 | about 22 decisions per second, about 38 ms per frame |
 | NFR-3 | one install command, one double-click |
 
