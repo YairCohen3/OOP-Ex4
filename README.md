@@ -8,6 +8,8 @@ The goal: as many laps as possible in one minute without leaving the track.
 
 ---
 
+https://github.com/user-attachments/assets/d2e4101b-68af-4ee4-8b11-3ad700bc9d82
+
 ## ⚙️ Install
 *Windows, once.*
 
